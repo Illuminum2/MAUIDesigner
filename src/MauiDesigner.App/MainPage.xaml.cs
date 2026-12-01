@@ -11,6 +11,8 @@ using MauiDesigner.App.Xaml;
 using MauiDesigner.App.Viewport;
 using MauiDesigner.Core.Documents;
 using MauiDesigner.Core.Xaml;
+using MauiDesigner.Host.Manifests;
+using MauiDesigner.Host.Protocol;
 
 namespace MauiDesigner.App;
 
@@ -741,10 +743,10 @@ public partial class MainPage : ContentPage
             ExecuteDesignerCommand(command.Name);
         });
 
-    private void OnProjectControlsReceived(object? sender, HostedProjectControls projectControls) =>
+    private void OnProjectControlsReceived(object? sender, ProjectControlManifest projectControls) =>
         Dispatcher.Dispatch(() =>
         {
-            foreach (HostedManifestDiagnostic diagnostic in projectControls.Diagnostics)
+            foreach (ManifestDiagnostic diagnostic in projectControls.Diagnostics)
             {
                 string package = string.IsNullOrWhiteSpace(diagnostic.Package)
                     ? string.Empty
@@ -870,14 +872,16 @@ public partial class MainPage : ContentPage
             return;
         }
 
-        HostedToolboxItem[] items = _catalog.Controls
+        DesignerToolboxItem[] items = _catalog.Controls
             .OrderBy(descriptor => CategoryOrder(descriptor.Category))
             .ThenBy(descriptor => descriptor.Category, StringComparer.Ordinal)
             .ThenBy(descriptor => descriptor.DisplayName, StringComparer.Ordinal)
-            .Select(descriptor => new HostedToolboxItem(
-                descriptor.Id.FullName,
-                descriptor.DisplayName,
-                ControlToolboxCategory.For(descriptor)))
+            .Select(descriptor => new DesignerToolboxItem
+            {
+                ControlType = descriptor.Id.FullName,
+                DisplayName = descriptor.DisplayName,
+                Category = ControlToolboxCategory.For(descriptor)
+            })
             .ToArray();
         _hostBridge.SendToolboxSnapshot(items);
     }
@@ -891,18 +895,12 @@ public partial class MainPage : ContentPage
 
         if (_workspace.SelectionCount != 1)
         {
-            _hostBridge.SendSelectionSnapshot(new HostedSelectionSnapshot(
+            _hostBridge.SendSelectionSnapshot(SelectionSnapshot(
                 _workspace.SelectionCount,
                 null,
                 $"{_workspace.SelectionCount} controls selected",
                 [],
-                _workspace.Session.CanUndo,
-                _workspace.Session.CanRedo,
-                _workspace.CanCopy,
-                _workspace.CanCut,
-                _workspace.CanPaste,
-                _workspace.CanDuplicate,
-                _workspace.SelectionCount > 0));
+                canDelete: _workspace.SelectionCount > 0));
             return;
         }
 
@@ -911,54 +909,65 @@ public partial class MainPage : ContentPage
             !_catalog.TryGet(selected.ControlType, out ControlDescriptor? descriptor) ||
             descriptor is null)
         {
-            _hostBridge.SendSelectionSnapshot(new HostedSelectionSnapshot(
+            _hostBridge.SendSelectionSnapshot(SelectionSnapshot(
                 0,
                 null,
                 "No selection",
                 [],
-                _workspace.Session.CanUndo,
-                _workspace.Session.CanRedo,
-                _workspace.CanCopy,
-                _workspace.CanCut,
-                _workspace.CanPaste,
-                _workspace.CanDuplicate,
-                false));
+                canDelete: false));
             return;
         }
 
         DesignerNode? parent = _workspace.Session.Current.FindParent(selected.Id);
-        HostedPropertySnapshot[] properties =
+        List<DesignerPropertySnapshot> properties =
             PropertyInspectorDescriptorSource
                     .Compose(descriptor, selected, parent)
                     .Where(IsEditableProperty)
                     .OrderBy(PropertyPriority)
                     .ThenBy(property => property.Name, StringComparer.Ordinal)
-                    .Select(property => new HostedPropertySnapshot(
-                        property.Name,
-                        selected.Properties.TryGetValue(
+                    .Select(property => new DesignerPropertySnapshot
+                    {
+                        Name = property.Name,
+                        Value = selected.Properties.TryGetValue(
                             property.Name,
                             out DesignerValue? value)
                             ? value.Text
                             : PropertyInspectorDescriptorSource.DefaultValue(
                                 property.Name),
-                        property.ValueType.FullName ?? typeof(string).FullName!,
-                        PropertyGroup(property),
-                        property.IsReadOnly,
-                        StandardValues(property.ValueType)))
-                    .ToArray();
-        _hostBridge.SendSelectionSnapshot(new HostedSelectionSnapshot(
+                        ValueType = property.ValueType.FullName ?? typeof(string).FullName!,
+                        Category = PropertyGroup(property),
+                        IsReadOnly = property.IsReadOnly,
+                        EnumValues = StandardValues(property.ValueType)?.ToList()
+                    })
+                    .ToList();
+        _hostBridge.SendSelectionSnapshot(SelectionSnapshot(
             1,
             selected.Id.Value,
             descriptor.DisplayName,
             properties,
-            _workspace.Session.CanUndo,
-            _workspace.Session.CanRedo,
-            _workspace.CanCopy,
-            _workspace.CanCut,
-            _workspace.CanPaste,
-            _workspace.CanDuplicate,
-            _workspace.SelectionCount > 0));
+            canDelete: _workspace.SelectionCount > 0));
     }
+
+    private DesignerSelectionSnapshot SelectionSnapshot(
+        int selectionCount,
+        string? elementId,
+        string displayName,
+        List<DesignerPropertySnapshot> properties,
+        bool canDelete) =>
+        new()
+        {
+            SelectionCount = selectionCount,
+            ElementId = elementId,
+            DisplayName = displayName,
+            Properties = properties,
+            CanUndo = _workspace.Session.CanUndo,
+            CanRedo = _workspace.Session.CanRedo,
+            CanCopy = _workspace.CanCopy,
+            CanCut = _workspace.CanCut,
+            CanPaste = _workspace.CanPaste,
+            CanDuplicate = _workspace.CanDuplicate,
+            CanDelete = canDelete
+        };
 
     private void PublishHierarchySnapshot()
     {
@@ -971,7 +980,7 @@ public partial class MainPage : ContentPage
         IReadOnlyList<HierarchyItem> projection = HierarchyProjection.Build(
             root,
             new HashSet<ElementId>());
-        HostedHierarchyItem[] items = projection.Select(item =>
+        DesignerHierarchyItem[] items = projection.Select(item =>
         {
             DesignerNode node = item.Node;
             DesignerNode? parent = _workspace.Session.Current.FindParent(node.Id);
@@ -981,16 +990,18 @@ public partial class MainPage : ContentPage
                 out ControlDescriptor? descriptor)
                 ? descriptor?.DisplayName ?? node.ControlType.XamlName
                 : node.ControlType.XamlName;
-            return new HostedHierarchyItem(
-                node.Id.Value,
-                parent?.Id.Value,
-                displayName,
-                item.Depth,
-                node.Children.Length,
-                _workspace.SelectedIds.Contains(node.Id),
-                index > 0,
-                parent is not null && index >= 0 && index < parent.Children.Length - 1,
-                parent is not null);
+            return new DesignerHierarchyItem
+            {
+                ElementId = node.Id.Value,
+                ParentElementId = parent?.Id.Value,
+                DisplayName = displayName,
+                Depth = item.Depth,
+                ChildCount = node.Children.Length,
+                IsSelected = _workspace.SelectedIds.Contains(node.Id),
+                CanMoveUp = index > 0,
+                CanMoveDown = parent is not null && index >= 0 && index < parent.Children.Length - 1,
+                CanDelete = parent is not null
+            };
         }).ToArray();
         _hostBridge.SendHierarchySnapshot(items);
     }

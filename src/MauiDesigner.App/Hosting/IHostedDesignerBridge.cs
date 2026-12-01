@@ -1,3 +1,6 @@
+using MauiDesigner.Host.Manifests;
+using MauiDesigner.Host.Protocol;
+
 namespace MauiDesigner.App.Hosting;
 
 public interface IHostedDesignerBridge : IDisposable
@@ -15,7 +18,7 @@ public interface IHostedDesignerBridge : IDisposable
 
     event EventHandler<HostedDesignerCommand>? CommandRequested;
 
-    event EventHandler<HostedProjectControls>? ProjectControlsReceived;
+    event EventHandler<ProjectControlManifest>? ProjectControlsReceived;
 
     event EventHandler? ActivateRequested;
 
@@ -25,11 +28,11 @@ public interface IHostedDesignerBridge : IDisposable
 
     void SendTextInputFocusChanged(bool textInputFocused);
 
-    void SendToolboxSnapshot(IReadOnlyList<HostedToolboxItem> items);
+    void SendToolboxSnapshot(IReadOnlyList<DesignerToolboxItem> items);
 
-    void SendSelectionSnapshot(HostedSelectionSnapshot selection);
+    void SendSelectionSnapshot(DesignerSelectionSnapshot selection);
 
-    void SendHierarchySnapshot(IReadOnlyList<HostedHierarchyItem> items);
+    void SendHierarchySnapshot(IReadOnlyList<DesignerHierarchyItem> items);
 
     void SendClosed(string requestId, string? xaml);
 

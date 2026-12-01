@@ -16,15 +16,14 @@ namespace MauiDesigner.Host.Protocol
         public const string HostReady = "host.ready";
         public const string DocumentLoad = "document.load";
         public const string ManifestsPush = "manifests.push";
-        public const string DocumentSaved = "document.saved";
         public const string HostClose = "host.close";
         public const string HostCommand = "host.command";
         public const string DocumentApplied = "document.applied";
+        public const string HostActivate = "host.activate";
 
         // Designer -> host
         public const string DesignerReady = "designer.ready";
         public const string DocumentChanged = "document.changed";
-        public const string DocumentSave = "document.save";
         public const string ManifestsRequest = "manifests.request";
         public const string DesignerError = "designer.error";
         public const string DesignerClosed = "designer.closed";
@@ -139,13 +138,6 @@ namespace MauiDesigner.Host.Protocol
         public static string DocumentLoad(string xaml, string? fileName = null) =>
             Serialize(new DesignerMessage { Type = MessageTypes.DocumentLoad, Xaml = xaml, FileName = fileName });
 
-        public static string ManifestsPush(IEnumerable<CustomControlManifest> manifests) =>
-            Serialize(new DesignerMessage
-            {
-                Type = MessageTypes.ManifestsPush,
-                Manifests = new List<CustomControlManifest>(manifests)
-            });
-
         public static string ManifestsPush(ProjectControlManifest projectControls) =>
             Serialize(new DesignerMessage
             {
@@ -157,8 +149,6 @@ namespace MauiDesigner.Host.Protocol
                 StartupMethods = projectControls.StartupMethods,
                 Diagnostics = projectControls.Diagnostics
             });
-
-        public static string DocumentSaved() => Serialize(new DesignerMessage { Type = MessageTypes.DocumentSaved });
 
         public static string HostClose(string requestId) =>
             Serialize(new DesignerMessage { Type = MessageTypes.HostClose, RequestId = requestId });

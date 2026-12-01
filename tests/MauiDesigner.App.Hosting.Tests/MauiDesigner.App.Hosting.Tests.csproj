@@ -25,6 +25,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\MauiDesigner.Host\MauiDesigner.Host.csproj" />
     <Compile Include="..\..\src\MauiDesigner.App\Hosting\*.cs" Link="Hosting\%(Filename)%(Extension)" />
   </ItemGroup>
 

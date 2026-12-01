@@ -9,6 +9,7 @@ using MauiDesigner.App.Workspace;
 using MauiDesigner.App.Xaml;
 using MauiDesigner.App.Viewport;
 using MauiDesigner.Core.Xaml;
+using MauiDesigner.Host.Manifests;
 using Microsoft.Extensions.Logging;
 #if DEBUG
 using Microsoft.Maui.DevFlow.Agent;
@@ -37,7 +38,7 @@ public static class MauiProgram
 				fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
 			});
 
-		(DesignerPackageRuntime packageRuntime, HostedProjectControls? projectControls) =
+		(DesignerPackageRuntime packageRuntime, ProjectControlManifest? projectControls) =
 			DesignerPackageRuntime.FromCommandLine();
 		packageRuntime.Configure(builder, projectControls);
 

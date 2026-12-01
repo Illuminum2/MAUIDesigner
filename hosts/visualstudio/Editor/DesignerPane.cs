@@ -96,7 +96,6 @@ namespace MauiDesigner.VisualStudio
 
             _control.MessageReceived += (_, json) => _session.HandleMessage(json);
             _session.DocumentChanged += OnDesignerEdited;
-            _session.SaveRequested += OnSaveRequested;
             _session.ManifestsRequested += OnManifestsRequested;
             _session.ToolboxChanged += OnToolboxChanged;
             _session.SelectionChanged += OnSelectionChanged;
@@ -488,7 +487,7 @@ namespace MauiDesigner.VisualStudio
             _textBuffer.Changed += OnTextBufferChanged;
         }
 
-        private void OnDesignerEdited(object sender, DocumentChangedEventArgs args)
+        private void OnDesignerEdited(object sender, DesignerDocumentChangedEventArgs args)
         {
             var generation = Volatile.Read(ref _designerEditGeneration);
             if (!DesignerSession.ShouldAcceptDesignerEdit(
@@ -523,42 +522,6 @@ namespace MauiDesigner.VisualStudio
                 WriteBuffer(args.Xaml);
                 _session.AcceptDesignerEdit(args);
             }).FileAndForget("vs/mauidesigner/documentchanged");
-        }
-
-        private void OnSaveRequested(object sender, DocumentSaveRequestedEventArgs args)
-        {
-            var generation = Volatile.Read(ref _designerEditGeneration);
-            if (Volatile.Read(ref _closeAttemptActive) != 0 ||
-                Volatile.Read(ref _disposed) != 0)
-            {
-                return;
-            }
-
-            _joinableTaskFactory.RunAsync(async () =>
-            {
-                await _joinableTaskFactory.SwitchToMainThreadAsync();
-
-                if (Volatile.Read(ref _closeAttemptActive) != 0 ||
-                    Volatile.Read(ref _disposed) != 0 ||
-                    generation != Volatile.Read(ref _designerEditGeneration))
-                {
-                    return;
-                }
-
-                WriteBuffer(args.Xaml);
-
-                if (GetService(typeof(SVsRunningDocumentTable)) is IVsRunningDocumentTable4 table &&
-                    GetService(typeof(SVsSolution)) is IVsSolution solution)
-                {
-                    var cookie = table.GetDocumentCookie(_documentMoniker);
-                    solution.SaveSolutionElement(
-                        (uint)__VSSLNSAVEOPTIONS.SLNSAVEOPT_SaveIfDirty,
-                        _hierarchy,
-                        cookie);
-                }
-
-                _session.NotifySaved();
-            }).FileAndForget("vs/mauidesigner/save");
         }
 
         private void OnManifestsRequested(object sender, EventArgs args)

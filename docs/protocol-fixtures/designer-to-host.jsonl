@@ -1,0 +1,10 @@
+{"type":"designer.ready"}
+{"type":"manifests.request"}
+{"type":"document.changed","xaml":"<ContentPage xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\">\n  <Button Text=\"Click\" />\n</ContentPage>\n","revision":7}
+{"type":"designer.focusChanged","textInputFocused":true}
+{"type":"designer.toolboxChanged","toolboxItems":[{"controlType":"Microsoft.Maui.Controls.Grid","displayName":"Grid","category":"Layouts"},{"controlType":"DesignerFixture.Controls.FixtureControl","displayName":"Fixture Control","category":"DesignerFixture.Controls"}]}
+{"type":"designer.selectionChanged","selection":{"selectionCount":1,"elementId":"e3","displayName":"Button","properties":[{"name":"Text","value":"Click","valueType":"System.String","category":"Common","isReadOnly":false},{"name":"FontAttributes","valueType":"Microsoft.Maui.Controls.FontAttributes","category":"Text","isReadOnly":false,"enumValues":["None","Bold","Italic"]},{"name":"Id","value":"3f2c","valueType":"System.Guid","category":"Other","isReadOnly":true}],"canUndo":true,"canRedo":false,"canCopy":true,"canCut":true,"canPaste":false,"canDuplicate":true,"canDelete":true}}
+{"type":"designer.selectionChanged","selection":{"selectionCount":0,"displayName":"No selection","properties":[],"canUndo":false,"canRedo":false,"canCopy":false,"canCut":false,"canPaste":false,"canDuplicate":false,"canDelete":false}}
+{"type":"designer.hierarchyChanged","hierarchyItems":[{"elementId":"e1","displayName":"ContentPage","depth":0,"childCount":1,"isSelected":false,"canMoveUp":false,"canMoveDown":false,"canDelete":false},{"elementId":"e3","parentElementId":"e1","displayName":"Button","depth":1,"childCount":0,"isSelected":true,"canMoveUp":false,"canMoveDown":false,"canDelete":true}]}
+{"type":"designer.closed","requestId":"5f0c2a7d9b1e4c3a8d6f0e2b4a6c8d0e","xaml":"<Grid />"}
+{"type":"designer.error","message":"The startup control manifest could not be read."}

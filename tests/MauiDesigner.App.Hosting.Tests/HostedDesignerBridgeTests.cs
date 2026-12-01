@@ -2,6 +2,8 @@ using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Text.Json;
 using MauiDesigner.App.Hosting;
+using MauiDesigner.Host.Manifests;
+using MauiDesigner.Host.Protocol;
 
 namespace MauiDesigner.App.Hosting.Tests;
 
@@ -182,35 +184,41 @@ public sealed class HostedDesignerBridgeTests
 
         bridge.SendToolboxSnapshot(
         [
-            new HostedToolboxItem(
-                "Microsoft.Maui.Controls.Button",
-                "Button",
-                "Controls")
+            new DesignerToolboxItem
+            {
+                ControlType = "Microsoft.Maui.Controls.Button",
+                DisplayName = "Button",
+                Category = "Controls"
+            }
         ]);
-        bridge.SendSelectionSnapshot(new HostedSelectionSnapshot(
-            1,
-            "button-1",
-            "Button",
+        bridge.SendSelectionSnapshot(new DesignerSelectionSnapshot
+        {
+            SelectionCount = 1,
+            ElementId = "button-1",
+            DisplayName = "Button",
+            Properties =
             [
-                new HostedPropertySnapshot(
-                    "Text",
-                    "Save",
-                    typeof(string).FullName!,
-                    "Common",
-                    false)
-            ]));
+                new DesignerPropertySnapshot
+                {
+                    Name = "Text",
+                    Value = "Save",
+                    ValueType = typeof(string).FullName!,
+                    Category = "Common"
+                }
+            ]
+        });
         bridge.SendHierarchySnapshot(
         [
-            new HostedHierarchyItem(
-                "button-1",
-                "layout-1",
-                "Button",
-                2,
-                0,
-                true,
-                false,
-                true,
-                true)
+            new DesignerHierarchyItem
+            {
+                ElementId = "button-1",
+                ParentElementId = "layout-1",
+                DisplayName = "Button",
+                Depth = 2,
+                IsSelected = true,
+                CanMoveDown = true,
+                CanDelete = true
+            }
         ]);
         bridge.Start();
         await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -252,7 +260,7 @@ public sealed class HostedDesignerBridgeTests
         string pipeName = NewPipeName();
         using var server = CreateServer(pipeName);
         using var bridge = new HostedDesignerBridge(new NamedPipeDesignerTransport(pipeName));
-        var received = new TaskCompletionSource<HostedProjectControls>(
+        var received = new TaskCompletionSource<ProjectControlManifest>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var error = new TaskCompletionSource<string>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -296,7 +304,7 @@ public sealed class HostedDesignerBridgeTests
             Assert.Fail(await error.Task);
         }
 
-        HostedProjectControls controls = await received.Task;
+        ProjectControlManifest controls = await received.Task;
         Assert.Equal("net10.0-windows10.0.19041.0/win-x64", controls.Target);
         Assert.True(Assert.Single(controls.Assemblies).IsRoot);
         Assert.Equal("ConfigureSyncfusionCore", Assert.Single(controls.StartupMethods).Method);

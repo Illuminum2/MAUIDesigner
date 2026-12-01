@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using MauiDesigner.Host.Manifests;
+using MauiDesigner.Host.Protocol;
 
 namespace MauiDesigner.App.Hosting;
 
@@ -20,8 +20,8 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
     private readonly SemaphoreSlim _outgoingSignal = new(0);
     private readonly CancellationTokenSource _shutdown = new();
     private readonly object _documentChangeGate = new();
-    private BridgeMessage? _unacknowledgedDocumentChange;
-    private BridgeMessage? _lastToolboxSnapshot;
+    private DesignerMessage? _unacknowledgedDocumentChange;
+    private DesignerMessage? _lastToolboxSnapshot;
     private int _connections;
     private long _documentRevision;
     private int _started;
@@ -63,7 +63,7 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
 
     public event EventHandler<HostedDesignerCommand>? CommandRequested;
 
-    public event EventHandler<HostedProjectControls>? ProjectControlsReceived;
+    public event EventHandler<ProjectControlManifest>? ProjectControlsReceived;
 
     public event EventHandler? ActivateRequested;
 
@@ -79,10 +79,12 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
 
     public void SendDocumentChanged(string xaml)
     {
-        var message = new BridgeMessage(
-            "document.changed",
-            xaml,
-            Revision: Interlocked.Increment(ref _documentRevision));
+        var message = new DesignerMessage
+        {
+            Type = MessageTypes.DocumentChanged,
+            Xaml = xaml,
+            Revision = Interlocked.Increment(ref _documentRevision)
+        };
         lock (_documentChangeGate)
         {
             _unacknowledgedDocumentChange = message;
@@ -92,34 +94,47 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
     }
 
     public void SendTextInputFocusChanged(bool textInputFocused) =>
-        Enqueue(new BridgeMessage(
-            "designer.focusChanged",
-            TextInputFocused: textInputFocused));
+        Enqueue(new DesignerMessage
+        {
+            Type = MessageTypes.DesignerFocusChanged,
+            TextInputFocused = textInputFocused
+        });
 
-    public void SendToolboxSnapshot(IReadOnlyList<HostedToolboxItem> items)
+    public void SendToolboxSnapshot(IReadOnlyList<DesignerToolboxItem> items)
     {
-        var message = new BridgeMessage(
-            "designer.toolboxChanged",
-            ToolboxItems: items);
+        var message = new DesignerMessage
+        {
+            Type = MessageTypes.DesignerToolboxChanged,
+            ToolboxItems = [.. items]
+        };
         Volatile.Write(ref _lastToolboxSnapshot, message);
         Enqueue(message);
     }
 
-    public void SendSelectionSnapshot(HostedSelectionSnapshot selection) =>
-        Enqueue(new BridgeMessage(
-            "designer.selectionChanged",
-            Selection: selection));
+    public void SendSelectionSnapshot(DesignerSelectionSnapshot selection) =>
+        Enqueue(new DesignerMessage
+        {
+            Type = MessageTypes.DesignerSelectionChanged,
+            Selection = selection
+        });
 
-    public void SendHierarchySnapshot(IReadOnlyList<HostedHierarchyItem> items) =>
-        Enqueue(new BridgeMessage(
-            "designer.hierarchyChanged",
-            HierarchyItems: items));
+    public void SendHierarchySnapshot(IReadOnlyList<DesignerHierarchyItem> items) =>
+        Enqueue(new DesignerMessage
+        {
+            Type = MessageTypes.DesignerHierarchyChanged,
+            HierarchyItems = [.. items]
+        });
 
     public void SendClosed(string requestId, string? xaml) =>
-        Enqueue(new BridgeMessage("designer.closed", xaml, requestId));
+        Enqueue(new DesignerMessage
+        {
+            Type = MessageTypes.DesignerClosed,
+            RequestId = requestId,
+            Xaml = xaml
+        });
 
     public void SendError(string message) =>
-        Enqueue(new BridgeMessage("designer.error", Message: message));
+        Enqueue(new DesignerMessage { Type = MessageTypes.DesignerError, Message = message });
 
     private static string? GetArgumentValue(IReadOnlyList<string> arguments, string name)
     {
@@ -147,7 +162,7 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
                 return;
             }
             catch (Exception exception) when (
-                exception is IOException or TimeoutException or JsonException)
+                exception is IOException or TimeoutException)
             {
                 ErrorReported?.Invoke(this, $"Designer host connection failed: {exception.Message}");
             }
@@ -171,13 +186,15 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
         using var connectionLifetime =
             CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
 
-        await writer.WriteLineAsync(Serialize(new BridgeMessage("designer.ready")));
-        await writer.WriteLineAsync(Serialize(new BridgeMessage("manifests.request")));
+        await writer.WriteLineAsync(
+            DesignerProtocol.Serialize(new DesignerMessage { Type = MessageTypes.DesignerReady }));
+        await writer.WriteLineAsync(
+            DesignerProtocol.Serialize(new DesignerMessage { Type = MessageTypes.ManifestsRequest }));
         await writer.FlushAsync(connectionLifetime.Token);
         // A reconnecting host gets the document again (and with it selection and
         // hierarchy), but the toolbox only changes when controls load, so replay it.
         if (Interlocked.Increment(ref _connections) > 1 &&
-            Volatile.Read(ref _lastToolboxSnapshot) is BridgeMessage toolbox)
+            Volatile.Read(ref _lastToolboxSnapshot) is DesignerMessage toolbox)
         {
             Enqueue(toolbox);
         }
@@ -210,13 +227,8 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
                 throw new IOException("The designer host closed the connection.");
             }
 
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                continue;
-            }
-
-            BridgeMessage? message = JsonSerializer.Deserialize<BridgeMessage>(json);
-            if (message?.Type == "document.load" && message.Xaml is not null)
+            DesignerMessage? message = DesignerProtocol.Parse(json);
+            if (message?.Type == MessageTypes.DocumentLoad && message.Xaml is not null)
             {
                 lock (_documentChangeGate)
                 {
@@ -225,7 +237,7 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
 
                 DocumentLoadRequested?.Invoke(this, message.Xaml);
             }
-            else if (message?.Type == "document.applied" &&
+            else if (message?.Type == MessageTypes.DocumentApplied &&
                      message.Revision is long revision)
             {
                 lock (_documentChangeGate)
@@ -236,16 +248,16 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
                     }
                 }
             }
-            else if (message?.Type == "host.close" &&
+            else if (message?.Type == MessageTypes.HostClose &&
                      !string.IsNullOrWhiteSpace(message.RequestId))
             {
                 CloseRequested?.Invoke(this, message.RequestId);
             }
-            else if (message?.Type == "host.activate")
+            else if (message?.Type == MessageTypes.HostActivate)
             {
                 ActivateRequested?.Invoke(this, EventArgs.Empty);
             }
-            else if (message?.Type == "host.command" &&
+            else if (message?.Type == MessageTypes.HostCommand &&
                      !string.IsNullOrWhiteSpace(message.Command))
             {
                 CommandRequested?.Invoke(
@@ -257,16 +269,19 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
                         message.PropertyName,
                         message.Value));
             }
-            else if (message?.Type == "manifests.push")
+            else if (message?.Type == MessageTypes.ManifestsPush)
             {
                 ProjectControlsReceived?.Invoke(
                     this,
-                    new HostedProjectControls(
-                        message.Target ?? string.Empty,
-                        message.Manifests ?? [],
-                        message.Assemblies ?? [],
-                        message.StartupMethods ?? [],
-                        message.Diagnostics ?? []));
+                    new ProjectControlManifest
+                    {
+                        Target = message.Target ?? string.Empty,
+                        Manifests = message.Manifests ?? [],
+                        Assemblies = message.Assemblies ?? [],
+                        Packages = message.Packages ?? [],
+                        StartupMethods = message.StartupMethods ?? [],
+                        Diagnostics = message.Diagnostics ?? []
+                    });
             }
         }
     }
@@ -291,7 +306,7 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
-            BridgeMessage? pending;
+            DesignerMessage? pending;
             lock (_documentChangeGate)
             {
                 pending = _unacknowledgedDocumentChange;
@@ -304,62 +319,19 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
         }
     }
 
-    private void Enqueue(BridgeMessage message)
+    private void Enqueue(DesignerMessage message)
     {
         if (!IsHosted || _shutdown.IsCancellationRequested)
         {
             return;
         }
 
-        _outgoing.Enqueue(Serialize(message));
+        _outgoing.Enqueue(DesignerProtocol.Serialize(message));
         _outgoingSignal.Release();
     }
-
-    private static string Serialize(BridgeMessage message) =>
-        JsonSerializer.Serialize(message);
 
     public void Dispose()
     {
         _shutdown.Cancel();
     }
-
-    private sealed record BridgeMessage(
-        [property: JsonPropertyName("type")]
-        string Type,
-        [property: JsonPropertyName("xaml")]
-        string? Xaml = null,
-        [property: JsonPropertyName("requestId")]
-        string? RequestId = null,
-        [property: JsonPropertyName("revision")]
-        long? Revision = null,
-        [property: JsonPropertyName("command")]
-        string? Command = null,
-        [property: JsonPropertyName("textInputFocused")]
-        bool? TextInputFocused = null,
-        [property: JsonPropertyName("toolboxItems")]
-        IReadOnlyList<HostedToolboxItem>? ToolboxItems = null,
-        [property: JsonPropertyName("selection")]
-        HostedSelectionSnapshot? Selection = null,
-        [property: JsonPropertyName("hierarchyItems")]
-        IReadOnlyList<HostedHierarchyItem>? HierarchyItems = null,
-        [property: JsonPropertyName("controlType")]
-        string? ControlType = null,
-        [property: JsonPropertyName("elementId")]
-        string? ElementId = null,
-        [property: JsonPropertyName("propertyName")]
-        string? PropertyName = null,
-        [property: JsonPropertyName("value")]
-        string? Value = null,
-        [property: JsonPropertyName("target")]
-        string? Target = null,
-        [property: JsonPropertyName("manifests")]
-        IReadOnlyList<HostedControlManifest>? Manifests = null,
-        [property: JsonPropertyName("assemblies")]
-        IReadOnlyList<HostedRuntimeAssembly>? Assemblies = null,
-        [property: JsonPropertyName("startupMethods")]
-        IReadOnlyList<HostedStartupMethod>? StartupMethods = null,
-        [property: JsonPropertyName("diagnostics")]
-        IReadOnlyList<HostedManifestDiagnostic>? Diagnostics = null,
-        [property: JsonPropertyName("message")]
-        string? Message = null);
 }

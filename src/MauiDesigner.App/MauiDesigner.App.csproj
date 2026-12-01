@@ -75,6 +75,8 @@
 
 	<ItemGroup>
 	  <ProjectReference Include="..\MauiDesigner.Core\MauiDesigner.Core.csproj" />
+	  <!-- Protocol messages and the manifest types shared with the IDE hosts. -->
+	  <ProjectReference Include="..\MauiDesigner.Host\MauiDesigner.Host.csproj" />
 	</ItemGroup>
 
 </Project>

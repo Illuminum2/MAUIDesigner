@@ -24,4 +24,9 @@
     <ProjectReference Include="..\Fakes\MauiDesigner.Fakes.Package\MauiDesigner.Fakes.Package.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Golden protocol messages shared with the Rider plugin's tests. -->
+    <None Include="..\..\docs\protocol-fixtures\*.jsonl" LinkBase="protocol-fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

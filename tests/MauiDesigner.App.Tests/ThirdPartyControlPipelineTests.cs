@@ -1,10 +1,10 @@
 using System.Runtime.Loader;
 using DesignerNamespaceFixture;
 using MauiDesigner.App.Catalog;
-using MauiDesigner.App.Hosting;
 using MauiDesigner.App.Rendering;
 using MauiDesigner.App.Xaml;
 using MauiDesigner.Core.Documents;
+using MauiDesigner.Host.Manifests;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Hosting;
 
@@ -123,14 +123,11 @@ public sealed class ThirdPartyControlPipelineTests
 
         try
         {
-            var payload = new HostedProjectControls(
-                "net10.0-windows10.0.19041.0/win-x64",
-                [],
+            var payload = Payload(
                 [
-                    new HostedRuntimeAssembly(blockedPath, "Blocked.Controls", true),
-                    new HostedRuntimeAssembly(controlsPath, "DesignerFixture.Controls", true)
+                    RuntimeAssembly(blockedPath, "Blocked.Controls", true),
+                    RuntimeAssembly(controlsPath, "DesignerFixture.Controls", true)
                 ],
-                [],
                 []);
             var runtime = new DesignerPackageRuntime();
 
@@ -156,20 +153,17 @@ public sealed class ThirdPartyControlPipelineTests
     {
         string controlsPath = Path.Combine(AppContext.BaseDirectory, "DesignerFixture.Controls.dll");
         string dependencyPath = Path.Combine(AppContext.BaseDirectory, "DesignerFixture.Dependency.dll");
-        var payload = new HostedProjectControls(
-            "net10.0-windows10.0.19041.0/win-x64",
-            [],
+        var payload = Payload(
             [
-                new HostedRuntimeAssembly(
+                RuntimeAssembly(
                     controlsPath,
                     "Acme.Widgets",
                     true),
-                new HostedRuntimeAssembly(
+                RuntimeAssembly(
                     dependencyPath,
                     "Acme.Widget.Foundation",
                     false)
             ],
-            [],
             []);
         var runtime = new DesignerPackageRuntime();
 
@@ -194,27 +188,24 @@ public sealed class ThirdPartyControlPipelineTests
     {
         string controlsPath = Path.Combine(AppContext.BaseDirectory, "DesignerFixture.Controls.dll");
         string dependencyPath = Path.Combine(AppContext.BaseDirectory, "DesignerFixture.Dependency.dll");
-        var payload = new HostedProjectControls(
-            "net10.0-windows10.0.19041.0/win-x64",
-            [],
+        var payload = Payload(
             [
-                new HostedRuntimeAssembly(
+                RuntimeAssembly(
                     controlsPath,
                     "DesignerFixture.Controls",
                     true),
-                new HostedRuntimeAssembly(
+                RuntimeAssembly(
                     dependencyPath,
                     "DesignerFixture.Dependency",
                     false)
             ],
             [
-                new HostedStartupMethod(
+                Startup(
                     "DesignerFixture.Controls",
                     "DesignerFixture.Controls",
                     "DesignerFixture.Controls.FixtureHostingExtensions",
                     "ConfigureFixture")
-            ],
-            []);
+            ]);
         var runtime = new DesignerPackageRuntime();
 
         IReadOnlyList<System.Reflection.Assembly> loaded = runtime.Load(payload);
@@ -254,18 +245,15 @@ public sealed class ThirdPartyControlPipelineTests
     public void Syncfusion_startup_keeps_handlers_but_removes_the_package_resource_initializer()
     {
         string controlsPath = Path.Combine(AppContext.BaseDirectory, "DesignerFixture.Controls.dll");
-        var payload = new HostedProjectControls(
-            "net10.0-windows10.0.19041.0/win-x64",
-            [],
-            [new HostedRuntimeAssembly(controlsPath, "Syncfusion.Maui.Core", true)],
+        var payload = Payload(
+            [RuntimeAssembly(controlsPath, "Syncfusion.Maui.Core", true)],
             [
-                new HostedStartupMethod(
+                Startup(
                     "Syncfusion.Maui.Core",
                     "DesignerFixture.Controls",
                     "Syncfusion.Maui.Core.Hosting.AppHostBuilderExtensions",
                     "ConfigureSyncfusionCore")
-            ],
-            []);
+            ]);
         var runtime = new DesignerPackageRuntime();
         var builder = MauiApp.CreateBuilder();
 
@@ -296,4 +284,20 @@ public sealed class ThirdPartyControlPipelineTests
 
         Assert.False(catalog.TryGet(parsed.Document!.Root.ControlType, out _));
     }
+
+    private static ProjectControlManifest Payload(
+        List<RuntimeAssemblyDefinition> assemblies,
+        List<PackageStartupMethod> startupMethods) =>
+        new()
+        {
+            Target = "net10.0-windows10.0.19041.0/win-x64",
+            Assemblies = assemblies,
+            StartupMethods = startupMethods
+        };
+
+    private static RuntimeAssemblyDefinition RuntimeAssembly(string path, string package, bool isRoot) =>
+        new() { Path = path, Package = package, IsRoot = isRoot };
+
+    private static PackageStartupMethod Startup(string package, string assembly, string type, string method) =>
+        new() { Package = package, Assembly = assembly, Type = type, Method = method };
 }

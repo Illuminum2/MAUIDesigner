@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
-using MauiDesigner.App.Hosting;
+using MauiDesigner.Host.Manifests;
 using Microsoft.Maui.Hosting;
 
 namespace MauiDesigner.App.Catalog;
@@ -49,7 +49,7 @@ public sealed class DesignerPackageRuntime
         }
     }
 
-    public static (DesignerPackageRuntime Runtime, HostedProjectControls? ProjectControls)
+    public static (DesignerPackageRuntime Runtime, ProjectControlManifest? ProjectControls)
         FromCommandLine()
     {
         var runtime = new DesignerPackageRuntime();
@@ -66,10 +66,10 @@ public sealed class DesignerPackageRuntime
             return (runtime, null);
         }
 
-        HostedProjectControls? controls;
+        ProjectControlManifest? controls;
         try
         {
-            controls = JsonSerializer.Deserialize<HostedProjectControls>(
+            controls = JsonSerializer.Deserialize<ProjectControlManifest>(
                 File.ReadAllText(path),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         }
@@ -102,7 +102,7 @@ public sealed class DesignerPackageRuntime
         return (runtime, controls);
     }
 
-    public IReadOnlyList<Assembly> Load(HostedProjectControls projectControls)
+    public IReadOnlyList<Assembly> Load(ProjectControlManifest projectControls)
     {
 #if MACCATALYST
         // Package assets are platform specific: Windows (win-x64) assemblies reference
@@ -256,14 +256,14 @@ public sealed class DesignerPackageRuntime
         return assembly;
     }
 
-    public void Configure(MauiAppBuilder builder, HostedProjectControls? projectControls)
+    public void Configure(MauiAppBuilder builder, ProjectControlManifest? projectControls)
     {
         if (projectControls is null)
         {
             return;
         }
 
-        foreach (HostedStartupMethod startup in projectControls.StartupMethods)
+        foreach (PackageStartupMethod startup in projectControls.StartupMethods)
         {
             try
             {
@@ -310,7 +310,7 @@ public sealed class DesignerPackageRuntime
 
     private static void RemoveUnsupportedDesignerInitializers(
         MauiAppBuilder builder,
-        HostedStartupMethod startup,
+        PackageStartupMethod startup,
         Assembly assembly,
         int serviceCount)
     {
@@ -420,7 +420,7 @@ public sealed class AssemblyExtensionLoader
             _catalog.Controls.Length - before);
     }
 
-    public IReadOnlyList<ExtensionLoadResult> Load(HostedProjectControls projectControls)
+    public IReadOnlyList<ExtensionLoadResult> Load(ProjectControlManifest projectControls)
     {
         var results = new List<ExtensionLoadResult>();
         foreach (Assembly assembly in _runtime.Load(projectControls))

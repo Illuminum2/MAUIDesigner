@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 
 using MauiDesigner.Cli;
+using MauiDesigner.Host.Manifests;
+using MauiDesigner.Host.Protocol;
 
 using Xunit;
 
@@ -95,16 +97,29 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
-        public void Output_deserializes_into_the_designer_contract()
+        public void Output_reads_the_way_the_designer_reads_it()
         {
             var (_, output) = Run("--project", CreateRestoredProject(), "--platform", "maccatalyst", "--rid", "maccatalyst-arm64");
 
-            // Both ways the designer reads it: the startup file (case-insensitive) and
-            // manifests.push (default, case-sensitive options).
-            foreach (var options in new[] { new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, new JsonSerializerOptions() })
+            // The startup manifest file (case-insensitive) and manifests.push, which a host
+            // builds by adding "type" to the CLI output.
+            var push = JsonNode.Parse(output)!.AsObject();
+            push["type"] = MessageTypes.ManifestsPush;
+            var message = DesignerProtocol.Parse(push.ToJsonString())!;
+            var fromPush = new ProjectControlManifest
             {
-                var controls = JsonSerializer.Deserialize<DesignerContract.HostedProjectControls>(output, options)!;
+                Target = message.Target!,
+                Manifests = message.Manifests!,
+                Assemblies = message.Assemblies!,
+                StartupMethods = message.StartupMethods!,
+                Diagnostics = message.Diagnostics!
+            };
+            var fromFile = JsonSerializer.Deserialize<ProjectControlManifest>(
+                output,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 
+            foreach (var controls in new[] { fromFile, fromPush })
+            {
                 Assert.Equal("net10.0-maccatalyst/maccatalyst-arm64", controls.Target);
                 Assert.Contains(controls.Manifests, manifest =>
                     manifest.Package == "Contoso.Maui.Controls" &&
@@ -155,7 +170,7 @@ namespace MauiDesigner.Host.Tests
             var (exitCode, output) = Run("--project", project, "--platform", "maccatalyst");
 
             Assert.Equal(0, exitCode);
-            var controls = JsonSerializer.Deserialize<DesignerContract.HostedProjectControls>(output)!;
+            var controls = JsonSerializer.Deserialize<ProjectControlManifest>(output)!;
             Assert.Empty(controls.Manifests);
             Assert.Contains("project.assets.json is missing", Assert.Single(controls.Diagnostics).Message);
         }
@@ -166,7 +181,7 @@ namespace MauiDesigner.Host.Tests
             var (exitCode, output) = Run("manifests", "--project", CreateRestoredProject(), "--platform", "windows");
 
             Assert.Equal(0, exitCode);
-            var controls = JsonSerializer.Deserialize<DesignerContract.HostedProjectControls>(output)!;
+            var controls = JsonSerializer.Deserialize<ProjectControlManifest>(output)!;
             Assert.Equal(string.Empty, controls.Target);
             Assert.Contains("No restored MAUI Windows target", Assert.Single(controls.Diagnostics).Message);
         }
@@ -180,41 +195,5 @@ namespace MauiDesigner.Host.Tests
         {
             Assert.Equal(2, Program.Main(args));
         }
-    }
-
-    /// <summary>
-    /// Copy of the records in designer/MAUIDesigner.Fresh.App/Hosting/HostedDesignerModels.cs
-    /// that read the startup manifest and <c>manifests.push</c>. Keep in sync.
-    /// </summary>
-    internal static class DesignerContract
-    {
-        public sealed record HostedProjectControls(
-            [property: JsonPropertyName("target")] string Target,
-            [property: JsonPropertyName("manifests")] IReadOnlyList<HostedControlManifest> Manifests,
-            [property: JsonPropertyName("assemblies")] IReadOnlyList<HostedRuntimeAssembly> Assemblies,
-            [property: JsonPropertyName("startupMethods")] IReadOnlyList<HostedStartupMethod> StartupMethods,
-            [property: JsonPropertyName("diagnostics")] IReadOnlyList<HostedManifestDiagnostic> Diagnostics);
-
-        public sealed record HostedControlManifest(
-            [property: JsonPropertyName("package")] string Package,
-            [property: JsonPropertyName("xmlns")] HostedControlNamespace Xmlns);
-
-        public sealed record HostedControlNamespace(
-            [property: JsonPropertyName("uri")] string Uri);
-
-        public sealed record HostedRuntimeAssembly(
-            [property: JsonPropertyName("path")] string Path,
-            [property: JsonPropertyName("package")] string Package,
-            [property: JsonPropertyName("isRoot")] bool IsRoot);
-
-        public sealed record HostedStartupMethod(
-            [property: JsonPropertyName("package")] string Package,
-            [property: JsonPropertyName("assembly")] string Assembly,
-            [property: JsonPropertyName("type")] string Type,
-            [property: JsonPropertyName("method")] string Method);
-
-        public sealed record HostedManifestDiagnostic(
-            [property: JsonPropertyName("package")] string Package,
-            [property: JsonPropertyName("message")] string Message);
     }
 }

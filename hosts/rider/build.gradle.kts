@@ -88,6 +88,10 @@ sourceSets.main { resources.srcDir(writeBuildInfo) }
 
 tasks.test {
     useJUnitPlatform()
+    // Golden protocol messages shared with the .NET tests.
+    val protocolFixtures = rootProject.projectDir.resolve("../../docs/protocol-fixtures").canonicalFile
+    inputs.dir(protocolFixtures)
+    systemProperty("mauiDesigner.protocolFixtures", protocolFixtures.path)
     testLogging {
         events("passed", "skipped", "failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

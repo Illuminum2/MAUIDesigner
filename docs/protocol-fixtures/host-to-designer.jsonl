@@ -1,0 +1,13 @@
+{"type":"host.ready","host":"rider","fileName":"/work/App/MainPage.xaml"}
+{"type":"host.ready","host":"visual-studio"}
+{"type":"document.load","xaml":"<ContentPage xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\">\n  <Label Text=\"Grüße &amp; more\" />\n</ContentPage>\n","fileName":"/work/App/MainPage.xaml"}
+{"type":"document.load","xaml":"<Grid />"}
+{"type":"document.applied","revision":42}
+{"type":"manifests.push","target":"net10.0-maccatalyst/maccatalyst-arm64","manifests":[{"id":"designerfixture.controls.designerfixture.controls","package":"DesignerFixture.Controls","version":"1.0.0","description":"Discovered in DesignerFixture.Controls","xmlns":{"prefix":"designerfixture","uri":"clr-namespace:DesignerFixture.Controls;assembly=DesignerFixture.Controls"},"controls":[{"tag":"FixtureControl","displayName":"Fixture Control","canHaveChildren":false,"defaultWidth":120,"defaultHeight":40.5,"preview":{"kind":"box","label":"{Text}"},"properties":[{"name":"Text","type":"string","bindable":true},{"name":"Mode","type":"enum","options":["Compact","Full"]}]}]}],"assemblies":[{"path":"/Users/me/.nuget/packages/designerfixture.controls/1.0.0/lib/net10.0-maccatalyst26.0/DesignerFixture.Controls.dll","package":"DesignerFixture.Controls","isRoot":true}],"packages":[{"id":"DesignerFixture.Controls","version":"1.0.0"}],"startupMethods":[{"package":"DesignerFixture.Controls","assembly":"DesignerFixture.Controls","type":"DesignerFixture.Controls.FixtureHostingExtensions","method":"ConfigureFixture"}],"diagnostics":[{"package":"","message":"Restore the project before opening the designer."}]}
+{"type":"manifests.push","target":"","manifests":[],"assemblies":[],"packages":[],"startupMethods":[],"diagnostics":[]}
+{"type":"host.command","command":"undo"}
+{"type":"host.command","command":"insertControl","controlType":"Microsoft.Maui.Controls.Button"}
+{"type":"host.command","command":"setProperty","elementId":"e3","propertyName":"Text","value":"Save"}
+{"type":"host.command","command":"reparentElement","elementId":"e3","value":"e1"}
+{"type":"host.close","requestId":"5f0c2a7d9b1e4c3a8d6f0e2b4a6c8d0e"}
+{"type":"host.activate"}

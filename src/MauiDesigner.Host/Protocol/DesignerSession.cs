@@ -6,9 +6,9 @@ using MauiDesigner.Host.Manifests;
 namespace MauiDesigner.Host.Protocol
 {
     /// <summary>
-    /// The host-side half of the designer conversation, kept free of any Visual
-    /// Studio types so it can be unit tested on any platform. The VSIX supplies
-    /// the transport and document services through the callbacks.
+    /// The host side of the designer conversation for .NET hosts, free of IDE types so it
+    /// can be unit tested on any platform. The host supplies the transport through
+    /// <c>post</c> and applies document changes through the events.
     /// </summary>
     public sealed class DesignerSession
     {
@@ -18,8 +18,8 @@ namespace MauiDesigner.Host.Protocol
         private string? _pendingXaml;
 
         /// <param name="post">Sends a JSON payload to the designer.</param>
-        /// <param name="hostKind"><c>visual-studio</c> or <c>vscode</c>.</param>
-        public DesignerSession(Action<string> post, string hostKind = "visual-studio")
+        /// <param name="hostKind">The <c>host</c> of <c>host.ready</c>, e.g. <c>visual-studio</c>.</param>
+        public DesignerSession(Action<string> post, string hostKind)
         {
             _post = post ?? throw new ArgumentNullException(nameof(post));
             _hostKind = hostKind;
@@ -31,14 +31,8 @@ namespace MauiDesigner.Host.Protocol
         /// <summary>The latest XAML the designer produced.</summary>
         public string? CurrentXaml { get; private set; }
 
-        /// <summary>True when the designer has edits the host has not persisted.</summary>
-        public bool IsDirty { get; private set; }
-
-        /// <summary>Raised when the designer asks the host to write the document.</summary>
-        public event EventHandler<DocumentSaveRequestedEventArgs>? SaveRequested;
-
-        /// <summary>Raised on every designer edit so the host can mark the buffer dirty.</summary>
-        public event EventHandler<DocumentChangedEventArgs>? DocumentChanged;
+        /// <summary>Raised on every designer edit the host has to apply to its buffer.</summary>
+        public event EventHandler<DesignerDocumentChangedEventArgs>? DocumentChanged;
 
         /// <summary>Raised when the designer reports a problem, for the output window.</summary>
         public event EventHandler<string>? ErrorReported;
@@ -59,7 +53,6 @@ namespace MauiDesigner.Host.Protocol
         {
             FileName = fileName;
             CurrentXaml = xaml;
-            IsDirty = false;
 
             if (_designerReady)
             {
@@ -67,30 +60,18 @@ namespace MauiDesigner.Host.Protocol
             }
             else
             {
-                // The WebView may still be starting; replay as soon as it announces itself.
+                // The designer may still be starting; replay as soon as it announces itself.
                 _pendingXaml = xaml;
             }
         }
 
         /// <summary>Pushes control manifests generated from the project's NuGet packages.</summary>
-        public void PushManifests(IEnumerable<CustomControlManifest> manifests)
-        {
-            _post(DesignerProtocol.ManifestsPush(manifests));
-        }
-
         public void PushManifests(ProjectControlManifest projectControls)
         {
             _post(DesignerProtocol.ManifestsPush(projectControls));
         }
 
-        /// <summary>Tells the designer the document reached disk.</summary>
-        public void NotifySaved()
-        {
-            IsDirty = false;
-            _post(DesignerProtocol.DocumentSaved());
-        }
-
-        public bool AcceptDesignerEdit(DocumentChangedEventArgs edit)
+        public bool AcceptDesignerEdit(DesignerDocumentChangedEventArgs edit)
         {
             if (edit == null)
             {
@@ -103,7 +84,6 @@ namespace MauiDesigner.Host.Protocol
             }
 
             CurrentXaml = edit.Xaml;
-            IsDirty = true;
             if (edit.Revision is long revision)
             {
                 _post(DesignerProtocol.DocumentApplied(revision));
@@ -112,7 +92,7 @@ namespace MauiDesigner.Host.Protocol
             return true;
         }
 
-        public bool CanAcceptDesignerEdit(DocumentChangedEventArgs edit)
+        public bool CanAcceptDesignerEdit(DesignerDocumentChangedEventArgs edit)
         {
             if (edit == null)
             {
@@ -181,18 +161,7 @@ namespace MauiDesigner.Host.Protocol
 
                     DocumentChanged?.Invoke(
                         this,
-                        new DocumentChangedEventArgs(message.Xaml, message.Revision, CurrentXaml));
-                    break;
-
-                case MessageTypes.DocumentSave:
-                    var xaml = message.Xaml ?? CurrentXaml;
-                    if (xaml is null)
-                    {
-                        break;
-                    }
-
-                    CurrentXaml = xaml;
-                    SaveRequested?.Invoke(this, new DocumentSaveRequestedEventArgs(xaml, FileName));
+                        new DesignerDocumentChangedEventArgs(message.Xaml, message.Revision, CurrentXaml));
                     break;
 
                 case MessageTypes.DesignerToolboxChanged:
@@ -226,9 +195,9 @@ namespace MauiDesigner.Host.Protocol
         }
     }
 
-    public sealed class DocumentChangedEventArgs : EventArgs
+    public sealed class DesignerDocumentChangedEventArgs : EventArgs
     {
-        public DocumentChangedEventArgs(
+        public DesignerDocumentChangedEventArgs(
             string xaml,
             long? revision = null,
             string? hostXamlAtReceipt = null)
@@ -243,18 +212,5 @@ namespace MauiDesigner.Host.Protocol
         public long? Revision { get; }
 
         public string? HostXamlAtReceipt { get; }
-    }
-
-    public sealed class DocumentSaveRequestedEventArgs : EventArgs
-    {
-        public DocumentSaveRequestedEventArgs(string xaml, string? fileName)
-        {
-            Xaml = xaml;
-            FileName = fileName;
-        }
-
-        public string Xaml { get; }
-
-        public string? FileName { get; }
     }
 }

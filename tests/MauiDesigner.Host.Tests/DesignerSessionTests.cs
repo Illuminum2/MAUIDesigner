@@ -17,7 +17,7 @@ namespace MauiDesigner.Host.Tests
     {
         private readonly List<string> _posted = new List<string>();
 
-        private DesignerSession CreateSession() => new DesignerSession(_posted.Add);
+        private DesignerSession CreateSession() => new DesignerSession(_posted.Add, "visual-studio");
 
         private IEnumerable<DesignerMessage> Posted() =>
             _posted.Select(DesignerProtocol.Parse).Where(message => message is not null)!;
@@ -70,11 +70,11 @@ namespace MauiDesigner.Host.Tests
         [Fact]
         public void The_host_announces_which_ide_it_is()
         {
-            var session = new DesignerSession(_posted.Add, "vscode");
+            var session = new DesignerSession(_posted.Add, "rider");
 
             session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
 
-            Assert.Equal("vscode", Posted().First().Host);
+            Assert.Equal("rider", Posted().First().Host);
         }
 
         [Fact]
@@ -245,7 +245,7 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
-        public void Designer_edits_mark_the_document_dirty()
+        public void Accepted_designer_edits_become_the_current_xaml()
         {
             var session = CreateSession();
             session.OpenDocument("<ContentPage />", "MainPage.xaml");
@@ -256,9 +256,7 @@ namespace MauiDesigner.Host.Tests
             session.HandleMessage(FromDesigner(MessageTypes.DocumentChanged, "<ContentPage><Label /></ContentPage>"));
 
             Assert.Single(changes);
-            Assert.False(session.IsDirty);
-            session.AcceptDesignerEdit(new DocumentChangedEventArgs(changes[0]));
-            Assert.True(session.IsDirty);
+            session.AcceptDesignerEdit(new DesignerDocumentChangedEventArgs(changes[0]));
             Assert.Equal("<ContentPage><Label /></ContentPage>", session.CurrentXaml);
         }
 
@@ -269,7 +267,7 @@ namespace MauiDesigner.Host.Tests
             session.OpenDocument("<Grid />", "MainPage.xaml");
             session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
             _posted.Clear();
-            DocumentChangedEventArgs? edit = null;
+            DesignerDocumentChangedEventArgs? edit = null;
             session.DocumentChanged += (_, args) => edit = args;
 
             session.HandleMessage(
@@ -315,7 +313,7 @@ namespace MauiDesigner.Host.Tests
             session.OpenDocument("<Grid />", "MainPage.xaml");
             session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
             _posted.Clear();
-            DocumentChangedEventArgs? pendingDesignerEdit = null;
+            DesignerDocumentChangedEventArgs? pendingDesignerEdit = null;
             session.DocumentChanged += (_, args) => pendingDesignerEdit = args;
             session.HandleMessage(
                 FromDesigner(
@@ -350,46 +348,7 @@ namespace MauiDesigner.Host.Tests
 
             session.HandleMessage(FromDesigner(MessageTypes.DocumentChanged, "<ContentPage />"));
 
-            Assert.False(session.IsDirty);
             Assert.Equal(0, changes);
-        }
-
-        [Fact]
-        public void Save_requests_reach_the_host_and_clear_the_dirty_flag_once_written()
-        {
-            var session = CreateSession();
-            session.OpenDocument("<ContentPage />", "MainPage.xaml");
-            var edit = new DocumentChangedEventArgs("<Grid />");
-            session.AcceptDesignerEdit(edit);
-
-            DocumentSaveRequestedEventArgs? request = null;
-            session.SaveRequested += (_, args) => request = args;
-
-            session.HandleMessage(FromDesigner(MessageTypes.DocumentSave, "<Grid />"));
-
-            Assert.NotNull(request);
-            Assert.Equal("<Grid />", request!.Xaml);
-            Assert.Equal("MainPage.xaml", request.FileName);
-            Assert.True(session.IsDirty);
-
-            session.NotifySaved();
-
-            Assert.False(session.IsDirty);
-            Assert.Contains(Posted(), message => message.Type == MessageTypes.DocumentSaved);
-        }
-
-        [Fact]
-        public void A_save_without_xaml_falls_back_to_the_last_known_document()
-        {
-            var session = CreateSession();
-            session.OpenDocument("<ContentPage />", "MainPage.xaml");
-
-            DocumentSaveRequestedEventArgs? request = null;
-            session.SaveRequested += (_, args) => request = args;
-
-            session.HandleMessage(FromDesigner(MessageTypes.DocumentSave));
-
-            Assert.Equal("<ContentPage />", request!.Xaml);
         }
 
         [Fact]
@@ -402,28 +361,6 @@ namespace MauiDesigner.Host.Tests
             session.HandleMessage(FromDesigner(MessageTypes.ManifestsRequest));
 
             Assert.Equal(1, requested);
-        }
-
-        [Fact]
-        public void Manifests_are_pushed_in_the_shape_the_designer_expects()
-        {
-            var session = CreateSession();
-
-            session.PushManifests(new[]
-            {
-                new CustomControlManifest
-                {
-                    Id = "contoso",
-                    Package = "Contoso.Maui.Controls",
-                    Xmlns = new CustomNamespace { Prefix = "contoso", Uri = "clr-namespace:Contoso" },
-                    Controls = { new CustomControlDefinition { Tag = "RatingBar" } }
-                }
-            });
-
-            var message = Assert.Single(Posted());
-            Assert.Equal(MessageTypes.ManifestsPush, message.Type);
-            Assert.Equal("contoso", message.Manifests!.Single().Xmlns.Prefix);
-            Assert.Contains("\"tag\":\"RatingBar\"", _posted.Single());
         }
 
         [Fact]
@@ -500,13 +437,12 @@ namespace MauiDesigner.Host.Tests
 
             Assert.Null(exception);
             Assert.Empty(_posted);
-            Assert.False(session.IsDirty);
         }
 
         [Fact]
         public void A_session_needs_a_transport()
         {
-            Assert.Throws<ArgumentNullException>(() => new DesignerSession(null!));
+            Assert.Throws<ArgumentNullException>(() => new DesignerSession(null!, "visual-studio"));
         }
     }
 }
