@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package dev.mauidesigner.rider.session
+
+import com.google.gson.JsonParser
+import dev.mauidesigner.rider.protocol.DesignerClosed
+import dev.mauidesigner.rider.protocol.DesignerError
+import dev.mauidesigner.rider.protocol.DesignerReady
+import dev.mauidesigner.rider.protocol.DocumentApplied
+import dev.mauidesigner.rider.protocol.DocumentChanged
+import dev.mauidesigner.rider.protocol.DocumentLoad
+import dev.mauidesigner.rider.protocol.FocusChanged
+import dev.mauidesigner.rider.protocol.HierarchyChanged
+import dev.mauidesigner.rider.protocol.HierarchyItem
+import dev.mauidesigner.rider.protocol.HostActivate
+import dev.mauidesigner.rider.protocol.HostClose
+import dev.mauidesigner.rider.protocol.HostCommand
+import dev.mauidesigner.rider.protocol.HostReady
+import dev.mauidesigner.rider.protocol.ManifestsPush
+import dev.mauidesigner.rider.protocol.ManifestsRequest
+import dev.mauidesigner.rider.protocol.Message
+import dev.mauidesigner.rider.protocol.Protocol
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
+import java.io.ByteArrayOutputStream
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.ByteBuffer
+import java.nio.channels.SocketChannel
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Drives the real [DesignerSession] server with a fake designer: a plain AF_UNIX client
+ * speaking the PROTOCOL.md messages. No IDE and no designer process are involved.
+ */
+@Timeout(30)
+class DesignerSessionIntegrationTest {
+    private val ui = Executors.newSingleThreadExecutor { Thread(it, "fake EDT") }
+    private val timers = Executors.newSingleThreadScheduledExecutor()
+    private val document = FakeDocument("<ContentPage>\n</ContentPage>")
+    private val errors = LinkedBlockingQueue<String>()
+    private val session = DesignerSession(
+        xamlPath = "/project/MainPage.xaml",
+        document = document,
+        ui = ui,
+        scheduler = { delay, task ->
+            val future = timers.schedule(task, delay, TimeUnit.MILLISECONDS)
+            Cancellable { future.cancel(false) }
+        },
+        listener = object : SessionListener {
+            override fun designerError(message: String) {
+                errors += message
+            }
+        },
+        debounceMillis = 50,
+    ).apply {
+        manifests = ManifestCli.emptyManifest("no project controls in tests")
+    }
+
+    @AfterEach
+    fun tearDown() {
+        onUi { session.close(500) }
+        ui.shutdownNow()
+        timers.shutdownNow()
+    }
+
+    @Test
+    fun `handshake, designer edit, host edit, close`() {
+        val socket = session.startServer()
+        assertTrue(SocketPaths.fits(socket))
+        assertTrue(Files.exists(socket))
+
+        FakeDesigner(socket).use { designer ->
+            designer.send(DesignerReady)
+            designer.send(ManifestsRequest)
+            assertEquals(HostReady("rider", "/project/MainPage.xaml"), designer.receive())
+            assertEquals(DocumentLoad("<ContentPage>\n</ContentPage>", "/project/MainPage.xaml"), designer.receive())
+            val push = designer.receive() as ManifestsPush
+            assertEquals("no project controls in tests", push.body["diagnostics"].asJsonArray[0].asJsonObject["message"].asString)
+
+            // Designer edit -> one document write -> ack with the same revision.
+            designer.send(DocumentChanged("<ContentPage>\r\n  <Label />\r\n</ContentPage>", 1))
+            assertEquals(DocumentApplied(1), designer.receive())
+            assertEquals("<ContentPage>\n  <Label />\n</ContentPage>", document.text)
+            assertEquals(1, document.writes.get())
+
+            // The designer's once-a-second resend of an already applied revision is only acked.
+            designer.send(DocumentChanged("<ContentPage>\r\n  <Label />\r\n</ContentPage>", 1))
+            assertEquals(DocumentApplied(1), designer.receive())
+            assertEquals(1, document.writes.get())
+
+            // Host typing -> debounced document.load, sent once for a burst of changes.
+            onUi {
+                document.userTypes("<ContentPage>\n  <Button />\n</ContentPage>")
+                session.onHostDocumentChanged()
+                document.userTypes("<ContentPage>\n  <Button Text=\"Hi\" />\n</ContentPage>")
+                session.onHostDocumentChanged()
+            }
+            assertEquals(DocumentLoad("<ContentPage>\n  <Button Text=\"Hi\" />\n</ContentPage>", "/project/MainPage.xaml"), designer.receive())
+
+            // Snapshots and errors reach the listener / session state.
+            designer.send(HierarchyChanged(listOf(HierarchyItem("r", null, "ContentPage", 0, 0, true, false, false, false))))
+            designer.send(FocusChanged(true))
+            designer.send(DesignerError("Something broke"))
+            assertEquals("Something broke", errors.poll(5, TimeUnit.SECONDS))
+            assertEquals("ContentPage", onUi { session.lastHierarchy.single().displayName })
+            assertTrue(session.textInputFocused)
+
+            // Commands go out as host.command.
+            onUi { session.setProperty("r", "Title", "Main") }
+            assertEquals(HostCommand("setProperty", elementId = "r", propertyName = "Title", value = "Main"), designer.receive())
+
+            // Close: host.close -> designer.closed with final xaml -> applied to the document.
+            designer.onHostClose = { close -> DesignerClosed(close.requestId, "<ContentPage Title=\"Final\" />") }
+            onUi { session.close(3000) }
+            assertTrue(designer.received.any { it is HostClose })
+            assertEquals("<ContentPage Title=\"Final\" />", document.text)
+            assertEquals(SessionState.CLOSED, session.state)
+        }
+        assertFalse(Files.exists(socket), "socket file is deleted on close")
+    }
+
+    @Test
+    fun `reconnect repeats the handshake with the current text and flushes queued commands`() {
+        val socket = session.startServer()
+        onUi { session.activateDesignerWindow() } // queued until the first handshake
+        FakeDesigner(socket).use { first ->
+            first.send(DesignerReady)
+            assertEquals(HostReady("rider", "/project/MainPage.xaml"), first.receive())
+            assertTrue(first.receive() is DocumentLoad)
+            assertEquals(HostActivate, first.receive())
+        }
+        waitFor { session.state == SessionState.RECONNECTING }
+
+        onUi {
+            document.userTypes("<ContentPage><Entry /></ContentPage>")
+            session.onHostDocumentChanged()
+            session.postCommand("zoomIn")
+        }
+        Thread.sleep(150) // debounce elapses while disconnected: nothing to send it to
+
+        FakeDesigner(socket).use { second ->
+            second.send(DesignerReady)
+            assertEquals(HostReady("rider", "/project/MainPage.xaml"), second.receive())
+            assertEquals(DocumentLoad("<ContentPage><Entry /></ContentPage>", "/project/MainPage.xaml"), second.receive())
+            assertEquals(HostCommand("zoomIn"), second.receive())
+            waitFor { session.state == SessionState.CONNECTED }
+        }
+    }
+
+    @Test
+    fun `close without an answer times out and keeps the host text`() {
+        val socket = session.startServer()
+        FakeDesigner(socket).use { designer ->
+            designer.send(DesignerReady)
+            designer.receive(); designer.receive()
+            designer.onHostClose = { null } // a hung designer
+            val started = System.nanoTime()
+            onUi { session.close(300) }
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 2500)
+            assertEquals("<ContentPage>\n</ContentPage>", document.text)
+        }
+    }
+
+    private fun <T> onUi(block: () -> T): T = ui.submit(block).get(10, TimeUnit.SECONDS)
+
+    private fun waitFor(condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5000
+        while (!onUi(condition)) {
+            check(System.currentTimeMillis() < deadline) { "condition not reached" }
+            Thread.sleep(20)
+        }
+    }
+
+    private class FakeDocument(initial: String) : DocumentAccess {
+        @Volatile
+        var text: String = initial
+        val writes = AtomicInteger()
+
+        override fun text(): String = text
+
+        override fun replaceText(text: String) {
+            this.text = text
+            writes.incrementAndGet()
+        }
+
+        fun userTypes(newText: String) {
+            text = newText
+        }
+    }
+
+    /** A minimal designer: connects, writes lines, and answers host.close via [onHostClose]. */
+    private class FakeDesigner(path: java.nio.file.Path) : AutoCloseable {
+        private val channel = SocketChannel.open(StandardProtocolFamily.UNIX).apply {
+            connect(UnixDomainSocketAddress.of(path))
+        }
+        private val inbox = LinkedBlockingQueue<Message>()
+        val received = java.util.concurrent.CopyOnWriteArrayList<Message>()
+        @Volatile
+        var onHostClose: (HostClose) -> Message? = { DesignerClosed(it.requestId, null) }
+
+        init {
+            Thread({
+                val buffer = ByteBuffer.allocate(8192)
+                val line = ByteArrayOutputStream()
+                try {
+                    while (channel.read(buffer.clear()) >= 0) {
+                        buffer.flip()
+                        while (buffer.hasRemaining()) {
+                            val b = buffer.get()
+                            if (b != '\n'.code.toByte()) {
+                                line.write(b.toInt())
+                                continue
+                            }
+                            val text = String(line.toByteArray(), StandardCharsets.UTF_8)
+                            line.reset()
+                            JsonParser.parseString(text) // strictly valid JSON per line
+                            val message = Protocol.decode(text) ?: continue
+                            received += message
+                            if (message is HostClose) onHostClose(message)?.let(::send) else inbox.put(message)
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }, "fake designer").apply { isDaemon = true; start() }
+        }
+
+        fun send(message: Message) {
+            val bytes = ByteBuffer.wrap((Protocol.encode(message) + "\n").toByteArray(StandardCharsets.UTF_8))
+            synchronized(channel) { while (bytes.hasRemaining()) channel.write(bytes) }
+        }
+
+        fun receive(): Message = checkNotNull(inbox.poll(5, TimeUnit.SECONDS)) { "no message from the host" }
+
+        override fun close() = channel.close()
+    }
+}

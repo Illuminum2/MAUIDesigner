@@ -1,0 +1,147 @@
+# MAUI Designer for Rider
+
+A JetBrains Rider plugin that hosts the native MAUI Designer (`../designer/`) for `.xaml` files of
+.NET MAUI projects. It is a port of the Visual Studio extension in
+`upstream/extension/src/MauiDesigner.Vsix` and implements the host side of
+[`docs/PROTOCOL.md`](../docs/PROTOCOL.md).
+
+License: GPL-3.0-only, like upstream (see `../LICENSE.md`). Plugin id `dev.mauidesigner.rider`.
+
+## Build
+
+Requirements: Gradle wrapper (included), a JDK to run Gradle (21 works), and a **JDK 25 toolchain**
+(Rider 2026.2 ships Java 25 class files, so the compiler needs JDK 25; Gradle finds
+`/Library/Java/JavaVirtualMachines/temurin-25.jdk` automatically).
+
+```sh
+cd rider-plugin
+export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
+./gradlew test buildPlugin          # -> build/distributions/maui-designer-rider-0.1.0.zip
+./gradlew verifyPlugin              # Plugin Verifier against the local Rider
+```
+
+The build compiles against the local Rider at `/Applications/Rider.app`. Override it with
+`-PriderLocalPath=/path/to/Rider.app`; if that path does not exist, Gradle downloads Rider
+`riderVersion` (default `2026.2.1`, see `gradle.properties`). `buildSearchableOptions` is
+disabled so no IDE is started during the build.
+
+## Install from disk
+
+1. `./gradlew buildPlugin`
+2. Rider: **Settings | Plugins | ⚙ | Install Plugin from Disk…** and pick
+   `rider-plugin/build/distributions/maui-designer-rider-0.1.0.zip`, then restart Rider.
+3. Build the designer (`designer/`) and the manifest CLI (`tools/`), or point the settings at them.
+4. Open a XAML file of a MAUI project and select the **MAUI Designer** tab at the bottom of the
+   editor (next to **Text**).
+
+## Settings (Settings | Tools | MAUI Designer)
+
+| Setting | Empty means |
+|---|---|
+| Designer executable | `MAUI_DESIGNER_NATIVE_PATH`, then the development root: `designer/MAUIDesigner.Fresh.App/bin/<cfg>/net10.0-maccatalyst/<rid>/MAUIDesigner.app` (Windows: `net10.0-windows*/win-*/MAUIDesigner.exe`). Debug and the machine's architecture win, then the newest build. A `.app` bundle is resolved to `Contents/MacOS/<CFBundleExecutable>`. |
+| Manifest CLI (.dll) | `tools/MauiDesigner.Manifests/bin/<cfg>/net10.0/MauiDesigner.Manifests.dll` under the development root (Debug first). |
+| dotnet | `DOTNET_ROOT`, `PATH`, `/usr/local/share/dotnet/dotnet`, `~/.dotnet/dotnet` (Windows: `C:\Program Files\dotnet\dotnet.exe`). |
+| Development root | Default `/path/to/MAUIDesigner`. |
+| Bring the designer window to the front when its tab is selected | macOS only, default on. |
+
+Each path field shows what is currently resolved. A missing designer shows an error banner in the
+tab and a notification with an **Open settings** link. A missing CLI or `dotnet` is a warning: the
+designer still starts, with the built-in controls only.
+
+## Using it
+
+- **Designer tab**: toolbar (undo, redo, cut, copy, paste, duplicate, delete, zoom out/in/fit/actual
+  size, snap/grid/ruler toggles, load custom controls, run preview, *Show Designer Window* on macOS,
+  *Restart Designer*), an error banner (designer errors, process exit code with the last stderr
+  lines, CLI problems; also in `idea.log`) and a status line with a busy indicator.
+  Undo/redo/cut/copy/paste/duplicate/delete follow the designer's selection flags.
+- **MAUI Toolbox** (left): grouped by category, searchable; double-click or Enter inserts.
+- **MAUI Hierarchy** (right): the element tree; selecting selects in the designer; Move Up/Down and
+  Delete buttons (and the Delete key); drag an element onto another to reparent it.
+- **MAUI Properties** (right, lower): grouped by category; edit the value cell to set it. Enums and
+  booleans use a combo box, read-only properties are greyed and not editable. Clearing a value sends
+  `null` (reset).
+- The tool windows follow the designer tab that was selected last and open when the first designer
+  reports its toolbox.
+- A designer edit is one undoable command **"MAUI Designer edit"** on the XAML document (only the
+  changed range is replaced, so carets and folding in the text tab survive). Typing in the text tab
+  updates the designer 250 ms after the last keystroke.
+
+## Architecture
+
+```
+editor/MauiDesignerEditorProvider   FileEditorProvider, PLACE_AFTER_DEFAULT_EDITOR, accept() via project/MauiProjectDetector
+editor/MauiDesignerFileEditor       the tab; starts the session on first selectNotify()
+editor/DesignerController           per tab: manifest CLI + build-host (Task.Backgroundable), session, document listener, close
+editor/DesignerView                 toolbar, error banner, status, Windows canvas / macOS companion panel
+editor/ActiveDesignerService        which tab the tool windows follow
+editor/IdeAdapters                  WriteCommandAction document writes, EDT executor, debounce scheduler, idea.log
+session/DesignerSession             IDE-free core: handshake, message dispatch, command queue, close (host.close -> designer.closed)
+session/DesignerConnection          AF_UNIX ServerSocketChannel, one reader + one writer thread per connection, reconnects
+session/DocumentSync                revision/ack + echo suppression rules (port of upstream DesignerSession/DesignerPane)
+session/DesignerProcess             launches the executable directly, stderr tail, kills the process tree
+session/ManifestCli                 `dotnet <dll> --project … --out …` and `build-host`
+protocol/Protocol                   Gson encode/decode of every PROTOCOL.md message
+toolwindow/*                        Toolbox, Hierarchy, Properties
+embed/WindowsDesignerEmbedder       JNA port of NativeDesignerHost.cs (Windows only)
+settings/*                          application settings + ToolLocator
+```
+
+Session start (on first selection of the tab):
+
+1. Background task with progress: find the `.csproj` (nearest one above the file, `UseMaui` preferred),
+   run the manifest CLI into a temp file. If the CLI is missing or fails, an empty manifest with the
+   reason as a diagnostic is written instead and the reason is shown in the banner.
+2. If the manifest lists `packages`, run `build-host` (first build takes minutes, later calls are cache
+   hits). If it reports `usesProjectPackages`, that executable is started with
+   `--designer-project-host`; on failure the plain designer starts and the banner says why.
+3. Open `<tmpdir>/mauid-<8 hex>.sock` (falls back to `/tmp` if the path is ≥ 100 bytes) and start
+   the designer with `--designer-socket`, `--designer-startup-manifest`, `--designer-file`.
+4. On every `designer.ready`: `host.ready`, `document.load` with the current text, then queued user
+   commands. Each `manifests.request` gets a `manifests.push` with the CLI JSON passed through.
+
+Document sync (same rules as upstream):
+
+- `document.changed` with the text the host already has is only acknowledged. Otherwise it is
+  applied unless a host edit is waiting for its debounce or the tab is closing; then
+  `document.applied` with its revision is sent. Rejected edits are not acknowledged, so the designer
+  resends them, and the pending `document.load` supersedes them.
+- Document events raised while applying a designer edit are ignored (no echo); a debounced host
+  edit is skipped if the text equals the last XAML exchanged. Line endings are compared normalized.
+- Closing the tab: `host.close`, wait up to 3 s for `designer.closed`, apply its XAML if it differs
+  and no host edit was pending, then kill the process tree and delete the socket and manifest files.
+
+### Why a separate tab and not `TextEditorWithPreview`
+
+The designer gets its own tab (`PLACE_AFTER_DEFAULT_EDITOR`) next to Rider's XAML editor instead of a
+Text/Split/Design `TextEditorWithPreview`:
+
+- Rider's XAML editor is backed by the ReSharper backend. Wrapping it in `TextEditorWithPreview`
+  means replacing Rider's own editor provider (`HIDE_DEFAULT_EDITOR`) with a self-created text
+  editor, which risks losing backend features. A separate tab leaves Rider's editor untouched.
+- On macOS the designer is a separate window anyway, so a split view would show a status panel
+  beside the text, not the design surface.
+- The designer process is expensive; a separate tab lets it start only when the user opens that
+  tab, not for every XAML file that is opened.
+
+## Windows vs macOS
+
+| | Windows | macOS |
+|---|---|---|
+| Transport | AF_UNIX socket (Windows 10 1803+) | AF_UNIX socket |
+| Designer window | Embedded: the top-level window of the designer process (EnumWindows by PID, visible, unowned) loses its caption styles and is `SetParent`ed into a heavyweight AWT `Canvas` in the tab; resized with the tab; restored on close. | Companion window `MAUI Designer — <file>`. The tab shows status, toolbar and **Show Designer Window** (`host.activate`); selecting the tab brings the window to the front (setting). |
+| Shortcuts | A low-level keyboard hook maps upstream's shortcuts (Ctrl+A/C/D/V/X/Y/Z, Alt+Up/Down, Delete) to commands while the embedded designer has focus, unless a designer text box is focused (`designer.focusChanged`). Auto-repeat is ignored. | Handled by the designer window itself. |
+| Status | **Compiles only, untested** (no Windows machine). | Tested headlessly (unit and socket integration tests); live test pending. |
+
+## Tests
+
+`./gradlew test` runs IDE-free JUnit 5 tests:
+
+- `ProtocolTest`: encode/decode round trip of every message type (and a check that the list covers
+  every type), null omission, upstream `System.Text.Json` shapes, unknown/malformed input.
+- `DocumentSyncTest`, `TextDiffTest`: revision/ack, echo suppression, debounce conflicts, close rules.
+- `DesignerSessionIntegrationTest`: a fake designer (plain Java AF_UNIX client) against the real
+  session server: handshake → `document.load` → `document.changed` → `document.applied` → debounced
+  host edit → `host.close` → `designer.closed` with final XAML; reconnect; close timeout.
+- `ManifestCliTest`, `ToolLocatorTest`, `MauiProjectDetectorTest`, `SocketPathsTest`,
+  `ShortcutMapTest`, `ToolWindowModelTest`.

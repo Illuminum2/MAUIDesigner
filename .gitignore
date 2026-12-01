@@ -1,0 +1,13 @@
+# upstream reference clone (GMPrakhar/MAUI-Designer), not part of this repo
+/upstream/
+bin/
+obj/
+.gradle/
+build/
+.intellijPlatform/
+.idea/
+*.user
+.DS_Store
+__pycache__/
+*.pyc
+.kotlin/

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Runs the host bridge tests on any OS. The bridge (Hosting/*.cs) has no MAUI
+    dependencies, so it is compiled here directly instead of referencing the
+    platform-specific app project. The Windows-only App.Tests project runs the same
+    test file against the full app.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\MAUIDesigner.Fresh.App\Hosting\*.cs" Link="Hosting\%(Filename)%(Extension)" />
+    <Compile Include="..\MAUIDesigner.Fresh.App.Tests\HostedDesignerBridgeTests.cs" Link="HostedDesignerBridgeTests.cs" />
+  </ItemGroup>
+
+</Project>

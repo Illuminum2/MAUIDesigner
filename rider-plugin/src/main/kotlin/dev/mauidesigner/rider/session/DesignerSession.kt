@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Host side of one designer conversation: transport, handshake, document sync and close.
+// Port of upstream DesignerControl.cs (transport, close) and DesignerPane.cs (sync),
+// free of IntelliJ types so it can be tested without the IDE.
+package dev.mauidesigner.rider.session
+
+import com.google.gson.JsonObject
+import dev.mauidesigner.rider.protocol.Commands
+import dev.mauidesigner.rider.protocol.DesignerClosed
+import dev.mauidesigner.rider.protocol.DesignerError
+import dev.mauidesigner.rider.protocol.DesignerReady
+import dev.mauidesigner.rider.protocol.DocumentChanged
+import dev.mauidesigner.rider.protocol.FocusChanged
+import dev.mauidesigner.rider.protocol.HierarchyChanged
+import dev.mauidesigner.rider.protocol.HierarchyItem
+import dev.mauidesigner.rider.protocol.HostActivate
+import dev.mauidesigner.rider.protocol.HostClose
+import dev.mauidesigner.rider.protocol.HostCommand
+import dev.mauidesigner.rider.protocol.ManifestsPush
+import dev.mauidesigner.rider.protocol.ManifestsRequest
+import dev.mauidesigner.rider.protocol.Message
+import dev.mauidesigner.rider.protocol.Protocol
+import dev.mauidesigner.rider.protocol.SelectionChanged
+import dev.mauidesigner.rider.protocol.SelectionSnapshot
+import dev.mauidesigner.rider.protocol.ToolboxChanged
+import dev.mauidesigner.rider.protocol.ToolboxItem
+import java.nio.file.Path
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+/**
+ * Threading: designer messages arrive on socket threads and are handed to [ui], which
+ * must be a single thread (the EDT in the IDE). All public methods except [close]'s wait
+ * and the `@Volatile` state are meant to be called on that thread.
+ */
+class DesignerSession(
+    private val xamlPath: String,
+    private val document: DocumentAccess,
+    private val ui: Executor,
+    private val scheduler: Scheduler,
+    private val listener: SessionListener,
+    private val log: SessionLog = SessionLog.None,
+    private val debounceMillis: Long = 250,
+) {
+    val sync = DocumentSync(HOST_KIND, ::post)
+
+    /** Sent as `manifests.push` whenever the designer asks for it. */
+    @Volatile
+    var manifests: JsonObject = ManifestCli.emptyManifest()
+
+    @Volatile
+    var state: SessionState = SessionState.STARTING
+        private set
+
+    @Volatile
+    var textInputFocused: Boolean = false
+        private set
+
+    @Volatile
+    var lastToolbox: List<ToolboxItem> = emptyList()
+        private set
+
+    @Volatile
+    var lastSelection: SelectionSnapshot? = null
+        private set
+
+    @Volatile
+    var lastHierarchy: List<HierarchyItem> = emptyList()
+        private set
+
+    private var connection: DesignerConnection? = null
+    @Volatile
+    private var process: DesignerProcess? = null
+    private var pendingFlush: Cancellable? = null
+    private val queuedCommands = ArrayList<Message>()
+    private val closeGate = Any()
+    private var pendingClose: Pair<String, CompletableFuture<String?>>? = null
+    @Volatile
+    private var handshakeDone = false
+    @Volatile
+    private var closed = false
+
+    val socketPath: Path? get() = connection?.socketPath
+
+    val processId: Long? get() = process?.pid
+
+    /** Opens the AF_UNIX server socket. */
+    fun startServer(path: Path = SocketPaths.create()): Path {
+        check(connection == null) { "Server already started" }
+        val server = DesignerConnection(path, ConnectionListener(), log)
+        connection = server
+        server.start()
+        setState(SessionState.WAITING_FOR_DESIGNER, null)
+        return path
+    }
+
+    /** Launches the designer executable with the protocol arguments. */
+    fun launch(executable: Path, startupManifest: Path?, projectHost: Boolean = false): DesignerProcess {
+        val socket = checkNotNull(connection) { "startServer() first" }.socketPath
+        val started = DesignerProcess.start(
+            executable,
+            DesignerProcess.arguments(socket, startupManifest, xamlPath, projectHost),
+            log,
+        )
+        process = started
+        started.onExit { code ->
+            ui.execute {
+                if (closed) return@execute
+                val tail = started.stderrTail()
+                log.warn("MAUI Designer exited with code $code" +
+                    if (tail.isEmpty()) "" else ":\n" + tail.joinToString("\n"))
+                setState(SessionState.EXITED, "exit code $code")
+                listener.processExited(code, tail)
+            }
+        }
+        return started
+    }
+
+    // ---- Host -> designer ----------------------------------------------------
+
+    fun postCommand(command: String) = post(HostCommand(command))
+
+    fun insertControl(controlType: String) = post(HostCommand(Commands.INSERT_CONTROL, controlType = controlType))
+
+    fun setProperty(elementId: String, propertyName: String, value: String?) =
+        post(HostCommand(Commands.SET_PROPERTY, elementId = elementId, propertyName = propertyName, value = value))
+
+    fun selectElement(elementId: String) = post(HostCommand(Commands.SELECT_ELEMENT, elementId = elementId))
+
+    fun reparentElement(elementId: String, newParentId: String) =
+        post(HostCommand(Commands.REPARENT_ELEMENT, elementId = elementId, value = newParentId))
+
+    fun activateDesignerWindow() = post(HostActivate)
+
+    val designerPid: Long? get() = process?.pid
+
+    /**
+     * Sends [message] if the designer finished its handshake. Document and handshake
+     * messages are dropped otherwise (the next handshake resends the current state);
+     * user commands are queued and flushed after the handshake, like upstream's pending queue.
+     */
+    fun post(message: Message) {
+        if (closed && message !is HostClose) return
+        val sent = handshakeDone && connection?.send(Protocol.encode(message)) == true
+        if (!sent && (message is HostCommand || message is HostActivate)) {
+            synchronized(queuedCommands) { queuedCommands += message }
+        }
+    }
+
+    // ---- IDE document events ---------------------------------------------------
+
+    /** The IDE document changed (on the UI thread). */
+    fun onHostDocumentChanged() {
+        if (closed || !sync.onHostTextChanged()) return
+        pendingFlush?.cancel()
+        pendingFlush = scheduler.schedule(debounceMillis) {
+            ui.execute {
+                pendingFlush = null
+                if (!closed) sync.flushHostEdit(document.text())
+            }
+        }
+    }
+
+    // ---- Designer -> host ------------------------------------------------------
+
+    private inner class ConnectionListener : DesignerConnection.Listener {
+        override fun connected() {
+            ui.execute { if (!closed) log.info("MAUI Designer: designer connected to ${connection?.socketPath}") }
+        }
+
+        override fun lineReceived(line: String) {
+            when (val message = Protocol.decode(line) ?: return) {
+                // Handled on the socket thread: close() blocks the UI thread waiting for it.
+                is DesignerClosed -> completeClose(message)
+                is FocusChanged -> textInputFocused = message.textInputFocused
+                else -> ui.execute { if (!closed) handle(message) }
+            }
+        }
+
+        override fun disconnected(error: Throwable?) {
+            handshakeDone = false
+            ui.execute {
+                sync.onDisconnected()
+                if (closed || state == SessionState.EXITED) return@execute
+                setState(SessionState.RECONNECTING, error?.message)
+            }
+        }
+    }
+
+    private fun handle(message: Message) {
+        when (message) {
+            DesignerReady -> {
+                handshakeDone = true
+                sync.onDesignerReady(document.text(), xamlPath)
+                val queued = synchronized(queuedCommands) { queuedCommands.toList().also { queuedCommands.clear() } }
+                queued.forEach(::post)
+                setState(SessionState.CONNECTED, null)
+            }
+            ManifestsRequest -> post(ManifestsPush(manifests))
+            is DocumentChanged -> {
+                val edit = sync.receiveDesignerChange(message.xaml, message.revision) ?: return
+                try {
+                    if (!sync.applyDesignerEdit(edit, document::replaceText)) {
+                        log.info("MAUI Designer: deferred designer revision ${edit.revision} (host edit pending)")
+                    }
+                } catch (e: RuntimeException) {
+                    // Not acknowledged: the designer resends it every second.
+                    log.warn("MAUI Designer: could not apply designer revision ${edit.revision}", e)
+                    listener.designerError("Could not apply the designer's change: ${e.message}")
+                }
+            }
+            is ToolboxChanged -> {
+                lastToolbox = message.items
+                listener.toolboxChanged(message.items)
+            }
+            is SelectionChanged -> {
+                lastSelection = message.selection
+                listener.selectionChanged(message.selection)
+            }
+            is HierarchyChanged -> {
+                lastHierarchy = message.items
+                listener.hierarchyChanged(message.items)
+            }
+            is DesignerError -> {
+                log.warn("MAUI Designer error: ${message.message}")
+                listener.designerError(message.message)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun completeClose(message: DesignerClosed) {
+        synchronized(closeGate) {
+            val (requestId, future) = pendingClose ?: return
+            if (message.requestId == requestId) future.complete(message.xaml)
+        }
+    }
+
+    private fun setState(newState: SessionState, detail: String?) {
+        state = newState
+        listener.stateChanged(newState, detail)
+    }
+
+    // ---- Close -------------------------------------------------------------
+
+    /**
+     * Upstream `SynchronizeBeforeClose` + `Dispose`: sends `host.close`, waits up to
+     * [timeoutMillis] for `designer.closed`, applies its XAML if it is newer, then kills the
+     * process tree and removes the socket. Call on the UI thread; blocks at most [timeoutMillis].
+     */
+    fun close(timeoutMillis: Long = 3000) {
+        if (closed) return
+        val hadPendingHostEdit = sync.beginClose()
+        pendingFlush?.cancel()
+        pendingFlush = null
+        val finalXaml = if (handshakeDone && process?.isAlive != false) requestFinalXaml(timeoutMillis) else null
+        closed = true
+        try {
+            if (sync.shouldApplyFinalXaml(hadPendingHostEdit, finalXaml, document.text())) {
+                sync.applyFinalXaml(finalXaml!!, document::replaceText)
+            }
+        } catch (e: RuntimeException) {
+            log.warn("MAUI Designer: could not apply the final XAML", e)
+        } finally {
+            connection?.close()
+            process?.destroyTree()
+            state = SessionState.CLOSED
+        }
+    }
+
+    private fun requestFinalXaml(timeoutMillis: Long): String? {
+        val requestId = UUID.randomUUID().toString().replace("-", "")
+        val future = CompletableFuture<String?>()
+        synchronized(closeGate) { pendingClose = requestId to future }
+        try {
+            post(HostClose(requestId))
+            return future.get(timeoutMillis, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            log.info("MAUI Designer: no designer.closed within $timeoutMillis ms")
+            return null
+        } catch (e: Exception) {
+            log.warn("MAUI Designer: waiting for designer.closed failed", e)
+            return null
+        } finally {
+            synchronized(closeGate) { pendingClose = null }
+        }
+    }
+
+    companion object {
+        const val HOST_KIND = "rider"
+    }
+}

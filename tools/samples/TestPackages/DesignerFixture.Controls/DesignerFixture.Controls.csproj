@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Fixture control package (from upstream maui-designer-native/TestPackages).
+    Upstream targets only net10.0-windows10.0.19041.0; the port adds net10.0 and
+    net10.0-maccatalyst so the sample app can restore it on macOS.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net10.0-maccatalyst</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-maccatalyst'))">15.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">10.0.17763.0</SupportedOSPlatformVersion>
+    <UseMaui>true</UseMaui>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)../../LocalFeed</PackageOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.90" />
+    <ProjectReference Include="..\DesignerFixture.Dependency\DesignerFixture.Dependency.csproj" />
+  </ItemGroup>
+</Project>
