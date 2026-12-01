@@ -1,16 +1,26 @@
-# MAUI Designer host protocol (Rider port)
+# MAUI Designer host protocol
 
-This is the contract between an **IDE host** (the Rider plugin in `rider-plugin/`) and a
-**designer process** (the native MAUI app in `designer/`). It is the upstream Visual Studio
-protocol (`upstream/extension/src/MauiDesigner.Core/Protocol/DesignerProtocol.cs` and
-`upstream/maui-designer-native/MAUIDesigner.Fresh.App/Hosting/NamedPipeHostedDesignerBridge.cs`)
-with a cross-platform transport added. Upstream behaviour wins where this file is silent;
-if you find a mismatch with upstream code, fix this file and say so in your report.
+This is the contract between an **IDE host** (the Rider plugin in `hosts/rider/`, the
+Visual Studio extension in `hosts/visualstudio/`) and a **designer process** (the native
+MAUI app in `src/MauiDesigner.App/`). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for how the
+parts fit together.
+
+Implementations:
+
+- .NET: `src/MauiDesigner.Host/Protocol` (`DesignerMessage`, `DesignerProtocol`,
+  `DesignerSession`). The designer's bridge (`src/MauiDesigner.App/Hosting`) and the Visual
+  Studio extension both use it.
+- Kotlin: `hosts/rider/src/main/kotlin/dev/mauidesigner/rider/protocol`.
+
+Both are tested against the golden messages in [`protocol-fixtures/`](protocol-fixtures/).
+Change those first when the protocol changes.
 
 ## 1. Processes and transport
 
 - One designer process per open designer editor tab.
-- The **host is the server**. It creates a Unix domain socket (AF_UNIX, stream) and listens.
+- The **host is the server**. The Rider plugin creates a Unix domain socket (AF_UNIX,
+  stream) and listens. The Visual Studio extension (.NET Framework 4.7.2, which has no
+  Unix domain socket endpoint) uses a Windows named pipe instead.
   - Java: `ServerSocketChannel.open(StandardProtocolFamily.UNIX)` + `UnixDomainSocketAddress`.
   - .NET: `new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)` +
     `UnixDomainSocketEndPoint`.
@@ -22,32 +32,34 @@ if you find a mismatch with upstream code, fix this file and say so in your repo
 
   | Argument | Meaning |
   |---|---|
-  | `--designer-socket <path>` | **New.** Connect to this Unix domain socket. |
-  | `--designer-pipe <name>` | Upstream Windows named pipe (kept for the VSIX; Rider does not use it). |
-  | `--designer-startup-manifest <file>` | Upstream. JSON file with project controls (section 4). |
-  | `--designer-project-host` | Upstream. Set when the executable is a project-specific host build. |
-  | `--designer-file <path>` | **New, informational.** Absolute path of the XAML file; used for the window title. |
+  | `--designer-socket <path>` | Connect to this Unix domain socket (Rider). Wins over `--designer-pipe`. |
+  | `--designer-pipe <name>` | Connect to this Windows named pipe (Visual Studio). |
+  | `--designer-startup-manifest <file>` | JSON file with project controls (section 4). |
+  | `--designer-project-host` | Set when the executable is a project-specific host build. |
+  | `--designer-file <path>` | Informational: absolute path of the XAML file; used for the window title. |
 
 - On macOS the host starts the executable inside the bundle directly
-  (`MAUI Designer.app/Contents/MacOS/MAUIDesigner <args>`; .NET 10 names the bundle after `ApplicationTitle`), not via `open`, so it owns the
-  process and can kill it.
-- The designer reconnects every second if the connection drops (upstream behaviour).
-  The host keeps the server socket open for the life of the editor tab.
+  (`MAUI Designer.app/Contents/MacOS/MauiDesigner <args>`; .NET 10 names the bundle after
+  `ApplicationTitle`), not via `open`, so it owns the process and can kill it.
+- The designer reconnects every second if the connection drops. The host keeps the server
+  socket open for the life of the editor tab.
 
 ## 2. Framing
 
 UTF-8, one JSON object per line, terminated by `\n`. No length prefix. Property names are
-camelCase exactly as below. Unknown `type`s and unknown properties must be ignored.
+camelCase exactly as below. Writers omit `null` properties; readers treat a missing and a
+`null` property alike. Unknown `type`s, unknown properties and malformed lines must be
+ignored.
 
 ## 3. Messages
 
 ### Handshake
 
 1. Designer connects, sends `{"type":"designer.ready"}` then `{"type":"manifests.request"}`.
-2. Host replies `{"type":"host.ready","host":"rider","fileName":"<abs path>"}`,
-   then `{"type":"document.load","xaml":"<full text>","fileName":"<abs path>"}`,
-   and answers each `manifests.request` with `manifests.push` (section 4), as upstream
-   `DesignerSession` does (it pushes only on request).
+2. Host replies `{"type":"host.ready","host":"rider","fileName":"<abs path>"}` (`host` is
+   `rider` or `visual-studio`), then
+   `{"type":"document.load","xaml":"<full text>","fileName":"<abs path>"}`, and answers
+   each `manifests.request` with `manifests.push` (section 4). Hosts push only on request.
 3. On every reconnect the designer repeats step 1 and the host repeats step 2 with the
    *current* document text.
 
@@ -56,12 +68,12 @@ camelCase exactly as below. Unknown `type`s and unknown properties must be ignor
 | type | fields | meaning |
 |---|---|---|
 | `host.ready` | `host`, `fileName` | Hello. Designer may ignore it. |
-| `document.load` | `xaml`, `fileName?` | Replace the designer document. Sent on connect and whenever the user edits the XAML text in Rider (debounced ~250 ms, skipped while the text equals the last XAML the designer sent). Clears the designer's unacknowledged change. |
+| `document.load` | `xaml`, `fileName?` | Replace the designer document. Sent on connect and whenever the user edits the XAML text in the IDE (debounced ~250 ms, skipped while the text equals the last XAML the designer sent). Clears the designer's unacknowledged change. |
 | `document.applied` | `revision` | Ack: the host applied the designer's `document.changed` with this revision (or newer). |
 | `manifests.push` | `target`, `manifests`, `assemblies`, `startupMethods`, `diagnostics` | Project controls (section 4). |
 | `host.command` | `command`, `controlType?`, `elementId?`, `propertyName?`, `value?` | See command list below. |
 | `host.close` | `requestId` | Editor tab is closing. Designer answers `designer.closed` then may exit. |
-| `host.activate` | — | **New.** Bring the designer window to the front (macOS companion-window mode). |
+| `host.activate` | — | Bring the designer window to the front (macOS companion-window mode). |
 
 ### Designer → host
 
@@ -80,19 +92,19 @@ camelCase exactly as below. Unknown `type`s and unknown properties must be ignor
 ### `host.command` names
 
 `insertControl` (`controlType`), `setProperty` (`elementId`, `propertyName`, `value`),
-`selectElement` (`elementId`), `reparentElement` (`elementId`, `value` = new parent id, as
-upstream `MainPage.xaml.cs` reads it), `selectAll`, `copy`, `cut`, `paste`,
+`selectElement` (`elementId`), `reparentElement` (`elementId`, `value` = new parent id),
+`selectAll`, `copy`, `cut`, `paste`,
 `duplicate`, `undo`, `redo`, `moveUp`, `moveDown`, `delete`, `zoomOut`, `zoomIn`,
 `zoomFit`, `zoomReset`, `toggleSnap`, `toggleGrid`, `toggleRulers`, `loadControls`,
 `runPreview`.
 
 ## 4. Project controls (manifests)
 
-The startup-manifest file and the `manifests.push` body have the same shape. It is upstream
-`ProjectControlManifest` serialized with `ManifestJson` (camelCase, indented, `null`s
-omitted); `manifests.push` is the same object plus `"type":"manifests.push"` (upstream
-`DesignerProtocol.ManifestsPush(ProjectControlManifest)`). Real output for
-`tools/samples/SampleApp`, trimmed:
+The startup-manifest file and the `manifests.push` body have the same shape:
+`ProjectControlManifest` (`src/MauiDesigner.Host/Manifests`) serialized with `ManifestJson`
+(camelCase, indented, `null`s omitted); `manifests.push` is the same object plus
+`"type":"manifests.push"` (`DesignerProtocol.ManifestsPush`). Real output for
+`samples/SampleApp`, trimmed:
 
 ```json
 {
@@ -119,21 +131,21 @@ omitted); `manifests.push` is the same object plus `"type":"manifests.push"` (up
 - `target` is the full `project.assets.json` target key that was read, including the RID
   (`net10.0-maccatalyst/maccatalyst-arm64`, `net10.0-windows10.0.19041.0/win-x64`), or `""`
   when none was found.
-- The designer (`HostedProjectControls` in `designer/.../Hosting/HostedDesignerModels.cs`)
-  reads only `target`, `manifests[].package`, `manifests[].xmlns.uri`, `assemblies`,
+- The designer reads the same `ProjectControlManifest` type, but uses only `target`, `manifests[].package`, `manifests[].xmlns.uri`, `assemblies`,
   `startupMethods` and `diagnostics`; it ignores the other manifest fields and `packages`.
   `packages` (the control packages plus their non-framework dependency closure) is what
   `build-host` needs. Hosts should pass the JSON through unchanged.
-- `startupMethods` are public static `Configure*(this MauiAppBuilder)` extension methods
-  (upstream convention), not `Use*`.
+- `startupMethods` are public static `Configure*(this MauiAppBuilder)` extension methods,
+  not `Use*`.
 - Diagnostics that concern the whole project have `"package": ""`.
 - `manifests.push` is read case-sensitively by the designer, so keep the camelCase names.
 
-The host gets this JSON from the manifest CLI in `tools/` (it wraps upstream
-`MauiDesigner.Core`; see `tools/README.md`):
+The Rider plugin gets this JSON from the manifest CLI (`src/MauiDesigner.Cli`, see
+[`cli.md`](cli.md)); the Visual Studio extension calls the same `MauiDesigner.Host` code
+in process:
 
 ```
-dotnet tools/MauiDesigner.Manifests/bin/<cfg>/net10.0/MauiDesigner.Manifests.dll \
+dotnet src/MauiDesigner.Cli/bin/<cfg>/net10.0/MauiDesigner.Cli.dll \
     [manifests] --project <abs .csproj> --platform maccatalyst|windows [--rid <rid>] [--out <file>]
 ```
 
@@ -145,16 +157,16 @@ dotnet tools/MauiDesigner.Manifests/bin/<cfg>/net10.0/MauiDesigner.Manifests.dll
 - `--platform` selects the restore target/RID to read (`maccatalyst` → a target whose
   framework part contains `-maccatalyst`, preferring `/maccatalyst-arm64` on Apple silicon
   and `/maccatalyst-x64` on Intel, then the other RID, then the RID-less target; `windows`
-  → upstream `win-x64` behaviour). `--rid` overrides the preferred RID.
+  → `win-x64`). `--rid` overrides the preferred RID.
 
 ### Project-specific designer host (`build-host`)
 
-Upstream builds a designer host with the project's packages compiled in when `packages` is
-non-empty (`ProjectDesignerHostBuilder`) and then starts it with `--designer-project-host`.
-The CLI does the same:
+When `packages` is non-empty, hosts build a designer host with the project's packages
+compiled in (`ProjectHostBuilder`) and start it with `--designer-project-host`. The CLI
+exposes this as:
 
 ```
-dotnet .../MauiDesigner.Manifests.dll build-host --designer <designer .app | its output dir | .exe> \
+dotnet .../MauiDesigner.Cli.dll build-host --designer <designer .app | its output dir | .exe> \
     --manifest <file written by the manifests command> --platform maccatalyst|windows [--cache <dir>]
 ```
 
@@ -168,8 +180,9 @@ takes a while (NuGet restore and an app build); later calls are cache hits (~0.1
 ## 5. Window placement
 
 - **Windows:** the host embeds the designer's main window into the editor tab with
-  `SetParent` (upstream `NativeDesignerHost.cs`), via JNA from the Rider plugin.
+  `SetParent` (`hosts/visualstudio/Editor/NativeDesignerHost.cs`; the Rider plugin does
+  the same via JNA).
 - **macOS:** cross-process window embedding is not possible. The designer runs as a
-  companion window titled `MAUI Designer — <file name>`; the Rider tab shows the session
+  companion window titled `MAUI Designer — <file name>`; the IDE tab shows the session
   status, toolbar commands and a "Show designer window" button that sends `host.activate`.
   Hierarchy and Properties are mirrored in Rider tool windows from the snapshot messages.

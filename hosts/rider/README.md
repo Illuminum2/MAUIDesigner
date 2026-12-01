@@ -1,11 +1,11 @@
 # MAUI Designer for Rider
 
-A JetBrains Rider plugin that hosts the native MAUI Designer (`../designer/`) for `.xaml` files of
-.NET MAUI projects. It is a port of the Visual Studio extension in
-`upstream/extension/src/MauiDesigner.Vsix` and implements the host side of
-[`docs/PROTOCOL.md`](../docs/PROTOCOL.md).
+A JetBrains Rider plugin that hosts the native MAUI Designer (`src/MauiDesigner.App`) for
+`.xaml` files of .NET MAUI projects, on Windows and macOS. It implements the host side of
+[`docs/PROTOCOL.md`](../../docs/PROTOCOL.md); the Visual Studio extension in
+[`../visualstudio`](../visualstudio) is its counterpart.
 
-License: GPL-3.0-only, like upstream (see `../LICENSE.md`). Plugin id `dev.mauidesigner.rider`.
+License: GPL-3.0-only (see `../../LICENSE.md` and `../../NOTICE`). Plugin id `dev.mauidesigner`.
 
 ## Build
 
@@ -14,7 +14,7 @@ Requirements: Gradle wrapper (included), a JDK to run Gradle (21 works), and a *
 `/Library/Java/JavaVirtualMachines/temurin-25.jdk` automatically).
 
 ```sh
-cd rider-plugin
+cd hosts/rider
 export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
 ./gradlew test buildPlugin          # -> build/distributions/maui-designer-rider-0.1.0.zip
 ./gradlew verifyPlugin              # Plugin Verifier against the local Rider
@@ -29,8 +29,9 @@ disabled so no IDE is started during the build.
 
 1. `./gradlew buildPlugin`
 2. Rider: **Settings | Plugins | ⚙ | Install Plugin from Disk…** and pick
-   `rider-plugin/build/distributions/maui-designer-rider-0.1.0.zip`, then restart Rider.
-3. Build the designer (`designer/`) and the manifest CLI (`tools/`), or point the settings at them.
+   `hosts/rider/build/distributions/maui-designer-rider-0.1.0.zip`, then restart Rider.
+3. Build the designer (`src/MauiDesigner.App`) and the manifest CLI (`src/MauiDesigner.Cli`),
+   or point the settings at them (see the top-level README).
 4. Open a XAML file of a MAUI project and select the **MAUI Designer** tab at the bottom of the
    editor (next to **Text**).
 
@@ -38,10 +39,10 @@ disabled so no IDE is started during the build.
 
 | Setting | Empty means |
 |---|---|
-| Designer executable | `MAUI_DESIGNER_NATIVE_PATH`, then the development root: `designer/MAUIDesigner.Fresh.App/bin/<cfg>/net10.0-maccatalyst/<rid>/MAUIDesigner.app` (Windows: `net10.0-windows*/win-*/MAUIDesigner.exe`). Debug and the machine's architecture win, then the newest build. A `.app` bundle is resolved to `Contents/MacOS/<CFBundleExecutable>`. |
-| Manifest CLI (.dll) | `tools/MauiDesigner.Manifests/bin/<cfg>/net10.0/MauiDesigner.Manifests.dll` under the development root (Debug first). |
+| Designer executable | `MAUI_DESIGNER_NATIVE_PATH`, then the development root: `src/MauiDesigner.App/bin/<cfg>/net10.0-maccatalyst/<rid>/MAUI Designer.app` (Windows: `net10.0-windows*/win-*/MauiDesigner.exe`). Debug and the machine's architecture win, then the newest build. A `.app` bundle is resolved to `Contents/MacOS/<CFBundleExecutable>`. |
+| Manifest CLI (.dll) | `src/MauiDesigner.Cli/bin/<cfg>/net10.0/MauiDesigner.Cli.dll` under the development root (Debug first). |
 | dotnet | `DOTNET_ROOT`, `PATH`, `/usr/local/share/dotnet/dotnet`, `~/.dotnet/dotnet` (Windows: `C:\Program Files\dotnet\dotnet.exe`). |
-| Development root | Default `/path/to/MAUIDesigner`. |
+| Development root | Default: the checkout the plugin was built from (written into the plugin by the Gradle build). |
 | Bring the designer window to the front when its tab is selected | macOS only, default on. |
 
 Each path field shows what is currently resolved. A missing designer shows an error banner in the
@@ -78,7 +79,7 @@ editor/ActiveDesignerService        which tab the tool windows follow
 editor/IdeAdapters                  WriteCommandAction document writes, EDT executor, debounce scheduler, idea.log
 session/DesignerSession             IDE-free core: handshake, message dispatch, command queue, close (host.close -> designer.closed)
 session/DesignerConnection          AF_UNIX ServerSocketChannel, one reader + one writer thread per connection, reconnects
-session/DocumentSync                revision/ack + echo suppression rules (port of upstream DesignerSession/DesignerPane)
+session/DocumentSync                revision/ack + echo suppression rules (same rules as MauiDesigner.Host DesignerSession)
 session/DesignerProcess             launches the executable directly, stderr tail, kills the process tree
 session/ManifestCli                 `dotnet <dll> --project … --out …` and `build-host`
 protocol/Protocol                   Gson encode/decode of every PROTOCOL.md message
@@ -100,7 +101,7 @@ Session start (on first selection of the tab):
 4. On every `designer.ready`: `host.ready`, `document.load` with the current text, then queued user
    commands. Each `manifests.request` gets a `manifests.push` with the CLI JSON passed through.
 
-Document sync (same rules as upstream):
+Document sync (same rules as the Visual Studio host):
 
 - `document.changed` with the text the host already has is only acknowledged. Otherwise it is
   applied unless a host edit is waiting for its debounce or the tab is closing; then
@@ -130,7 +131,7 @@ Text/Split/Design `TextEditorWithPreview`:
 |---|---|---|
 | Transport | AF_UNIX socket (Windows 10 1803+) | AF_UNIX socket |
 | Designer window | Embedded: the top-level window of the designer process (EnumWindows by PID, visible, unowned) loses its caption styles and is `SetParent`ed into a heavyweight AWT `Canvas` in the tab; resized with the tab; restored on close. | Companion window `MAUI Designer — <file>`. The tab shows status, toolbar and **Show Designer Window** (`host.activate`); selecting the tab brings the window to the front (setting). |
-| Shortcuts | A low-level keyboard hook maps upstream's shortcuts (Ctrl+A/C/D/V/X/Y/Z, Alt+Up/Down, Delete) to commands while the embedded designer has focus, unless a designer text box is focused (`designer.focusChanged`). Auto-repeat is ignored. | Handled by the designer window itself. |
+| Shortcuts | A low-level keyboard hook maps the Visual Studio host's shortcuts (Ctrl+A/C/D/V/X/Y/Z, Alt+Up/Down, Delete) to commands while the embedded designer has focus, unless a designer text box is focused (`designer.focusChanged`). Auto-repeat is ignored. | Handled by the designer window itself. |
 | Status | **Compiles only, untested** (no Windows machine). | Tested headlessly (unit and socket integration tests); live test pending. |
 
 ## Tests
@@ -138,7 +139,9 @@ Text/Split/Design `TextEditorWithPreview`:
 `./gradlew test` runs IDE-free JUnit 5 tests:
 
 - `ProtocolTest`: encode/decode round trip of every message type (and a check that the list covers
-  every type), null omission, upstream `System.Text.Json` shapes, unknown/malformed input.
+  every type), null omission, explicit nulls, unknown/malformed input.
+- `ProtocolFixturesTest`: round trip of the golden messages in `docs/protocol-fixtures`, which
+  the .NET tests use as well.
 - `DocumentSyncTest`, `TextDiffTest`: revision/ack, echo suppression, debounce conflicts, close rules.
 - `DesignerSessionIntegrationTest`: a fake designer (plain Java AF_UNIX client) against the real
   session server: handshake → `document.load` → `document.changed` → `document.applied` → debounced

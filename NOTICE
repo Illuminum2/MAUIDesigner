@@ -1,0 +1,30 @@
+MAUI Designer
+Copyright (C) the MAUI Designer contributors
+
+This program is a modified version of MAUI-Designer by Prakhar Londhe (GMPrakhar),
+https://github.com/GMPrakhar/MAUI-Designer, Copyright (C) Prakhar Londhe and the
+MAUI-Designer contributors, licensed under the GNU General Public License version 3.
+It was forked from that project's state of 2 October 2026
+(commit 87984c525c21884fb81d75d4d0dc339190348257) and is developed independently.
+
+Files derived from MAUI-Designer, all modified since (2026-12):
+
+- src/MauiDesigner.App, src/MauiDesigner.Core and their tests (from maui-designer-native):
+  renamed, ported to Mac Catalyst, socket transport, formatting-preserving XAML writes,
+  shared protocol types; see docs/designer.md.
+- src/MauiDesigner.Host and tests/MauiDesigner.Host.Tests (from extension/src/MauiDesigner.Core
+  and the extension's manifest provider and project host builder): Mac Catalyst support,
+  netstandard2.0 project host builder, command-line use.
+- hosts/visualstudio and tests/MauiDesigner.VisualStudio.* (from extension/src/MauiDesigner.Vsix
+  and extension/tests): new identity, shared host library, renamed designer.
+- samples/TestPackages and samples/Pages (from maui-designer-native).
+
+New in this fork: src/MauiDesigner.Cli, hosts/rider (the JetBrains Rider plugin),
+tools/fake_host.py, docs/protocol-fixtures and the documentation in docs/.
+
+This program is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See LICENSE.md for the full license text.

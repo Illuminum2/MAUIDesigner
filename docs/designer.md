@@ -1,17 +1,20 @@
-# MAUI Designer: native designer process (Mac Catalyst and Windows)
+# The designer app (`src/MauiDesigner.App`)
 
-This folder holds the designer app that an IDE launches, one process per open designer
-tab. It is a port of upstream `maui-designer-native` (GMPrakhar/MAUI-Designer,
-GPL-3.0; see `../LICENSE.md`). The host↔designer protocol is in `../docs/PROTOCOL.md`.
+The native MAUI designer that an IDE host launches, one process per open designer tab.
+It also runs standalone. It is derived from the native designer of
+[GMPrakhar/MAUI-Designer](https://github.com/GMPrakhar/MAUI-Designer) (GPL-3.0); the
+changes are listed below. The host↔designer protocol is in [`PROTOCOL.md`](PROTOCOL.md),
+the overall picture in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-| Folder | Contents |
+| Project | Contents |
 |---|---|
-| `MAUIDesigner.Fresh.Core` | Document model, XAML reader/writer, geometry (net10.0) |
-| `MAUIDesigner.Fresh.App` | The MAUI app (`net10.0-maccatalyst`; plus `net10.0-windows10.0.19041.0` when built on Windows) |
-| `MAUIDesigner.Fresh.Core.Tests` | Core tests (net10.0, run anywhere) |
-| `MAUIDesigner.Fresh.Hosting.Tests` | Host bridge tests (net10.0, run anywhere; compiles `App/Hosting/*.cs` directly) |
-| `MAUIDesigner.Fresh.App.Tests` | Upstream app tests (Windows only) |
-| `TestPackages`, `Samples` | Test fixture control package and sample pages |
+| `src/MauiDesigner.Core` | Document model, XAML reader and writers, geometry (net10.0) |
+| `src/MauiDesigner.App` | The MAUI app (`net10.0-maccatalyst`; plus `net10.0-windows10.0.19041.0` when built on Windows) |
+| `src/MauiDesigner.Host` | Protocol messages and manifest types, shared with the hosts (netstandard2.0) |
+| `tests/MauiDesigner.Core.Tests` | Core tests (net10.0, any OS) |
+| `tests/MauiDesigner.App.Hosting.Tests` | Host bridge tests (net10.0, any OS; compiles `src/MauiDesigner.App/Hosting/*.cs` directly) |
+| `tests/MauiDesigner.App.Tests` | App tests that need MAUI controls (WinUI, Windows only) |
+| `samples/Pages`, `samples/TestPackages` | A sample page and the fixture control package |
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests (python3 stdlib) |
 
 ## Build and run on macOS
@@ -20,25 +23,24 @@ Requirements: .NET SDK 10 with the `maui` workload, and Xcode (tested with Xcode
 Mac Catalyst SDK 27.2).
 
 ```sh
-cd designer
-dotnet build MAUIDesigner.Fresh.App/MAUIDesigner.Fresh.App.csproj -f net10.0-maccatalyst -c Debug
+dotnet build src/MauiDesigner.App -f net10.0-maccatalyst -c Debug
 ```
 
 Output (Debug, Apple Silicon):
 
-- App bundle: `designer/MAUIDesigner.Fresh.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app`
-- Executable: `.../MAUI Designer.app/Contents/MacOS/MAUIDesigner`
+- App bundle: `src/MauiDesigner.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app`
+- Executable: `.../MAUI Designer.app/Contents/MacOS/MauiDesigner`
 
 `-c Release` builds a universal app at
-`designer/MAUIDesigner.Fresh.App/bin/Release/net10.0-maccatalyst/MAUI Designer.app`
-(the executable is again `Contents/MacOS/MAUIDesigner`). It takes about 2.5 minutes.
+`src/MauiDesigner.App/bin/Release/net10.0-maccatalyst/MAUI Designer.app`
+(the executable is again `Contents/MacOS/MauiDesigner`). It takes about 2.5 minutes.
 Note the space in the bundle name: .NET 10 names Mac bundles after `ApplicationTitle`.
 
 Run it standalone by starting the executable. To run it the way an IDE does, start the
 executable directly (not with `open`) and pass the arguments from `docs/PROTOCOL.md`:
 
 ```sh
-".../MAUI Designer.app/Contents/MacOS/MAUIDesigner" \
+".../MAUI Designer.app/Contents/MacOS/MauiDesigner" \
     --designer-socket /tmp/mauid-1234abcd.sock \
     --designer-file /abs/path/Page.xaml \
     [--designer-startup-manifest /abs/manifest.json] [--designer-project-host]
@@ -50,31 +52,31 @@ starts, so it shows no window or Dock icon.
 ### Tests
 
 ```sh
-dotnet test MAUIDesigner.Fresh.Core.Tests/MAUIDesigner.Fresh.Core.Tests.csproj      # 21 tests
-dotnet test MAUIDesigner.Fresh.Hosting.Tests/MAUIDesigner.Fresh.Hosting.Tests.csproj # 9 tests: named pipe + Unix socket
+dotnet test tests/MauiDesigner.Core.Tests         # 32 tests
+dotnet test tests/MauiDesigner.App.Hosting.Tests  # 9 tests: named pipe + Unix socket
 ```
 
-`MAUIDesigner.Fresh.App.Tests` targets `net10.0-windows10.0.19041.0` and only runs on
-Windows. Its bridge tests (`HostedDesignerBridgeTests.cs`) also run on macOS through
-`MAUIDesigner.Fresh.Hosting.Tests`. Most other App tests check logic (viewport, workspace,
-hierarchy, property sources) but construct MAUI controls and the reflection catalog, so
-they need a MAUI platform target. They could run on macOS only after moving that logic
-into a net10.0 library, or by hosting xunit inside a Mac Catalyst app.
+`tests/MauiDesigner.App.Tests` targets `net10.0-windows10.0.19041.0` and only runs on
+Windows; elsewhere it builds as an empty project. Its tests check logic (viewport,
+workspace, hierarchy, property sources, third-party loading) but construct MAUI controls
+and the reflection catalog, so they need a MAUI platform target. They could run on macOS
+only after moving that logic into a net10.0 library, or by hosting xunit inside a Mac
+Catalyst app.
 
 ### End-to-end check with the fake host
 
 ```sh
 python3 tools/fake_host.py \
-  --designer "MAUIDesigner.Fresh.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app/Contents/MacOS/MAUIDesigner" \
-  --xaml Samples/ComplexToolkitPage.xaml \
+  --designer "src/MauiDesigner.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app/Contents/MacOS/MauiDesigner" \
+  --xaml samples/Pages/ComplexToolkitPage.xaml \
   --screenshot /tmp/designer.png \
-  --fixture-dir TestPackages/DesignerFixture.Controls/bin/Debug/net10.0-maccatalyst \
-  --startup-manifest TestPackages/DesignerFixture.Controls/bin/Debug/net10.0-maccatalyst \
+  --fixture-dir samples/TestPackages/DesignerFixture.Controls/bin/Debug/net10.0-maccatalyst \
+  --startup-manifest samples/TestPackages/DesignerFixture.Controls/bin/Debug/net10.0-maccatalyst \
   --activate-other Finder --require-activation
 ```
 
 For the fixture options, first build the fixture package with
-`dotnet build TestPackages/DesignerFixture.Controls/DesignerFixture.Controls.csproj -f net10.0-maccatalyst`.
+`dotnet build samples/TestPackages/DesignerFixture.Controls -f net10.0-maccatalyst`.
 
 The script is the socket server. It starts the designer, then:
 
@@ -95,10 +97,10 @@ It prints every message, exits non-zero on any failure, and always kills the des
 screenshot from the Debug-only DevFlow agent (`/api/v1/ui/screenshot`), which renders
 the designer window itself.
 
-## What changed from upstream
+## Changes from the original designer
 
 - **Mac Catalyst target.** The app builds for `net10.0-maccatalyst` (minimum 15.0).
-  Windows code is unchanged but wrapped in `#if WINDOWS`. Mac-specific code is under
+  Windows code is wrapped in `#if WINDOWS`. Mac-specific code is under
   `#if MACCATALYST` or in `Platforms/MacCatalyst`.
   - The Xcode 27 SDK requires the scene lifecycle: `SceneDelegate` plus
     `UIApplicationSceneManifest`.
@@ -114,14 +116,14 @@ the designer window itself.
     empty canvas selects the root.
   - Two-finger scroll or the mouse wheel pans. Space+drag, ⌥+drag and middle-drag also pan.
   - Pinch, or ⌘/⌃ + scroll, zooms.
-  - Selecting, moving and resizing elements uses the upstream MAUI Tap/Pan recognizers.
+  - Selecting, moving and resizing elements uses the original MAUI Tap/Pan recognizers.
     UIKit reports pan deltas in the zoomed view's own coordinate space, so
     `ControlMaterializer` converts them differently on Mac (`PanToDesignDelta` and
     `PanToWindowDelta`). Window bounds come from `UIView.ConvertRectToView`.
   - A global `DesignerApplication.SendEvent` hook tracks modifier keys and Space for this
     (`MacDesignerInput`).
 - **Toolbox (Mac).**
-  - Items use MAUI tap and pan recognizers (tap inserts; drag uses upstream's manual drop
+  - Items use MAUI tap and pan recognizers (tap inserts; drag uses the original manual drop
     preview).
   - The canvas also accepts text drops from other apps. The payload is
     `MauiDesigner.ControlType:<full type name>` or a bare type name
@@ -142,40 +144,44 @@ the designer window itself.
 - **Hosted layout (Mac).** macOS cannot embed the window into the IDE, so a hosted
   designer keeps its own toolbars, toolbox, hierarchy and property panels. It is a
   complete companion window titled `MAUI Designer — <file name>`.
-- **Bridge.** `Hosting/NamedPipeHostedDesignerBridge.cs` became the transport-agnostic
+- **Bridge.** The named-pipe bridge became the transport-agnostic
   `Hosting/HostedDesignerBridge.cs`, with transports in `Hosting/HostedDesignerTransports.cs`:
   - `--designer-socket`: Unix domain socket. It takes precedence over `--designer-pipe`
     (named pipe).
   - Shared logic: framing, revision/ack retry and reconnect.
   - New: `host.activate` handling, `designer.error` (`SendError`), `--designer-file`
     (`DocumentPath`), and a toolbox snapshot replayed after a reconnect.
+  - Messages are `MauiDesigner.Host` `DesignerMessage`s, the same types the hosts use.
   - User-facing strings no longer mention Visual Studio.
 - **Errors to the host.** These are now sent as `designer.error`: hosted XAML that fails
   to parse, project-control load diagnostics (startup and `manifests.push`), and
   incomplete host commands.
 - **No re-serialization on `manifests.push`.** Loading project controls re-renders but no
-  longer writes back the unchanged document. Upstream sent a reformatted
+  longer writes back the unchanged document. The original sent a reformatted
   `document.changed` whenever `manifests.push` arrived after `document.load`.
-- **Formatting-preserving XAML writes** (`Core/Xaml/FormattingPreservingXamlWriter.cs`,
-  all platforms). Upstream regenerated the whole file on every designer edit: attributes
+- **Formatting-preserving XAML writes** (`src/MauiDesigner.Core/Xaml/FormattingPreservingXamlWriter.cs`,
+  all platforms). The original regenerated the whole file on every designer edit: attributes
   sorted onto one line, indentation reset, the XML declaration and entity references
   rewritten. `XamlWorkspace` now keeps the last XAML text it read or wrote and patches
   only what an edit touched: attribute values in place, new attributes following the
   element's attribute layout, inserted, removed and reordered elements with the comments
   and blank lines that precede them. The result is re-read and compared with the edited
-  document; on any mismatch the upstream canonical writer is used instead.
+  document; on any mismatch the canonical writer is used instead.
 - **Runtime loading.**
   - On Mac, a manifest whose `target` is not Mac Catalyst is rejected with a diagnostic.
   - A corrupt or unreadable startup manifest becomes a diagnostic instead of a crash.
   - The probe mode runs in `Program.Main` before UIKit starts.
   - Nothing assumes a bundle name or `.exe`: the probe relaunches `Environment.ProcessPath`.
 - **DevFlow agent (Debug only).** Standalone it listens on port 9223. A hosted designer
-  starts it only when `MAUIDESIGNER_DEVFLOW_PORT` is set, so several designers (one per
+  starts it only when `MAUI_DESIGNER_DEVFLOW_PORT` is set, so several designers (one per
   IDE tab) no longer clash on the port.
 - Hierarchy row glyphs fall back from Segoe Fluent Icons to plain characters, and the
   XAML editor uses Menlo on Mac.
 
 ## Verified on macOS (Darwin 27.3, Apple Silicon)
+
+First verified for the port; the restructure into this repository layout was
+re-verified with `fake_host.py` (see the top-level README).
 
 - **Builds.** Debug and Release build with 0 warnings and `TreatWarningsAsErrors` on.
   Core tests pass (32, 11 of them for formatting-preserving writes) and Hosting tests
@@ -211,8 +217,8 @@ the designer window itself.
 - **Project-host mode with controls that have no handler.** In this mode (real controls
   instead of placeholders), a control without a registered MAUI handler (such as the
   fixture's bare `FixtureControl : View`) crashes the process with
-  `HandlerNotFoundException`. This is upstream behaviour on every platform.
+  `HandlerNotFoundException`. The original designer behaves the same on every platform.
 - **Native libraries.** Third-party native libraries (`.dylib` from NuGet `runtimes/`) are
   not resolved by the package load context.
-- **Not Mac-specific: the canvas device size.** It comes from upstream presets (default
+- **Not Mac-specific: the canvas device size.** It comes from the designer's presets (default
   Desktop 1024×720).
