@@ -1,0 +1,22 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MauiDesigner.App/MauiDesigner.App.csproj" />
+    <Project Path="src/MauiDesigner.Cli/MauiDesigner.Cli.csproj" />
+    <Project Path="src/MauiDesigner.Core/MauiDesigner.Core.csproj" />
+    <Project Path="src/MauiDesigner.Host/MauiDesigner.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MauiDesigner.App.Hosting.Tests/MauiDesigner.App.Hosting.Tests.csproj" />
+    <Project Path="tests/MauiDesigner.App.Tests/MauiDesigner.App.Tests.csproj" />
+    <Project Path="tests/MauiDesigner.Core.Tests/MauiDesigner.Core.Tests.csproj" />
+    <Project Path="tests/MauiDesigner.Host.Tests/MauiDesigner.Host.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Fakes/">
+    <Project Path="tests/Fakes/MauiDesigner.Fakes.Maui/MauiDesigner.Fakes.Maui.csproj" />
+    <Project Path="tests/Fakes/MauiDesigner.Fakes.Package/MauiDesigner.Fakes.Package.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/TestPackages/DesignerFixture.Controls/DesignerFixture.Controls.csproj" />
+    <Project Path="samples/TestPackages/DesignerFixture.Dependency/DesignerFixture.Dependency.csproj" />
+  </Folder>
+</Solution>

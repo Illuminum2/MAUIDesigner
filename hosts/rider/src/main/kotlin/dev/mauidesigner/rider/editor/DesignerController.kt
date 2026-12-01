@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The IDE side of one designer tab: startup (manifest CLI, socket, process), document
+// wiring, tool-window state and shutdown. Counterpart of upstream DesignerPane.cs.
+package dev.mauidesigner.rider.editor
+
+import dev.mauidesigner.rider.embed.MacAppActivator
+import com.intellij.notification.NotificationType
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.editor.event.DocumentEvent
+import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.Task
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.SystemInfo
+import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.wm.ToolWindowManager
+import dev.mauidesigner.rider.MauiNotifications
+import dev.mauidesigner.rider.embed.WindowsDesignerEmbedder
+import dev.mauidesigner.rider.project.MauiProjectDetector
+import dev.mauidesigner.rider.protocol.HierarchyItem
+import dev.mauidesigner.rider.protocol.SelectionSnapshot
+import dev.mauidesigner.rider.protocol.ToolboxItem
+import dev.mauidesigner.rider.session.DesignerSession
+import dev.mauidesigner.rider.session.ManifestCli
+import dev.mauidesigner.rider.session.SessionListener
+import dev.mauidesigner.rider.session.SessionState
+import dev.mauidesigner.rider.settings.MauiDesignerSettings
+import dev.mauidesigner.rider.settings.ToolLocator
+import dev.mauidesigner.rider.toolwindow.ToolWindowIds
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+
+class DesignerController(val project: Project, val file: VirtualFile) : Disposable {
+
+    private val document: Document? = FileDocumentManager.getInstance().getDocument(file)
+    private val log = IdeaLog(LOG)
+
+    /** Windows only: the designer window reparented into the tab. */
+    private val embedder: WindowsDesignerEmbedder? =
+        if (SystemInfo.isWindows) WindowsDesignerEmbedder(::onShortcut).also { Disposer.register(this, it) } else null
+
+    val view = DesignerView(this, embedder?.component)
+
+    @Volatile
+    var session: DesignerSession? = null
+        private set
+
+    /** Child disposable holding the current session's document listener. */
+    private var sessionDisposable: Disposable? = null
+    private var manifestFile: Path? = null
+    private var started = false
+    private var toolWindowsShown = false
+    @Volatile
+    private var disposed = false
+
+    val isRunning: Boolean
+        get() = session?.state.let { it != null && it != SessionState.EXITED && it != SessionState.CLOSED }
+
+    val isConnected: Boolean get() = session?.state == SessionState.CONNECTED
+
+    val selection: SelectionSnapshot? get() = session?.lastSelection
+
+    val hierarchy: List<HierarchyItem> get() = session?.lastHierarchy.orEmpty()
+
+    val toolbox: List<ToolboxItem> get() = session?.lastToolbox.orEmpty()
+
+    fun onSelected() {
+        ActiveDesignerService.getInstance(project).setActive(this)
+        if (!started) {
+            start()
+        } else if (!SystemInfo.isWindows && MauiDesignerSettings.getInstance().state.activateWindowOnSelect) {
+            showDesignerWindow()
+        }
+    }
+
+    // ---- Commands from the toolbar and tool windows ---------------------------------
+
+    fun postCommand(command: String) {
+        session?.postCommand(command)
+    }
+
+    fun showDesignerWindow() {
+        val session = session ?: return
+        session.activateDesignerWindow()
+        session.designerPid?.let(MacAppActivator::activate)
+    }
+
+    private fun onShortcut(command: String) {
+        ApplicationManager.getApplication().invokeLater {
+            val current = session ?: return@invokeLater
+            if (!current.textInputFocused) current.postCommand(command)
+        }
+    }
+
+    fun textInputFocused(): Boolean = session?.textInputFocused == true
+
+    fun restart() {
+        stopSession()
+        started = false
+        view.clearError()
+        start()
+    }
+
+    // ---- Startup ----------------------------------------------------------------
+
+    private fun start() {
+        started = true
+        val doc = document
+        if (doc == null) {
+            view.showError("The XAML file could not be opened as a text document.", settingsLink = false)
+            return
+        }
+        val settings = MauiDesignerSettings.getInstance()
+        val designer = settings.designer()
+        if (designer == null) {
+            val message = "The MAUI Designer executable was not found. Set it in Settings | Tools | MAUI Designer, " +
+                "set MAUI_DESIGNER_NATIVE_PATH, or build src/MauiDesigner.App in the development root."
+            view.showError(message, settingsLink = true)
+            view.setStatus("Designer not found", busy = false)
+            MauiNotifications.notify(project, message, NotificationType.ERROR, withSettingsLink = true)
+            return
+        }
+
+        view.setStatus("Loading project controls…", busy = true)
+        object : Task.Backgroundable(project, "Preparing MAUI Designer", true) {
+            private var result: ManifestCli.Result? = null
+            private var manifest: Path? = null
+            private var plan = LaunchPlan(designer.path, projectHost = false, hostFailure = null)
+
+            override fun run(indicator: ProgressIndicator) {
+                indicator.isIndeterminate = true
+                manifest = Files.createTempFile("mauid-manifest-", ".json")
+                val computed = computeManifest(indicator, manifest!!)
+                result = computed
+                plan = resolveHost(indicator, designer.path, computed, manifest!!)
+            }
+
+            override fun onSuccess() {
+                val manifestPath = manifest
+                if (disposed) {
+                    manifestPath?.let(Files::deleteIfExists)
+                    return
+                }
+                launch(plan, doc, result ?: ManifestCli.Result(ManifestCli.emptyManifest(), null), manifestPath)
+            }
+
+            override fun onThrowable(error: Throwable) {
+                LOG.warn("MAUI Designer: preparing the session failed", error)
+                if (disposed) return
+                val message = "Project controls could not be loaded: ${error.message}"
+                launch(
+                    LaunchPlan(designer.path, projectHost = false, hostFailure = null), doc,
+                    ManifestCli.Result(ManifestCli.emptyManifest(message), message), manifest,
+                )
+            }
+        }.queue()
+    }
+
+    /** What to start: the plain designer or a project-specific host (upstream ProjectDesignerHostBuilder). */
+    private data class LaunchPlan(val executable: Path, val projectHost: Boolean, val hostFailure: String?)
+
+    private fun resolveHost(indicator: ProgressIndicator, designer: Path, manifest: ManifestCli.Result, manifestPath: Path): LaunchPlan {
+        val plain = LaunchPlan(designer, projectHost = false, hostFailure = null)
+        if (manifest.failure != null || !ManifestCli.needsProjectHost(manifest.manifest)) return plain
+        val settings = MauiDesignerSettings.getInstance()
+        val cli = settings.manifestCli() ?: return plain
+        val dotnet = settings.dotnet() ?: return plain
+        indicator.text = "Building the project designer host (the first build can take several minutes)…"
+        val host = ManifestCli.buildHost(
+            dotnet = dotnet.path,
+            dll = cli.path,
+            designer = ToolLocator().bundleOrSelf(designer),
+            manifestFile = manifestPath,
+            platform = ManifestCli.platformArgument(SystemInfo.isWindows),
+            isCancelled = { indicator.isCanceled },
+        )
+        if (host.failure != null) {
+            LOG.warn("MAUI Designer: ${host.failure}")
+            return plain.copy(hostFailure = host.failure)
+        }
+        val executable = host.executable?.let { ToolLocator().resolveExecutable(it) }
+            ?: return plain.copy(hostFailure = "The project designer host ${host.executable} does not exist.")
+        return LaunchPlan(executable, host.usesProjectPackages, null)
+    }
+
+    private fun computeManifest(indicator: ProgressIndicator, outFile: Path): ManifestCli.Result {
+        val settings = MauiDesignerSettings.getInstance()
+        val project = MauiProjectDetector.findProjectFile(Paths.get(file.path))
+        val cli = settings.manifestCli()
+        val dotnet = settings.dotnet()
+        val missing = when {
+            project == null -> "No .csproj was found above ${file.path}."
+            cli == null -> "The manifest CLI (MauiDesigner.Cli.dll) was not found; build src/MauiDesigner.Cli or set it in Settings | Tools | MAUI Designer."
+            dotnet == null -> "dotnet was not found; set it in Settings | Tools | MAUI Designer."
+            else -> null
+        }
+        val result = if (missing != null) {
+            ManifestCli.Result(ManifestCli.emptyManifest(missing), missing)
+        } else {
+            indicator.text = "Reading project controls of ${project!!.fileName}…"
+            ManifestCli.run(
+                dotnet = dotnet!!.path,
+                dll = cli!!.path,
+                project = project,
+                platform = ManifestCli.platformArgument(SystemInfo.isWindows),
+                outFile = outFile,
+                isCancelled = { indicator.isCanceled },
+            )
+        }
+        if (result.failure != null || !Files.isRegularFile(outFile) || Files.size(outFile) == 0L) {
+            ManifestCli.write(result.manifest, outFile)
+        }
+        return result
+    }
+
+    private fun launch(plan: LaunchPlan, doc: Document, manifest: ManifestCli.Result, manifestPath: Path?) {
+        val executable = plan.executable
+        manifestFile = manifestPath
+        result(manifest)
+        plan.hostFailure?.let { failure ->
+            view.showError(
+                "$failure\nThe designer starts without the project's packages, so third-party controls may not render.",
+                settingsLink = false,
+            )
+            MauiNotifications.notify(project, failure, NotificationType.WARNING, withSettingsLink = false)
+        }
+
+        val newSession = DesignerSession(
+            xamlPath = file.path,
+            document = IdeDocumentAccess(project, doc),
+            ui = EdtExecutor,
+            scheduler = AppScheduler,
+            listener = Listener(),
+            log = log,
+        )
+        newSession.manifests = manifest.manifest
+        session = newSession
+
+        val disposable = Disposer.newDisposable(this, "MAUI Designer session")
+        sessionDisposable = disposable
+        doc.addDocumentListener(object : DocumentListener {
+            override fun documentChanged(event: DocumentEvent) {
+                if (ApplicationManager.getApplication().isDispatchThread) {
+                    newSession.onHostDocumentChanged()
+                } else {
+                    EdtExecutor.execute { newSession.onHostDocumentChanged() }
+                }
+            }
+        }, disposable)
+
+        try {
+            view.setStatus("Starting the designer…", busy = true)
+            newSession.startServer()
+            val process = newSession.launch(executable, manifestPath, plan.projectHost)
+            view.setStatus(
+                if (SystemInfo.isWindows) "Waiting for the designer…" else "Waiting for the designer window…",
+                busy = true,
+            )
+            embedder?.attach(process.pid) { problem -> view.showError(problem, settingsLink = false) }
+        } catch (e: Exception) {
+            LOG.warn("MAUI Designer: could not start $executable", e)
+            val message = "The MAUI Designer could not start ($executable): ${e.message}"
+            view.showError(message, settingsLink = true)
+            view.setStatus("Designer not running", busy = false)
+            MauiNotifications.notify(project, message, NotificationType.ERROR, withSettingsLink = true)
+        }
+        view.refreshToolbar()
+    }
+
+    private fun result(manifest: ManifestCli.Result) {
+        manifest.diagnostics.forEach { LOG.info("MAUI Designer: project controls: $it") }
+        manifest.failure?.let { failure ->
+            view.showError("$failure The designer starts with the built-in MAUI controls only.", settingsLink = true)
+            MauiNotifications.notify(project, failure, NotificationType.WARNING, withSettingsLink = true)
+        }
+    }
+
+    private inner class Listener : SessionListener {
+        override fun stateChanged(state: SessionState, detail: String?) {
+            if (disposed) return
+            when (state) {
+                SessionState.STARTING -> view.setStatus("Starting the designer…", busy = true)
+                SessionState.WAITING_FOR_DESIGNER -> view.setStatus("Waiting for the designer to connect…", busy = true)
+                SessionState.CONNECTED -> view.setStatus(
+                    if (SystemInfo.isWindows) "Connected" else "Connected — the designer runs in its own window",
+                    busy = false,
+                )
+                SessionState.RECONNECTING -> view.setStatus("The designer disconnected. Reconnecting…", busy = true)
+                SessionState.EXITED -> view.setStatus("The designer is not running (${detail.orEmpty()})", busy = false)
+                SessionState.CLOSED -> Unit
+            }
+            view.refreshToolbar()
+            ActiveDesignerService.getInstance(project).changed(this@DesignerController)
+        }
+
+        override fun toolboxChanged(items: List<ToolboxItem>) {
+            if (!toolWindowsShown && items.isNotEmpty()) {
+                toolWindowsShown = true
+                showToolWindows()
+            }
+            ActiveDesignerService.getInstance(project).changed(this@DesignerController)
+        }
+
+        override fun selectionChanged(selection: SelectionSnapshot) {
+            view.refreshToolbar()
+            ActiveDesignerService.getInstance(project).changed(this@DesignerController)
+        }
+
+        override fun hierarchyChanged(items: List<HierarchyItem>) {
+            ActiveDesignerService.getInstance(project).changed(this@DesignerController)
+        }
+
+        override fun designerError(message: String) {
+            view.showError(message, settingsLink = false)
+        }
+
+        override fun processExited(exitCode: Int, stderrTail: List<String>) {
+            val tail = stderrTail.takeLast(8).joinToString("\n")
+            view.showError(
+                "The MAUI Designer exited with code $exitCode." + if (tail.isEmpty()) "" else "\n$tail",
+                settingsLink = false,
+            )
+        }
+    }
+
+    private fun showToolWindows() {
+        val manager = ToolWindowManager.getInstance(project)
+        listOf(ToolWindowIds.TOOLBOX, ToolWindowIds.HIERARCHY, ToolWindowIds.PROPERTIES).forEach { id ->
+            manager.getToolWindow(id)?.show()
+        }
+    }
+
+    // ---- Shutdown -----------------------------------------------------------------
+
+    private fun stopSession() {
+        embedder?.detach()
+        sessionDisposable?.let(Disposer::dispose)
+        sessionDisposable = null
+        session?.close(CLOSE_TIMEOUT_MILLIS)
+        session = null
+        manifestFile?.let { try { Files.deleteIfExists(it) } catch (_: Exception) { } }
+        manifestFile = null
+    }
+
+    override fun dispose() {
+        disposed = true
+        ActiveDesignerService.getInstance(project).clear(this)
+        stopSession()
+    }
+
+    companion object {
+        private val LOG = Logger.getInstance(DesignerController::class.java)
+        const val CLOSE_TIMEOUT_MILLIS = 3000L
+    }
+}

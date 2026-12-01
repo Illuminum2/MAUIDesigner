@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package dev.mauidesigner.rider.settings
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.util.Properties
+import kotlin.io.path.exists
+import kotlin.io.path.getLastModifiedTime
+import kotlin.io.path.isDirectory
+import kotlin.io.path.isRegularFile
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
+import kotlin.io.path.nameWithoutExtension
+
+/** A resolved tool and where it came from (for the settings page and error messages). */
+data class LocatedTool(val path: Path, val source: String)
+
+/**
+ * Finds the designer executable, the manifest CLI and `dotnet`. Pure apart from file
+ * system reads, so it is unit-tested.
+ *
+ * Designer order: explicit setting, `MAUI_DESIGNER_NATIVE_PATH`, then the development root.
+ */
+class ToolLocator(
+    private val env: Map<String, String> = System.getenv(),
+    private val isWindows: Boolean = System.getProperty("os.name").startsWith("Windows", ignoreCase = true),
+    private val isArm64: Boolean = System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" },
+) {
+    fun designerExecutable(configured: String?, developmentRoot: String?): LocatedTool? {
+        configured.toPathOrNull()?.let { path ->
+            return resolveExecutable(path)?.let { LocatedTool(it, "settings") }
+        }
+        env[ENV_DESIGNER].toPathOrNull()?.let { path ->
+            return resolveExecutable(path)?.let { LocatedTool(it, ENV_DESIGNER) }
+        }
+        val root = developmentRoot.toPathOrNull() ?: return null
+        val bin = root.resolve("src/MauiDesigner.App/bin")
+        val candidates = if (isWindows) {
+            globDirs(bin, "*", "net10.0-windows*").flatMap { tfm ->
+                globDirs(tfm, "win-*").map { it.resolve(WINDOWS_EXECUTABLE) } + tfm.resolve(WINDOWS_EXECUTABLE)
+            }
+        } else {
+            globDirs(bin, "*", "net10.0-maccatalyst").flatMap { tfm ->
+                // .NET 10 names the bundle after ApplicationTitle.
+                (globDirs(tfm, "maccatalyst-*") + tfm).map { it.resolve(MAC_BUNDLE) }
+            }
+        }
+        return candidates
+            .filter { it.exists() }
+            .sortedWith(compareBy<Path>({ if (it.toString().contains("/Debug/") || it.toString().contains("\\Debug\\")) 0 else 1 }, { archRank(it) }, { -mtime(it) }))
+            .firstNotNullOfOrNull(::resolveExecutable)
+            ?.let { LocatedTool(it, "development root") }
+    }
+
+    fun manifestCli(configured: String?, developmentRoot: String?): LocatedTool? {
+        configured.toPathOrNull()?.let { path ->
+            return path.takeIf { it.isRegularFile() }?.let { LocatedTool(it, "settings") }
+        }
+        val root = developmentRoot.toPathOrNull() ?: return null
+        val bin = root.resolve("src/MauiDesigner.Cli/bin")
+        return globDirs(bin, "*", "net10.0")
+            .map { it.resolve(CLI_ASSEMBLY) }
+            .filter { it.isRegularFile() }
+            .sortedWith(compareBy<Path>({ if (it.parent.parent.name == "Debug") 0 else 1 }, { -mtime(it) }))
+            .firstOrNull()
+            ?.let { LocatedTool(it, "development root") }
+    }
+
+    fun dotnet(configured: String?): LocatedTool? {
+        configured.toPathOrNull()?.let { path ->
+            return path.takeIf { it.isRegularFile() }?.let { LocatedTool(it, "settings") }
+        }
+        val exe = if (isWindows) "dotnet.exe" else "dotnet"
+        env["DOTNET_ROOT"].toPathOrNull()?.resolve(exe)?.takeIf { it.isRegularFile() }
+            ?.let { return LocatedTool(it, "DOTNET_ROOT") }
+        env["PATH"].orEmpty().split(File.pathSeparatorChar).filter { it.isNotBlank() }.forEach { dir ->
+            val candidate = try { Paths.get(dir, exe) } catch (_: Exception) { null }
+            if (candidate != null && candidate.isRegularFile()) return LocatedTool(candidate, "PATH")
+        }
+        val fallbacks = if (isWindows) {
+            listOf("C:\\Program Files\\dotnet\\dotnet.exe")
+        } else {
+            listOfNotNull("/usr/local/share/dotnet/dotnet", env["HOME"]?.let { "$it/.dotnet/dotnet" }, "/opt/homebrew/bin/dotnet")
+        }
+        return fallbacks.map { Paths.get(it) }.firstOrNull { it.isRegularFile() }?.let { LocatedTool(it, "default location") }
+    }
+
+    /** Accepts an executable, or a macOS `.app` bundle resolved to `Contents/MacOS/<name>`. */
+    fun resolveExecutable(path: Path): Path? {
+        if (path.name.endsWith(".app") && path.isDirectory()) return appBundleExecutable(path)
+        return path.takeIf { it.isRegularFile() }
+    }
+
+    fun appBundleExecutable(bundle: Path): Path? {
+        val macOs = bundle.resolve("Contents/MacOS")
+        val plist = bundle.resolve("Contents/Info.plist")
+        val declared = try {
+            if (plist.isRegularFile()) {
+                BUNDLE_EXECUTABLE.find(Files.readString(plist))?.groupValues?.get(1)?.trim()
+            } else null
+        } catch (_: Exception) {
+            null // binary plist; fall through
+        }
+        listOfNotNull(declared, bundle.nameWithoutExtension).forEach { name ->
+            macOs.resolve(name).takeIf { it.isRegularFile() }?.let { return it }
+        }
+        return try {
+            macOs.listDirectoryEntries().filter { it.isRegularFile() && Files.isExecutable(it) }.singleOrNull()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** The `.app` bundle containing [executable] (`X.app/Contents/MacOS/name`), else [executable] itself. */
+    fun bundleOrSelf(executable: Path): Path {
+        val macOs = executable.parent
+        val contents = macOs?.parent
+        val bundle = contents?.parent
+        return if (macOs?.name == "MacOS" && contents?.name == "Contents" && bundle?.name?.endsWith(".app") == true) bundle else executable
+    }
+
+    private fun archRank(path: Path): Int {
+        val text = path.toString()
+        val preferred = if (isArm64) "arm64" else "x64"
+        return if (text.contains(preferred)) 0 else 1
+    }
+
+    private fun globDirs(base: Path, vararg patterns: String): List<Path> {
+        var current = listOf(base)
+        for (pattern in patterns) {
+            current = current.flatMap { dir ->
+                try {
+                    if (dir.isDirectory()) dir.listDirectoryEntries(pattern).filter { it.isDirectory() } else emptyList()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }
+        return current.sorted()
+    }
+
+    private fun mtime(path: Path): Long = try { path.getLastModifiedTime().toMillis() } catch (_: Exception) { 0L }
+
+    private fun String?.toPathOrNull(): Path? =
+        this?.trim()?.takeIf { it.isNotEmpty() }?.let { try { Paths.get(it) } catch (_: Exception) { null } }
+
+    companion object {
+        const val ENV_DESIGNER = "MAUI_DESIGNER_NATIVE_PATH"
+        const val MAC_BUNDLE = "MAUI Designer.app"
+        const val WINDOWS_EXECUTABLE = "MauiDesigner.exe"
+        const val CLI_ASSEMBLY = "MauiDesigner.Cli.dll"
+
+        /** The checkout the plugin was built from (written by the Gradle build), or empty. */
+        val DEFAULT_DEVELOPMENT_ROOT: String =
+            ToolLocator::class.java.getResourceAsStream("/maui-designer-build.properties")
+                ?.use { stream -> Properties().apply { load(stream) }.getProperty("developmentRoot") }
+                .orEmpty()
+
+        private val BUNDLE_EXECUTABLE = Regex("<key>CFBundleExecutable</key>\\s*<string>([^<]+)</string>")
+    }
+}
