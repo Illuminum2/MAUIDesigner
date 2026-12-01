@@ -10,6 +10,8 @@
     <Project Path="tests/MauiDesigner.App.Tests/MauiDesigner.App.Tests.csproj" />
     <Project Path="tests/MauiDesigner.Core.Tests/MauiDesigner.Core.Tests.csproj" />
     <Project Path="tests/MauiDesigner.Host.Tests/MauiDesigner.Host.Tests.csproj" />
+    <Project Path="tests/MauiDesigner.VisualStudio.CompileCheck/MauiDesigner.VisualStudio.CompileCheck.csproj" />
+    <Project Path="tests/MauiDesigner.VisualStudio.Tests/MauiDesigner.VisualStudio.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/Fakes/">
     <Project Path="tests/Fakes/MauiDesigner.Fakes.Maui/MauiDesigner.Fakes.Maui.csproj" />

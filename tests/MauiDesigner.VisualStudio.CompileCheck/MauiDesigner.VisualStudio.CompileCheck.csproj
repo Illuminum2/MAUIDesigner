@@ -1,0 +1,75 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      The VSIX itself can only be *packaged* on Windows, because the VSSDK build
+      tools ship with Visual Studio. Its source, though, compiles anywhere: this
+      project builds exactly the same files against the real Visual Studio SDK
+      reference assemblies, so a wrong interface, signature or enum fails on macOS
+      or Linux, long before anyone opens the solution in Visual Studio.
+
+      It intentionally produces a throwaway library and is never shipped.
+    -->
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>MauiDesigner.VisualStudio.CompileCheck</AssemblyName>
+    <RootNamespace>MauiDesigner.VisualStudio</RootNamespace>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!--
+      This project exists to catch mistakes, so its warnings are failures. It
+      matters most for the VSTHRD/VSSDK threading analyzers that ship with the
+      VS SDK: they flag deadlock and shutdown races that are otherwise only
+      discoverable by running Visual Studio.
+      Add specific codes to NoWarn above if an analyzer update ever adds noise.
+    -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Supplies the .NET Framework reference assemblies on non-Windows machines -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.11.40262" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System.Design" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MauiDesigner.Host\MauiDesigner.Host.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The real extension sources, compiled in place -->
+    <Compile Include="..\..\hosts\visualstudio\**\*.cs">
+      <Link>VisualStudio\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </Compile>
+    <Compile Remove="..\..\hosts\visualstudio\obj\**\*.cs" />
+    <Compile Remove="..\..\hosts\visualstudio\bin\**\*.cs" />
+    <!-- Assembly level attributes would collide with the ones generated here -->
+    <Compile Remove="..\..\hosts\visualstudio\Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+
+  <!--
+    The Visual Studio SDK is referenced for its reference assemblies only, so
+    they are never copied next to the output. RegistrationMetadataTests needs
+    them to resolve the attribute types it inspects, so record where MSBuild
+    found them rather than guessing at NuGet cache layout from the test.
+  -->
+  <Target Name="WriteReferenceList" AfterTargets="Build">
+    <WriteLinesToFile File="$(TargetDir)compile-check-references.txt"
+                      Lines="@(ReferencePathWithRefAssemblies)"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+  </Target>
+
+</Project>

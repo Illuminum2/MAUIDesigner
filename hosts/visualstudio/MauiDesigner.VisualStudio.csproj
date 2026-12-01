@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!--
+    Windows only. Requires Visual Studio 2022 or later with the "Visual Studio extension
+    development" workload; it cannot be built with `dotnet build`. The sources are
+    compiled on every OS by tests/MauiDesigner.VisualStudio.CompileCheck. See README.md.
+  -->
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+
+  <PropertyGroup>
+    <MinimumVisualStudioVersion>17.0</MinimumVisualStudioVersion>
+    <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{72E959C2-DBC8-4F9C-89A0-B76DC22A5B02}</ProjectGuid>
+    <ProjectTypeGuids>{82b43b9b-a64c-4715-b499-d71e9ca2bd60};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
+    <OutputType>Library</OutputType>
+    <RootNamespace>MauiDesigner.VisualStudio</RootNamespace>
+    <AssemblyName>MauiDesigner.VisualStudio</AssemblyName>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <GeneratePkgDefFile>true</GeneratePkgDefFile>
+    <UseCodeBase>true</UseCodeBase>
+    <IncludeAssemblyInVSIXContainer>true</IncludeAssemblyInVSIXContainer>
+    <IncludeDebugSymbolsInVSIXContainer>false</IncludeDebugSymbolsInVSIXContainer>
+    <CopyBuildOutputToOutputDirectory>true</CopyBuildOutputToOutputDirectory>
+    <CopyOutputSymbolsToOutputDirectory>true</CopyOutputSymbolsToOutputDirectory>
+    <StartAction>Program</StartAction>
+    <StartProgram Condition="'$(DevEnvDir)' != ''">$(DevEnvDir)devenv.exe</StartProgram>
+    <StartArguments>/rootsuffix Exp</StartArguments>
+    <DeployExtension Condition="'$(IsBuildingVsix)' == ''">true</DeployExtension>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Lets the compile step run on machines without the .NET Framework targeting pack -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VSSDK.BuildTools" Version="17.11.435" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.SDK" Version="17.11.40262" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MauiDesigner.Host\MauiDesigner.Host.csproj">
+      <Name>MauiDesigner.Host</Name>
+      <IncludeOutputGroupsInVSIX>BuiltProjectOutputGroup%3bBuiltProjectOutputGroupDependencies%3bGetCopyToOutputDirectoryItems%3bSatelliteDllsProjectOutputGroup%3b</IncludeOutputGroupsInVSIX>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="Editor\DesignerControl.cs" />
+    <Compile Include="Editor\DesignerEditorFactory.cs" />
+    <Compile Include="Editor\GridDefinitionsEditor.cs" />
+    <Compile Include="Editor\DesignerToolboxPayload.cs" />
+    <Compile Include="Editor\NativeDesignerHost.cs" />
+    <Compile Include="Editor\NativeDesignerLocator.cs" />
+    <Compile Include="Editor\DesignerPane.cs" />
+    <Compile Include="Editor\VisualStudioDesignerSelectionProxy.cs" />
+    <Compile Include="Hierarchy\DesignerHierarchyToolWindow.cs" />
+    <Compile Include="MauiDesignerPackage.cs" />
+    <Compile Include="Projects\ProjectManifestProvider.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="source.extension.vsixmanifest">
+      <SubType>Designer</SubType>
+    </None>
+    <EmbeddedResource Include="VsPackage.resx">
+      <SubType>Designer</SubType>
+      <MergeWithCTO>true</MergeWithCTO>
+      <ManifestResourceName>VSPackage</ManifestResourceName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+  <!--
+    Visual Studio shows this before the user accepts the install, which is the
+    one moment the GPL terms are guaranteed to be seen. The manifest
+    names it LICENSE.txt, so the repository's LICENSE.md is copied under that
+    name rather than duplicated in the tree, keeping one source of truth.
+    A statically declared item is not enough: the VSSDK builds its file list
+    from items it can map into the package, and rejects the manifest reference
+    with VSSDK1310 unless the file is contributed the same way the web assets
+    are.
+  -->
+  <PropertyGroup>
+    <LicenseSourceFile Condition="'$(LicenseSourceFile)' == ''">$(MSBuildThisFileDirectory)..\..\LICENSE.md</LicenseSourceFile>
+    <LicenseVsixFile>$(IntermediateOutputPath)LICENSE.txt</LicenseVsixFile>
+  </PropertyGroup>
+
+  <Target Name="IncludeLicense" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(LicenseSourceFile)')"
+           Text="The manifest declares a licence but $(LicenseSourceFile) does not exist. Either restore the file or remove &lt;License&gt; from source.extension.vsixmanifest." />
+    <Copy SourceFiles="$(LicenseSourceFile)" DestinationFiles="$(LicenseVsixFile)" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <Content Include="$(LicenseVsixFile)">
+        <Link>LICENSE.txt</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <IncludeInVSIX>true</IncludeInVSIX>
+      </Content>
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Design" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+
+  <!-- The VSIX ships the self-contained out-of-process MAUI Designer. -->
+  <PropertyGroup>
+    <NativeDesignerProject>$(MSBuildThisFileDirectory)..\..\src\MauiDesigner.App\MauiDesigner.App.csproj</NativeDesignerProject>
+    <NativeDesignerFramework>net10.0-windows10.0.19041.0</NativeDesignerFramework>
+    <NativeDesignerPublishDirectory Condition="'$(NativeDesignerPublishDirectory)' == ''">$(MSBuildProjectDirectory)\obj\$(Configuration)\native\publish</NativeDesignerPublishDirectory>
+    <NativeDesignerArtifactsDirectory>$(MSBuildProjectDirectory)\obj\$(Configuration)\native\artifacts</NativeDesignerArtifactsDirectory>
+  </PropertyGroup>
+
+  <Target Name="PublishNativeDesigner"
+          BeforeTargets="IncludeNativeDesigner">
+    <RemoveDir Directories="$(NativeDesignerPublishDirectory);$(NativeDesignerArtifactsDirectory)" />
+    <Exec Command="dotnet publish &quot;$(NativeDesignerProject)&quot; -f $(NativeDesignerFramework) -c Release -r win-x64 --self-contained true --nologo --artifacts-path &quot;$(NativeDesignerArtifactsDirectory)&quot; -o &quot;$(NativeDesignerPublishDirectory)&quot;" />
+  </Target>
+
+  <Target Name="IncludeNativeDesigner" BeforeTargets="GetVsixSourceItems">
+    <Error Condition="!Exists('$(NativeDesignerPublishDirectory)\MauiDesigner.exe')"
+           Text="The native MAUI Designer was not found at $(NativeDesignerPublishDirectory). Install the .NET 10 MAUI Windows workload and publish $(NativeDesignerProject)." />
+    <ItemGroup>
+      <NativeDesignerAsset Include="$(NativeDesignerPublishDirectory)\**\*" />
+      <Content Include="@(NativeDesignerAsset)">
+        <Link>native\%(RecursiveDir)%(Filename)%(Extension)</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <IncludeInVSIX>true</IncludeInVSIX>
+      </Content>
+    </ItemGroup>
+    <Error Condition="'@(NativeDesignerAsset)' == ''"
+           Text="$(NativeDesignerPublishDirectory) exists but is empty." />
+  </Target>
+
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Import Project="$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets" Condition="Exists('$(VSToolsPath)\VSSDK\Microsoft.VsSDK.targets')" />
+</Project>

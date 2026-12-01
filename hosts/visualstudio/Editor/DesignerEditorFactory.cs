@@ -1,0 +1,132 @@
+using System;
+using System.Runtime.InteropServices;
+
+using Microsoft.VisualStudio;
+using Microsoft.VisualStudio.ComponentModelHost;
+using Microsoft.VisualStudio.Editor;
+using Microsoft.VisualStudio.OLE.Interop;
+using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
+using Microsoft.VisualStudio.TextManager.Interop;
+
+using IServiceProvider = Microsoft.VisualStudio.OLE.Interop.IServiceProvider;
+
+namespace MauiDesigner.VisualStudio
+{
+    /// <summary>
+    /// Creates the designer editor for a `.xaml` document. The document data is a
+    /// standard text buffer, so the built-in XAML editor and the designer can be
+    /// open on the same file at the same time and stay in sync.
+    /// </summary>
+    [Guid(FactoryGuidString)]
+    public sealed class DesignerEditorFactory : IVsEditorFactory, IDisposable
+    {
+        /// <summary>Editor factory GUID, referenced by the registration attributes.</summary>
+        public const string FactoryGuidString = "10a01086-df53-4b85-818f-0455e80bdcc7";
+
+        private readonly AsyncPackage _package;
+        private IServiceProvider? _oleServiceProvider;
+        private ServiceProvider? _serviceProvider;
+
+        public DesignerEditorFactory(AsyncPackage package)
+        {
+            _package = package ?? throw new ArgumentNullException(nameof(package));
+        }
+
+        public int SetSite(IServiceProvider serviceProvider)
+        {
+            _oleServiceProvider = serviceProvider;
+            _serviceProvider = new ServiceProvider(serviceProvider);
+            return VSConstants.S_OK;
+        }
+
+        public int Close() => VSConstants.S_OK;
+
+        public int MapLogicalView(ref Guid logicalView, out string? physicalView)
+        {
+            physicalView = null;
+
+            // Both the primary and the designer view show the drag and drop surface.
+            if (logicalView == VSConstants.LOGVIEWID_Primary || logicalView == VSConstants.LOGVIEWID_Designer)
+            {
+                return VSConstants.S_OK;
+            }
+
+            return VSConstants.E_NOTIMPL;
+        }
+
+        public int CreateEditorInstance(
+            uint createFlags,
+            string documentMoniker,
+            string? physicalView,
+            IVsHierarchy hierarchy,
+            uint itemId,
+            IntPtr existingDocData,
+            out IntPtr documentView,
+            out IntPtr documentData,
+            out string editorCaption,
+            out Guid commandUiGuid,
+            out int createDocumentWindowFlags)
+        {
+            documentView = IntPtr.Zero;
+            documentData = IntPtr.Zero;
+            editorCaption = " [Designer]";
+            commandUiGuid = Guid.Empty;
+            createDocumentWindowFlags = 0;
+
+            if ((createFlags & (uint)(__VSCREATEEDITORFLAGS.CEF_OPENFILE | __VSCREATEEDITORFLAGS.CEF_SILENT)) == 0)
+            {
+                return VSConstants.E_INVALIDARG;
+            }
+
+            ThreadHelper.ThrowIfNotOnUIThread();
+
+            // Reuse the buffer the built-in editor already opened, otherwise create one.
+            var textLines = existingDocData != IntPtr.Zero
+                ? Marshal.GetObjectForIUnknown(existingDocData) as IVsTextLines
+                : CreateTextBuffer();
+
+            if (textLines is null)
+            {
+                // Another editor owns this document with an incompatible buffer type.
+                return VSConstants.VS_E_INCOMPATIBLEDOCDATA;
+            }
+
+            if (existingDocData == IntPtr.Zero)
+            {
+                documentData = Marshal.GetIUnknownForObject(textLines);
+            }
+            else
+            {
+                documentData = existingDocData;
+                Marshal.AddRef(documentData);
+            }
+
+            var pane = new DesignerPane(_package, textLines, documentMoniker, hierarchy);
+            documentView = Marshal.GetIUnknownForObject(pane);
+
+            return VSConstants.S_OK;
+        }
+
+        private IVsTextLines? CreateTextBuffer()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+
+            var componentModel = _serviceProvider?.GetService(typeof(SComponentModel)) as IComponentModel;
+            var adapters = componentModel?.GetService<IVsEditorAdaptersFactoryService>();
+            if (adapters is null || _oleServiceProvider is null)
+            {
+                return null;
+            }
+
+            return adapters.CreateVsTextBufferAdapter(_oleServiceProvider) as IVsTextLines;
+        }
+
+        public void Dispose()
+        {
+            _serviceProvider?.Dispose();
+            _serviceProvider = null;
+            _oleServiceProvider = null;
+        }
+    }
+}

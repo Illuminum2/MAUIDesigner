@@ -1,0 +1,20 @@
+<Solution>
+  <!--
+    Open in Visual Studio (Windows, "Visual Studio extension development" workload) to build,
+    debug (F5 starts the experimental instance) and package the extension.
+    Everything else is in ../../MauiDesigner.slnx.
+  -->
+  <Project Path="MauiDesigner.VisualStudio.csproj" />
+  <Folder Name="/src/">
+    <Project Path="../../src/MauiDesigner.Host/MauiDesigner.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="../../tests/MauiDesigner.Host.Tests/MauiDesigner.Host.Tests.csproj" />
+    <Project Path="../../tests/MauiDesigner.VisualStudio.CompileCheck/MauiDesigner.VisualStudio.CompileCheck.csproj" />
+    <Project Path="../../tests/MauiDesigner.VisualStudio.Tests/MauiDesigner.VisualStudio.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Fakes/">
+    <Project Path="../../tests/Fakes/MauiDesigner.Fakes.Maui/MauiDesigner.Fakes.Maui.csproj" />
+    <Project Path="../../tests/Fakes/MauiDesigner.Fakes.Package/MauiDesigner.Fakes.Package.csproj" />
+  </Folder>
+</Solution>
