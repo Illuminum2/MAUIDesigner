@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="MauiDesigner.App.Panes.InspectorPane"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:MauiDesigner.App.Controls">
+    <Grid RowDefinitions="Auto,Auto,*" BackgroundColor="{StaticResource Surface}">
+        <VerticalStackLayout Padding="12,10,12,4" Spacing="1">
+            <Label
+                x:Name="SelectionTitle"
+                AutomationId="selection-label"
+                FontAttributes="Bold"
+                FontSize="13"
+                LineBreakMode="TailTruncation"
+                TextColor="{StaticResource TextPrimary}" />
+            <Label
+                x:Name="SelectionDetail"
+                FontSize="10"
+                LineBreakMode="TailTruncation"
+                TextColor="{StaticResource TextMuted}" />
+        </VerticalStackLayout>
+        <SearchBar
+            x:Name="Search"
+            Grid.Row="1"
+            Margin="8,2,8,6"
+            AutomationId="property-search"
+            Placeholder="Search properties"
+            SemanticProperties.Description="Search properties for the selected control"
+            TextChanged="OnSearchChanged" />
+        <controls:PaneStack Grid.Row="2" IsAccordion="True">
+            <controls:PaneSection x:Name="PropertiesSection" Title="Properties" AutomationId="inspector-properties">
+                <ScrollView>
+                    <VerticalStackLayout x:Name="PropertiesHost" Padding="12,4,12,12" Spacing="8" />
+                </ScrollView>
+            </controls:PaneSection>
+            <controls:PaneSection x:Name="LayoutSection" Title="Layout" AutomationId="inspector-layout" IsExpanded="False">
+                <ScrollView>
+                    <VerticalStackLayout x:Name="LayoutHost" Padding="12,4,12,12" Spacing="8" />
+                </ScrollView>
+            </controls:PaneSection>
+        </controls:PaneStack>
+    </Grid>
+</ContentView>

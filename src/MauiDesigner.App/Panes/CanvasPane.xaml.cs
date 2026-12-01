@@ -1,0 +1,245 @@
+using MauiDesigner.App.Controls;
+using MauiDesigner.App.Rendering;
+using MauiDesigner.App.Common;
+using MauiDesigner.App.Viewport;
+using MauiDesigner.App.Workspace;
+using MauiDesigner.Core.Documents;
+using MauiDesigner.Core.Geometry;
+
+namespace MauiDesigner.App.Panes;
+
+/// <summary>
+/// The design surface: the rendered document on a zoomable, pannable canvas with device
+/// sizes, grid, snapping and rulers, and marquee selection.
+/// </summary>
+public partial class CanvasPane : ContentView
+{
+    private readonly DesignerWorkspace _workspace;
+    private readonly ControlMaterializer _materializer;
+    private readonly DesignerViewportState _viewport;
+    private readonly DesignerStatus _status;
+    private bool _viewportInitialized;
+
+    public CanvasPane(
+        DesignerWorkspace workspace,
+        ControlMaterializer materializer,
+        DesignerViewportState viewport,
+        DesignerStatus status)
+    {
+        InitializeComponent();
+        _workspace = workspace;
+        _materializer = materializer;
+        _viewport = viewport;
+        _status = status;
+        GridOverlay.Drawable = new CanvasGridDrawable(viewport);
+        RulerOverlay.Drawable = new CanvasRulerDrawable(viewport);
+        DevicePicker.ItemDisplayBinding = new Binding(nameof(DevicePreset.Name));
+        DevicePicker.ItemsSource = _viewport.Devices.ToList();
+        DevicePicker.SelectedItem = _viewport.SelectedDevice;
+        GridSizeStepper.Value = _viewport.GridSize;
+        UpdateViewportVisuals();
+    }
+
+    /// <summary>
+    /// Raised when a control from the IDE's toolbox is dropped on the canvas, with its
+    /// position in design coordinates.
+    /// </summary>
+    public event EventHandler<(string? ControlType, LayoutPlacement Placement)>? ToolboxItemDropped;
+
+    public bool IsToolbarVisible
+    {
+        get => Toolbar.IsVisible;
+        set
+        {
+            Toolbar.IsVisible = value;
+            PaneLayout.RowDefinitions[0].Height = value ? new GridLength(44) : new GridLength(0);
+        }
+    }
+
+    /// <summary>Renders the current document.</summary>
+    public void Render() => DesignHost.Content = _materializer.Materialize(_workspace.Session.Current);
+
+    /// <summary>Centres the canvas on an element and refreshes its selection chrome.</summary>
+    public void FocusElement(ElementId elementId)
+    {
+        if (_workspace.Session.Current.Find(elementId)?.Bounds is { } bounds)
+        {
+            _viewport.CenterOn(
+                bounds.X + bounds.Width / 2,
+                bounds.Y + bounds.Height / 2,
+                CanvasViewport.Width,
+                CanvasViewport.Height);
+            UpdateViewportVisuals();
+        }
+
+        _materializer.UpdateInteraction();
+    }
+
+    /// <summary>Redraws the selection, drop-target and drag chrome over the rendered controls.</summary>
+    public void RefreshSelectionChrome() => _materializer.UpdateInteraction();
+
+    public void ZoomIn() => ZoomAtCenter(_viewport.Zoom + 0.1);
+
+    public void ZoomOut() => ZoomAtCenter(_viewport.Zoom - 0.1);
+
+    public void ZoomToFit()
+    {
+        _viewport.Fit(CanvasViewport.Width, CanvasViewport.Height);
+        UpdateViewportVisuals();
+    }
+
+    public void ResetZoom()
+    {
+        _viewport.Reset(CanvasViewport.Width, CanvasViewport.Height);
+        UpdateViewportVisuals();
+    }
+
+    public void ToggleGrid()
+    {
+        _viewport.ToggleGrid();
+        UpdateViewportVisuals();
+    }
+
+    public void ToggleSnap()
+    {
+        _viewport.ToggleSnap();
+        UpdateViewportVisuals();
+    }
+
+    public void ToggleRulers()
+    {
+        _viewport.ToggleRulers();
+        UpdateViewportVisuals();
+    }
+
+    private void OnZoomOutClicked(object? sender, EventArgs e) => ZoomOut();
+
+    private void OnZoomInClicked(object? sender, EventArgs e) => ZoomIn();
+
+    private void OnZoomFitClicked(object? sender, EventArgs e) => ZoomToFit();
+
+    private void OnZoomResetClicked(object? sender, EventArgs e) => ResetZoom();
+
+    private void OnGridClicked(object? sender, EventArgs e) => ToggleGrid();
+
+    private void OnSnapClicked(object? sender, EventArgs e) => ToggleSnap();
+
+    private void OnRulersClicked(object? sender, EventArgs e) => ToggleRulers();
+
+    private void OnDeviceChanged(object? sender, EventArgs e)
+    {
+        if (DevicePicker.SelectedItem is DevicePreset device)
+        {
+            _viewport.SelectDevice(device);
+            ZoomToFit();
+        }
+    }
+
+    private void OnGridSizeChanged(object? sender, ValueChangedEventArgs e)
+    {
+        _viewport.SetGridSize((int)e.NewValue);
+        UpdateViewportVisuals();
+    }
+
+    private void OnPanRequested(object? sender, CanvasPanEventArgs e)
+    {
+        _viewport.PanBy(e.DeltaX, e.DeltaY);
+        UpdateViewportVisuals();
+    }
+
+    private void OnZoomRequested(object? sender, CanvasZoomEventArgs e)
+    {
+        double factor = e.Factor ?? (e.WheelDelta > 0 ? 1.1 : 0.9);
+        _viewport.ZoomAt(_viewport.Zoom * factor, e.X, e.Y);
+        UpdateViewportVisuals();
+    }
+
+    private void OnMarqueeRequested(object? sender, CanvasMarqueeEventArgs e)
+    {
+        double x = Math.Min(e.StartX, e.CurrentX);
+        double y = Math.Min(e.StartY, e.CurrentY);
+        double width = Math.Abs(e.CurrentX - e.StartX);
+        double height = Math.Abs(e.CurrentY - e.StartY);
+        MarqueeSelection.TranslationX = x;
+        MarqueeSelection.TranslationY = y;
+        MarqueeSelection.WidthRequest = Math.Max(1, width);
+        MarqueeSelection.HeightRequest = Math.Max(1, height);
+        MarqueeSelection.IsVisible = e.StatusType is GestureStatus.Started or GestureStatus.Running;
+
+        if (e.StatusType != GestureStatus.Completed)
+        {
+            return;
+        }
+
+        if (width < MarqueeSelectionPolicy.MinimumDragDistance ||
+            height < MarqueeSelectionPolicy.MinimumDragDistance)
+        {
+            if (!e.Additive)
+            {
+                _workspace.Select(_workspace.Session.Current.Root.Id);
+            }
+
+            return;
+        }
+
+        var windowBounds = new RectD(
+            Math.Min(e.WindowStartX, e.WindowCurrentX),
+            Math.Min(e.WindowStartY, e.WindowCurrentY),
+            Math.Abs(e.WindowCurrentX - e.WindowStartX),
+            Math.Abs(e.WindowCurrentY - e.WindowStartY));
+        _workspace.SetSelection(_materializer.FindElementsInside(windowBounds), e.Additive);
+    }
+
+    private void OnViewportSizeChanged(object? sender, EventArgs e)
+    {
+        if (!_viewportInitialized && CanvasViewport.Width > 0 && CanvasViewport.Height > 0)
+        {
+            _viewportInitialized = true;
+            ZoomToFit();
+        }
+    }
+
+    private void OnToolboxDropRequested(object? sender, CanvasToolboxDropEventArgs e) =>
+        ToolboxItemDropped?.Invoke(
+            this,
+            (e.ControlType, new LayoutPlacement(Bounds: new RectD(
+                Math.Max(0, (e.X - _viewport.PanX) / _viewport.Zoom),
+                Math.Max(0, (e.Y - _viewport.PanY) / _viewport.Zoom),
+                0,
+                0))));
+
+    private void OnToolboxDropFailed(object? sender, CanvasToolboxDropFailedEventArgs e) =>
+        _status.Error($"The Toolbox item could not be dropped: {e.Message}");
+
+    private void ZoomAtCenter(double zoom)
+    {
+        _viewport.ZoomAt(zoom, CanvasViewport.Width / 2, CanvasViewport.Height / 2);
+        UpdateViewportVisuals();
+    }
+
+    private void UpdateViewportVisuals()
+    {
+        TransformHost.WidthRequest = _viewport.DesignWidth;
+        TransformHost.HeightRequest = _viewport.DesignHeight;
+        TransformHost.Scale = _viewport.Zoom;
+        TransformHost.TranslationX = _viewport.PanX;
+        TransformHost.TranslationY = _viewport.PanY;
+        DesignFrame.WidthRequest = _viewport.DesignWidth;
+        DesignFrame.HeightRequest = _viewport.DesignHeight;
+        ZoomLabel.Text = $"{Math.Round(_viewport.Zoom * 100)}%";
+        UpdateToggleButton(GridButton, _viewport.ShowGrid);
+        UpdateToggleButton(SnapButton, _viewport.SnapToGrid);
+        UpdateToggleButton(RulersButton, _viewport.ShowRulers);
+        GridSizeLabel.Text = _viewport.GridSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        GridOverlay.Invalidate();
+        RulerOverlay.Invalidate();
+        _materializer.RefreshGridTrackOverlays();
+    }
+
+    private static void UpdateToggleButton(Button button, bool active)
+    {
+        button.BackgroundColor = active ? Color.FromArgb("#EDE9FE") : Colors.White;
+        button.TextColor = active ? Color.FromArgb("#493A9D") : Color.FromArgb("#475569");
+        button.BorderColor = active ? Color.FromArgb("#A99BE8") : Color.FromArgb("#D8E0EA");
+    }
+}

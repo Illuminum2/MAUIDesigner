@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="MauiDesigner.App.Panes.XamlPane"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+    <Border
+        Padding="12,8"
+        BackgroundColor="{StaticResource Surface}"
+        Stroke="{StaticResource Border}"
+        StrokeThickness="1">
+        <Grid RowDefinitions="Auto,*" RowSpacing="6">
+            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="9">
+                <Label VerticalOptions="Center" FontAttributes="Bold" FontSize="10" CharacterSpacing="0.8" Text="XAML" TextColor="{StaticResource TextSecondary}" />
+                <ActivityIndicator
+                    x:Name="BusyIndicator"
+                    Grid.Column="1"
+                    WidthRequest="16"
+                    HeightRequest="16"
+                    IsRunning="False"
+                    IsVisible="False"
+                    SemanticProperties.Description="Synchronizing XAML" />
+                <HorizontalStackLayout Grid.Column="2" HorizontalOptions="End" Spacing="8">
+                    <Label VerticalOptions="Center" FontSize="10" Text="Changes sync live after a short pause" TextColor="{StaticResource TextMuted}" />
+                    <Border Padding="8,2" BackgroundColor="{StaticResource AccentSoft}" Stroke="{StaticResource AccentBorder}" StrokeShape="RoundRectangle 8">
+                        <Label x:Name="StatusLabel" FontAttributes="Bold" FontSize="10" TextColor="{StaticResource TextSecondary}" />
+                    </Border>
+                </HorizontalStackLayout>
+            </Grid>
+            <Border Grid.Row="1" BackgroundColor="{StaticResource SurfaceSubtle}" Stroke="{StaticResource BorderStrong}" StrokeShape="RoundRectangle 6">
+                <Editor
+                    x:Name="Editor"
+                    AutomationId="xaml-editor"
+                    Margin="1"
+                    BackgroundColor="Transparent"
+                    FontFamily="{OnPlatform Default=Consolas, MacCatalyst=Menlo}"
+                    FontSize="12"
+                    TextChanged="OnTextChanged"
+                    TextColor="{StaticResource TextPrimary}" />
+            </Border>
+        </Grid>
+    </Border>
+</ContentView>

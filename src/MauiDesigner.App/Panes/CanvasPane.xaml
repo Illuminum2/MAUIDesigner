@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView
+    x:Class="MauiDesigner.App.Panes.CanvasPane"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:controls="clr-namespace:MauiDesigner.App.Controls">
+    <Grid x:Name="PaneLayout" RowDefinitions="44,*">
+        <Border
+            x:Name="Toolbar"
+            Padding="10,0"
+            BackgroundColor="{StaticResource Surface}"
+            Stroke="{StaticResource Border}"
+            StrokeThickness="1">
+            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                <HorizontalStackLayout VerticalOptions="Center" Spacing="6">
+                    <Picker
+                        x:Name="DevicePicker"
+                        AutomationId="canvas-device"
+                        WidthRequest="154"
+                        SelectedIndexChanged="OnDeviceChanged" />
+                    <BoxView Margin="3,8" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                    <Button AutomationId="canvas-zoom-out" Clicked="OnZoomOutClicked" SemanticProperties.Description="Zoom out" Style="{StaticResource CompactToolbarButton}" Text="−" />
+                    <Label
+                        x:Name="ZoomLabel"
+                        AutomationId="canvas-zoom-value"
+                        WidthRequest="42"
+                        HorizontalTextAlignment="Center"
+                        VerticalTextAlignment="Center"
+                        FontAttributes="Bold"
+                        FontSize="10"
+                        TextColor="{StaticResource TextSecondary}" />
+                    <Button AutomationId="canvas-zoom-in" Clicked="OnZoomInClicked" SemanticProperties.Description="Zoom in" Style="{StaticResource CompactToolbarButton}" Text="+" />
+                    <Button AutomationId="canvas-zoom-fit" Clicked="OnZoomFitClicked" SemanticProperties.Description="Fit the design to the available canvas" Style="{StaticResource ToolbarButton}" Text="Fit" />
+                    <Button AutomationId="canvas-zoom-reset" Clicked="OnZoomResetClicked" SemanticProperties.Description="Reset zoom to one hundred percent" Style="{StaticResource ToolbarButton}" Text="1:1" />
+                    <BoxView Margin="3,8" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                    <Button x:Name="SnapButton" AutomationId="canvas-snap" Clicked="OnSnapClicked" SemanticProperties.Description="Toggle snapping" Style="{StaticResource ToolbarButton}" Text="Snap" />
+                    <Button x:Name="GridButton" AutomationId="canvas-grid" Clicked="OnGridClicked" SemanticProperties.Description="Toggle the canvas grid" Style="{StaticResource ToolbarButton}" Text="Grid" />
+                    <Button x:Name="RulersButton" AutomationId="canvas-rulers" Clicked="OnRulersClicked" SemanticProperties.Description="Toggle canvas rulers" Style="{StaticResource ToolbarButton}" Text="Rulers" />
+                    <Stepper
+                        x:Name="GridSizeStepper"
+                        AutomationId="canvas-grid-size"
+                        Increment="2"
+                        Maximum="64"
+                        Minimum="2"
+                        SemanticProperties.Description="Change the canvas grid size"
+                        ValueChanged="OnGridSizeChanged" />
+                    <Label
+                        x:Name="GridSizeLabel"
+                        WidthRequest="24"
+                        VerticalTextAlignment="Center"
+                        FontAttributes="Bold"
+                        FontSize="10"
+                        TextColor="{StaticResource TextSecondary}" />
+                </HorizontalStackLayout>
+            </ScrollView>
+        </Border>
+        <controls:CanvasViewportView
+            x:Name="CanvasViewport"
+            Grid.Row="1"
+            AutomationId="canvas-viewport"
+            BackgroundColor="{StaticResource CanvasBackdrop}"
+            IsClippedToBounds="True"
+            PanRequested="OnPanRequested"
+            MarqueeRequested="OnMarqueeRequested"
+            SizeChanged="OnViewportSizeChanged"
+            ToolboxDropFailed="OnToolboxDropFailed"
+            ToolboxDropRequested="OnToolboxDropRequested"
+            ZoomRequested="OnZoomRequested">
+            <Grid
+                x:Name="TransformHost"
+                AnchorX="0"
+                AnchorY="0"
+                HorizontalOptions="Start"
+                VerticalOptions="Start">
+                <Border
+                    x:Name="DesignFrame"
+                    WidthRequest="1024"
+                    HeightRequest="720"
+                    HorizontalOptions="Start"
+                    VerticalOptions="Start"
+                    BackgroundColor="White"
+                    Stroke="{StaticResource BorderStrong}"
+                    StrokeShape="RoundRectangle 12"
+                    Shadow="{Shadow Brush=#475569, Opacity=0.22, Radius=24, Offset='0,10'}">
+                    <Grid>
+                        <GraphicsView x:Name="GridOverlay" InputTransparent="True" />
+                        <ContentView x:Name="DesignHost" AutomationId="designer-canvas" />
+                    </Grid>
+                </Border>
+            </Grid>
+            <Border
+                x:Name="MarqueeSelection"
+                HorizontalOptions="Start"
+                VerticalOptions="Start"
+                IsVisible="False"
+                InputTransparent="True"
+                BackgroundColor="#1F7C5CFF"
+                Stroke="#7C5CFF"
+                StrokeDashArray="4,3"
+                StrokeThickness="1.5" />
+            <GraphicsView x:Name="RulerOverlay" InputTransparent="True" />
+            <Border
+                Margin="14"
+                Padding="10,6"
+                HorizontalOptions="Start"
+                VerticalOptions="End"
+                BackgroundColor="#F2FFFFFF"
+                Stroke="{StaticResource BorderStrong}"
+                StrokeShape="RoundRectangle 7">
+                <Label FontSize="9" Text="{OnPlatform Default='Middle-drag or Space+drag to pan  •  Ctrl+wheel to zoom', MacCatalyst='Scroll, Space+drag or Option+drag to pan  •  Pinch or ⌘+scroll to zoom'}" TextColor="{StaticResource TextSecondary}" />
+            </Border>
+        </controls:CanvasViewportView>
+    </Grid>
+</ContentView>

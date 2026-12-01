@@ -2,9 +2,11 @@
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Controls;
 using MauiDesigner.App.Hosting;
+using MauiDesigner.App.Panes;
 using MauiDesigner.App.PropertyEditing;
 using MauiDesigner.App.Preview;
 using MauiDesigner.App.Rendering;
+using MauiDesigner.App.Common;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.App.Xaml;
 using MauiDesigner.App.Viewport;
@@ -81,6 +83,13 @@ public static class MauiProgram
 		builder.Services.AddSingleton<IRuntimePreviewService, RuntimePreviewService>();
 		builder.Services.AddSingleton<IHostedDesignerBridge>(_ =>
 			HostedDesignerBridge.FromCommandLine(Environment.GetCommandLineArgs()));
+		builder.Services.AddSingleton<DesignerStatus>();
+		builder.Services.AddSingleton<PropertyCommitter>();
+		builder.Services.AddSingleton<LibraryPane>();
+		builder.Services.AddSingleton<HierarchyPane>();
+		builder.Services.AddSingleton<InspectorPane>();
+		builder.Services.AddSingleton<CanvasPane>();
+		builder.Services.AddSingleton<XamlPane>();
 		builder.Services.AddSingleton<MainPage>();
 
 		return builder.Build();

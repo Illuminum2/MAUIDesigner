@@ -97,6 +97,28 @@ It prints every message, exits non-zero on any failure, and always kills the des
 screenshot from the Debug-only DevFlow agent (`/api/v1/ui/screenshot`), which renders
 the designer window itself.
 
+## Layout and code structure
+
+The window follows Gluon Scene Builder's arrangement:
+
+- **Left column:** **Library** above **Hierarchy**. Both are collapsible sections, and the expanded ones share the height.
+- **Centre:** the canvas, with its toolbar.
+- **Right column:** the **Inspector**. Its **Properties** and **Layout** sections form an accordion.
+- **Bottom:** the live XAML panel, toggled from the toolbar, and a status bar for progress and errors.
+
+When the designer is embedded in a Windows IDE tab, only the canvas is shown.
+
+| Code | Role |
+|---|---|
+| `MainPage.xaml(.cs)` | The shell: places the panes and keeps them in step with the document and selection (render batching, busy overlay). It also runs the toolbar commands and resizes the sidebars. |
+| `MainPage.Hosting.cs` | The IDE side ([`PROTOCOL.md`](PROTOCOL.md)): document load and close, host commands, the toolbox, hierarchy and selection snapshots, and source navigation |
+| `MainPage.Keyboard.cs` | Shortcuts: WinUI accelerators on Windows, the menu responder on macOS |
+| `Panes/` | `LibraryPane`, `HierarchyPane`, `InspectorPane`, `CanvasPane` and `XamlPane`, each a XAML `ContentView` created by dependency injection |
+| `Controls/PaneSection`, `PaneStack` | Collapsible titled sections, and the stack (or accordion) that shares the height among them |
+| `PropertyEditing/InspectorProperties` | Which properties are editable, plus their order, group and section. Used by the inspector and the IDE property snapshots alike |
+| `PropertyEditing/PropertyCommitter` | Validates a property value and applies it as one undoable change |
+| `Common/DesignerStatus` | The status bar message that any pane can set |
+
 ## Changes from the original designer
 
 - **Mac Catalyst target.** The app builds for `net10.0-maccatalyst` (minimum 15.0).
