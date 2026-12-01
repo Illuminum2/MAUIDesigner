@@ -1,6 +1,6 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using MauiDesigner.App.Catalog;
+using MauiDesigner.App.Common;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.App.Viewport;
 using MauiDesigner.Core.Documents;
@@ -19,24 +19,23 @@ public sealed class ControlMaterializer
     private readonly Dictionary<ElementId, GraphicsView> _gridTrackOverlays = [];
     private readonly Dictionary<ElementId, (View View, ILayoutAdapter Adapter)> _targets = [];
     private readonly List<Action> _gridTrackUpdates = [];
-#if WINDOWS
-    private readonly ConditionalWeakTable<Microsoft.UI.Xaml.FrameworkElement, object>
-        _contextMenuTargets = new();
-#endif
     private readonly LayoutAdapterRegistry _layoutAdapters = new();
     private readonly DesignerWorkspace _workspace;
     private readonly DesignerViewportState _viewport;
+    private readonly ElementContextMenu _contextMenu;
     private View? _activeDropPreview;
     private ManualDragState? _manualDrag;
 
     public ControlMaterializer(
         IControlCatalog catalog,
         DesignerWorkspace workspace,
-        DesignerViewportState viewport)
+        DesignerViewportState viewport,
+        ElementContextMenu contextMenu)
     {
         _catalog = catalog;
         _workspace = workspace;
         _viewport = viewport;
+        _contextMenu = contextMenu;
     }
 
     public View Materialize(DesignerDocument document)
@@ -342,7 +341,7 @@ public sealed class ControlMaterializer
             _workspace.Select(node.Id);
         };
         chrome.GestureRecognizers.Add(tap);
-        AttachContextMenu(chrome, node.Id);
+        _contextMenu.Attach(chrome, node.Id);
 
         var reparent = new PanGestureRecognizer();
         reparent.PanUpdated += (_, args) =>
@@ -475,100 +474,6 @@ public sealed class ControlMaterializer
         _gridTrackOverlays[elementId] = overlay;
         surface.Add(overlay);
     }
-
-    private void AttachContextMenu(View target, ElementId elementId)
-    {
-#if WINDOWS
-        target.HandlerChanged += (_, _) =>
-        {
-            if (target.Handler?.PlatformView is not Microsoft.UI.Xaml.FrameworkElement native ||
-                _contextMenuTargets.TryGetValue(native, out _))
-            {
-                return;
-            }
-
-            _contextMenuTargets.Add(native, new object());
-            native.ContextRequested += (_, args) =>
-            {
-                var menu = new Microsoft.UI.Xaml.Controls.MenuFlyout();
-                AddContextMenuItem(menu, "Cut", () =>
-                {
-                    SelectForContextMenu(elementId);
-                    _workspace.CutSelection();
-                });
-                AddContextMenuItem(menu, "Copy", () =>
-                {
-                    SelectForContextMenu(elementId);
-                    _workspace.CopySelection();
-                });
-                AddContextMenuItem(menu, "Paste", () =>
-                {
-                    SelectForContextMenu(elementId);
-                    _workspace.Paste();
-                });
-                AddContextMenuItem(menu, "Duplicate", () =>
-                {
-                    SelectForContextMenu(elementId);
-                    _workspace.DuplicateSelection();
-                });
-                AddContextMenuItem(menu, "Delete", () =>
-                {
-                    SelectForContextMenu(elementId);
-                    _workspace.DeleteSelection();
-                });
-                menu.ShowAt(native);
-                args.Handled = true;
-            };
-        };
-#elif MACCATALYST
-        var menu = new MenuFlyout();
-        AddContextMenuItem(menu, "Cut", () =>
-        {
-            SelectForContextMenu(elementId);
-            _workspace.CutSelection();
-        });
-        AddContextMenuItem(menu, "Copy", () =>
-        {
-            SelectForContextMenu(elementId);
-            _workspace.CopySelection();
-        });
-        AddContextMenuItem(menu, "Paste", () =>
-        {
-            SelectForContextMenu(elementId);
-            _workspace.Paste();
-        });
-        AddContextMenuItem(menu, "Duplicate", () =>
-        {
-            SelectForContextMenu(elementId);
-            _workspace.DuplicateSelection();
-        });
-        AddContextMenuItem(menu, "Delete", () =>
-        {
-            SelectForContextMenu(elementId);
-            _workspace.DeleteSelection();
-        });
-        FlyoutBase.SetContextFlyout(target, menu);
-#endif
-    }
-
-#if WINDOWS
-    private static void AddContextMenuItem(
-        Microsoft.UI.Xaml.Controls.MenuFlyout menu,
-        string text,
-        Action action)
-    {
-        var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = text };
-        item.Click += (_, _) => action();
-        menu.Items.Add(item);
-    }
-#elif MACCATALYST
-    private static void AddContextMenuItem(MenuFlyout menu, string text, Action action)
-    {
-        var item = new MenuFlyoutItem { Text = text };
-        item.Clicked += (_, _) => action();
-        menu.Add(item);
-    }
-#endif
 
     // MAUI's WinUI pan recognizer reports pointer deltas in window space, while the
     // UIKit one reports them in the dragged view's own coordinate space, which already
@@ -775,14 +680,6 @@ public sealed class ControlMaterializer
                 ? Color.FromArgb("#7C5CFF")
                 : Colors.Transparent;
         outline.StrokeThickness = dropTarget ? 3 : selected ? 2 : 0;
-    }
-
-    private void SelectForContextMenu(ElementId elementId)
-    {
-        if (!_workspace.SelectedIds.Contains(elementId))
-        {
-            _workspace.Select(elementId);
-        }
     }
 
 #if WINDOWS

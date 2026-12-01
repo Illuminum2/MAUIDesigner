@@ -167,7 +167,7 @@ public sealed class DesignerWorkspace
         ArgumentNullException.ThrowIfNull(descriptor);
         ElementId parentId = requestedParentId ?? ResolveInsertionParent();
         EnsureValidParent(parentId);
-        var id = new ElementId($"{descriptor.Id.XamlName.ToLowerInvariant()}-{Interlocked.Increment(ref _nextId)}");
+        ElementId id = NewElementId(descriptor);
         RectD? bounds = CreateInitialBounds(descriptor, parentId, placement?.Bounds);
         ImmutableDictionary<string, DesignerValue> properties = placement?.PropertyUpdates?
             .Where(update => update.Value is not null)
@@ -336,6 +336,111 @@ public sealed class DesignerWorkspace
             clones.Count == 1 ? "Duplicate element" : $"Duplicate {clones.Count} elements"));
         SetSelection(clones.Select(clone => clone.Id), additive: false);
         return clones[^1].Id;
+    }
+
+    /// <summary>The containers "Wrap in" offers, in menu order.</summary>
+    public IReadOnlyList<ControlDescriptor> WrapContainers =>
+        WrapContainerTypes
+            .Select(type => _catalog.Controls.FirstOrDefault(descriptor => descriptor.RuntimeType == type))
+            .OfType<ControlDescriptor>()
+            .ToArray();
+
+    /// <summary>
+    /// Whether the selection can be wrapped in <paramref name="container"/>: it has the same
+    /// parent, and a container that holds a single element gets a single element.
+    /// </summary>
+    public bool CanWrapSelection(ControlDescriptor container)
+    {
+        IReadOnlyList<DesignerNode> roots = GetSelectionRoots();
+        if (roots.Count == 0 || roots.Any(node => node.Id == Session.Current.Root.Id))
+        {
+            return false;
+        }
+
+        ElementId? parentId = FindParent(Session.Current.Root, roots[0].Id)?.Id;
+        return roots.All(node => FindParent(Session.Current.Root, node.Id)?.Id == parentId) &&
+            (roots.Count == 1 || typeof(Layout).IsAssignableFrom(container.RuntimeType));
+    }
+
+    public ElementId? WrapSelection(ControlDescriptor container)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        if (!CanWrapSelection(container))
+        {
+            return null;
+        }
+
+        ElementId id = NewElementId(container);
+        Session.Execute(new WrapElementsCommand(
+            GetSelectionRoots().Select(node => node.Id).ToArray(),
+            new DesignerNode(id, container.Id)));
+        Select(id);
+        return id;
+    }
+
+    /// <summary>Whether the selected element is a container whose children can take its place.</summary>
+    public bool CanUnwrapSelection =>
+        _selectedIds.Count == 1 &&
+        SelectedId != Session.Current.Root.Id &&
+        Session.Current.Find(SelectedId) is { Children.Length: > 0, PreservedContent.IsDefaultOrEmpty: true } container &&
+        (container.Children.Length == 1 ||
+         CanAcceptChildren(FindParent(Session.Current.Root, SelectedId)!.Id, container.Children.Length - 1));
+
+    public void UnwrapSelection()
+    {
+        if (!CanUnwrapSelection)
+        {
+            return;
+        }
+
+        DesignerNode container = Session.Current.Find(SelectedId)!;
+        Session.Execute(new UnwrapElementCommand(container.Id));
+        SetSelection(container.Children.Select(child => child.Id), additive: false);
+    }
+
+    /// <summary>
+    /// The Grid whose rows and columns the selection can edit: the selected element's parent
+    /// Grid, and the track the element starts in.
+    /// </summary>
+    public bool TryGetSelectedGridCell(GridAxis axis, out DesignerNode? grid, out int track)
+    {
+        grid = null;
+        track = -1;
+        if (_selectedIds.Count != 1 ||
+            FindParent(Session.Current.Root, SelectedId) is not DesignerNode parent ||
+            !_catalog.TryGet(parent.ControlType, out ControlDescriptor? descriptor) ||
+            descriptor?.RuntimeType != typeof(Grid) ||
+            !GridTracks.CanEdit(parent, axis))
+        {
+            return false;
+        }
+
+        grid = parent;
+        track = GridTracks.IndexOf(Session.Current.Find(SelectedId)!, axis);
+        return true;
+    }
+
+    /// <summary>Inserts a row or column before or after the one the selected element is in.</summary>
+    public void InsertGridTrack(GridAxis axis, bool after)
+    {
+        if (TryGetSelectedGridCell(axis, out DesignerNode? grid, out int track))
+        {
+            Session.Execute(new InsertGridTrackCommand(grid!.Id, axis, after ? track + 1 : track));
+        }
+    }
+
+    /// <summary>Deletes the row or column the selected element is in, with the elements only in it.</summary>
+    public void DeleteGridTrack(GridAxis axis)
+    {
+        if (TryGetSelectedGridCell(axis, out DesignerNode? grid, out int track) &&
+            GridTracks.Count(grid!, axis) > 1)
+        {
+            Session.Execute(new RemoveGridTrackCommand(grid!.Id, axis, track));
+            if (Session.Current.Find(SelectedId) is null)
+            {
+                Select(grid.Id);
+            }
+        }
     }
 
     public bool MoveSelectionUp() => MoveSelection(-1);
@@ -543,6 +648,32 @@ public sealed class DesignerWorkspace
         }
 
         return parent is not null && index >= 0;
+    }
+
+    private static readonly Type[] WrapContainerTypes =
+    [
+        typeof(Grid),
+        typeof(VerticalStackLayout),
+        typeof(HorizontalStackLayout),
+        typeof(FlexLayout),
+        typeof(AbsoluteLayout),
+        typeof(Border),
+        typeof(ScrollView),
+        typeof(ContentView)
+    ];
+
+    /// <summary>A new element id such as <c>grid-3</c> that the document does not use yet.</summary>
+    private ElementId NewElementId(ControlDescriptor descriptor)
+    {
+        string prefix = descriptor.Id.XamlName.ToLowerInvariant();
+        ElementId id;
+        do
+        {
+            id = new ElementId($"{prefix}-{Interlocked.Increment(ref _nextId)}");
+        }
+        while (Session.Current.Find(id) is not null);
+
+        return id;
     }
 
     private IReadOnlyList<DesignerNode> GetSelectionRoots()

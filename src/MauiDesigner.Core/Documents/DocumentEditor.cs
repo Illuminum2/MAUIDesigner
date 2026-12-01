@@ -108,6 +108,10 @@ internal static class DocumentEditor
         return document with { Root = root };
     }
 
+    /// <summary>Replaces the element with the same id as <paramref name="node"/>.</summary>
+    public static DesignerDocument Replace(DesignerDocument document, DesignerNode node) =>
+        document with { Root = Rewrite(document.Root, node.Id, _ => node) };
+
     public static DesignerDocument SetBounds(DesignerDocument document, ElementId id, RectD? bounds) =>
         document with { Root = Rewrite(document.Root, id, node => WithBounds(node, bounds)) };
 

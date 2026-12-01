@@ -1,3 +1,4 @@
+using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Controls;
 using MauiDesigner.App.Rendering;
 using MauiDesigner.App.Common;
@@ -10,10 +11,12 @@ namespace MauiDesigner.App.Panes;
 
 /// <summary>
 /// The design surface: the rendered document on a zoomable, pannable canvas with device
-/// sizes, grid, snapping and rulers, and marquee selection.
+/// sizes, grid, snapping and rulers, and marquee selection. Below it, as in Scene Builder,
+/// the path from the root to the selection; click a step to select it.
 /// </summary>
 public partial class CanvasPane : ContentView
 {
+    private readonly IControlCatalog _catalog;
     private readonly DesignerWorkspace _workspace;
     private readonly ControlMaterializer _materializer;
     private readonly DesignerViewportState _viewport;
@@ -21,12 +24,14 @@ public partial class CanvasPane : ContentView
     private bool _viewportInitialized;
 
     public CanvasPane(
+        IControlCatalog catalog,
         DesignerWorkspace workspace,
         ControlMaterializer materializer,
         DesignerViewportState viewport,
         DesignerStatus status)
     {
         InitializeComponent();
+        _catalog = catalog;
         _workspace = workspace;
         _materializer = materializer;
         _viewport = viewport;
@@ -46,13 +51,16 @@ public partial class CanvasPane : ContentView
     /// </summary>
     public event EventHandler<(string? ControlType, LayoutPlacement Placement)>? ToolboxItemDropped;
 
-    public bool IsToolbarVisible
+    /// <summary>Whether the toolbar and the selection path are shown, or only the canvas.</summary>
+    public bool IsChromeVisible
     {
         get => Toolbar.IsVisible;
         set
         {
             Toolbar.IsVisible = value;
+            SelectionBar.IsVisible = value;
             PaneLayout.RowDefinitions[0].Height = value ? new GridLength(44) : new GridLength(0);
+            PaneLayout.RowDefinitions[2].Height = value ? new GridLength(28) : new GridLength(0);
         }
     }
 
@@ -73,6 +81,49 @@ public partial class CanvasPane : ContentView
         }
 
         _materializer.UpdateInteraction();
+    }
+
+    /// <summary>Shows the path from the document root to the selected element.</summary>
+    public void RefreshSelectionPath()
+    {
+        Breadcrumbs.Clear();
+        if (_workspace.SelectionCount != 1)
+        {
+            Breadcrumbs.Add(Crumb($"{_workspace.SelectionCount} controls selected", null, current: true));
+            return;
+        }
+
+        DesignerDocument document = _workspace.Session.Current;
+        var path = new List<DesignerNode>();
+        for (DesignerNode? node = document.Find(_workspace.SelectedId); node is not null; node = document.FindParent(node.Id))
+        {
+            path.Insert(0, node);
+        }
+
+        for (int index = 0; index < path.Count; index++)
+        {
+            if (index > 0)
+            {
+                Breadcrumbs.Add(new Label
+                {
+                    Text = "›",
+                    FontSize = 12,
+                    VerticalTextAlignment = TextAlignment.Center,
+                    TextColor = (Color)Application.Current!.Resources["TextMuted"]
+                });
+            }
+
+            DesignerNode node = path[index];
+            string name = _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor) && descriptor is not null
+                ? descriptor.DisplayName
+                : node.ControlType.XamlName;
+            if (node.Properties.TryGetValue("x:Name", out DesignerValue? xName))
+            {
+                name = $"{name} {xName.Text}";
+            }
+
+            Breadcrumbs.Add(Crumb(name, node.Id, current: index == path.Count - 1));
+        }
     }
 
     /// <summary>Redraws the selection, drop-target and drag chrome over the rendered controls.</summary>
@@ -234,6 +285,30 @@ public partial class CanvasPane : ContentView
         GridOverlay.Invalidate();
         RulerOverlay.Invalidate();
         _materializer.RefreshGridTrackOverlays();
+    }
+
+    private Label Crumb(string text, ElementId? elementId, bool current)
+    {
+        var crumb = new Label
+        {
+            Text = text,
+            FontSize = 11,
+            FontAttributes = current ? FontAttributes.Bold : FontAttributes.None,
+            VerticalTextAlignment = TextAlignment.Center,
+            TextColor = (Color)Application.Current!.Resources[current ? "TextPrimary" : "Primary"]
+        };
+        if (elementId is ElementId id && !current)
+        {
+            var select = new TapGestureRecognizer();
+            select.Tapped += (_, _) =>
+            {
+                _workspace.Select(id);
+                FocusElement(id);
+            };
+            crumb.GestureRecognizers.Add(select);
+        }
+
+        return crumb;
     }
 
     private static void UpdateToggleButton(Button button, bool active)

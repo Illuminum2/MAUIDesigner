@@ -19,14 +19,20 @@ public partial class HierarchyPane : ContentView
     private readonly IControlCatalog _catalog;
     private readonly DesignerWorkspace _workspace;
     private readonly DesignerStatus _status;
+    private readonly ElementContextMenu _contextMenu;
     private readonly HashSet<ElementId> _collapsed = [];
 
-    public HierarchyPane(IControlCatalog catalog, DesignerWorkspace workspace, DesignerStatus status)
+    public HierarchyPane(
+        IControlCatalog catalog,
+        DesignerWorkspace workspace,
+        DesignerStatus status,
+        ElementContextMenu contextMenu)
     {
         InitializeComponent();
         _catalog = catalog;
         _workspace = workspace;
         _status = status;
+        _contextMenu = contextMenu;
         Tree.ItemTemplate = new DataTemplate(() =>
         {
             var host = new ContentView();
@@ -126,7 +132,7 @@ public partial class HierarchyPane : ContentView
         };
         content.GestureRecognizers.Add(select);
         AttachDragDrop(content, node, restingColor);
-        AttachContextMenu(content, node.Id);
+        _contextMenu.Attach(content, node.Id);
         return content;
     }
 
@@ -242,63 +248,5 @@ public partial class HierarchyPane : ContentView
         bool valid = raw is string value && !string.IsNullOrWhiteSpace(value);
         elementId = valid ? new ElementId((string)raw!) : default;
         return valid;
-    }
-
-    private void AttachContextMenu(View target, ElementId elementId)
-    {
-        (string Text, Action Action)[] items =
-        [
-            ("Cut", () => _workspace.CutSelection()),
-            ("Copy", () => _workspace.CopySelection()),
-            ("Paste", () => _ = _workspace.Paste()),
-            ("Duplicate", () => _ = _workspace.DuplicateSelection()),
-            ("Move up", () => _ = _workspace.MoveSelection(-1)),
-            ("Move down", () => _ = _workspace.MoveSelection(1)),
-            ("Delete", () => _workspace.DeleteSelection())
-        ];
-
-        // A command applies to the selection, which the right-clicked element joins first.
-        Action Command(Action action) => () =>
-        {
-            if (!_workspace.SelectedIds.Contains(elementId))
-            {
-                _workspace.Select(elementId);
-            }
-
-            action();
-        };
-
-#if WINDOWS
-        target.HandlerChanged += (_, _) =>
-        {
-            if (target.Handler?.PlatformView is not Microsoft.UI.Xaml.FrameworkElement native ||
-                native.ContextFlyout is not null)
-            {
-                return;
-            }
-
-            var menu = new Microsoft.UI.Xaml.Controls.MenuFlyout();
-            foreach ((string text, Action action) in items)
-            {
-                var item = new Microsoft.UI.Xaml.Controls.MenuFlyoutItem { Text = text };
-                Action command = Command(action);
-                item.Click += (_, _) => command();
-                menu.Items.Add(item);
-            }
-
-            native.ContextFlyout = menu;
-        };
-#elif MACCATALYST
-        var menu = new MenuFlyout();
-        foreach ((string text, Action action) in items)
-        {
-            var item = new MenuFlyoutItem { Text = text };
-            Action command = Command(action);
-            item.Clicked += (_, _) => command();
-            menu.Add(item);
-        }
-
-        FlyoutBase.SetContextFlyout(target, menu);
-#endif
     }
 }

@@ -85,6 +85,7 @@ public static class MauiProgram
 			HostedDesignerBridge.FromCommandLine(Environment.GetCommandLineArgs()));
 		builder.Services.AddSingleton<DesignerStatus>();
 		builder.Services.AddSingleton<PropertyCommitter>();
+		builder.Services.AddSingleton<ElementContextMenu>();
 		builder.Services.AddSingleton<LibraryPane>();
 		builder.Services.AddSingleton<HierarchyPane>();
 		builder.Services.AddSingleton<InspectorPane>();

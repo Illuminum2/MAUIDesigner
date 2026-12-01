@@ -102,11 +102,22 @@ the designer window itself.
 The window follows Gluon Scene Builder's arrangement:
 
 - **Left column:** **Library** above **Hierarchy**. Both are collapsible sections, and the expanded ones share the height.
-- **Centre:** the canvas, with its toolbar.
+- **Centre:** the canvas, with its toolbar. Under it is the selection path (for example "Grid › Border › Label"); click a step to select it.
 - **Right column:** the **Inspector**. Its **Properties** and **Layout** sections form an accordion.
 - **Bottom:** the live XAML panel, toggled from the toolbar, and a status bar for progress and errors.
 
 When the designer is embedded in a Windows IDE tab, only the canvas is shown.
+
+Right-clicking an element, on the canvas or in the hierarchy, opens one shared menu:
+
+- the edit commands
+- **Wrap in** (Grid, the stack layouts, FlexLayout, AbsoluteLayout, Border, ScrollView or ContentView)
+- **Unwrap**
+- a **Grid** submenu for elements inside a Grid: insert a row above or below, insert a column before or after, delete the row or column
+
+Wrapping hands the element's place in its parent to the new container: its Grid cell, its AbsoluteLayout bounds, or the content slot it filled. Unwrapping a single child hands that place back. Deleting a row or column also deletes the elements that lie only in it, as Scene Builder does, and any of these can be undone.
+
+These commands are Core document commands (`WrapElementsCommand`, `UnwrapElementCommand`, `InsertGridTrackCommand`, `RemoveGridTrackCommand`) and are tested on any OS. The menu itself is `Common/ElementContextMenu`. The IDE hosts' own views (the Rider and Visual Studio hierarchy, for example) don't offer these commands yet, because the protocol has no messages for them.
 
 | Code | Role |
 |---|---|

@@ -4,7 +4,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:controls="clr-namespace:MauiDesigner.App.Controls">
-    <Grid x:Name="PaneLayout" RowDefinitions="44,*">
+    <Grid x:Name="PaneLayout" RowDefinitions="44,*,28">
         <Border
             x:Name="Toolbar"
             Padding="10,0"
@@ -110,5 +110,16 @@
                 <Label FontSize="9" Text="{OnPlatform Default='Middle-drag or Space+drag to pan  •  Ctrl+wheel to zoom', MacCatalyst='Scroll, Space+drag or Option+drag to pan  •  Pinch or ⌘+scroll to zoom'}" TextColor="{StaticResource TextSecondary}" />
             </Border>
         </controls:CanvasViewportView>
+        <Border
+            x:Name="SelectionBar"
+            Grid.Row="2"
+            Padding="10,0"
+            BackgroundColor="{StaticResource Surface}"
+            Stroke="{StaticResource Border}"
+            StrokeThickness="1">
+            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                <HorizontalStackLayout x:Name="Breadcrumbs" AutomationId="selection-path" VerticalOptions="Center" Spacing="4" />
+            </ScrollView>
+        </Border>
     </Grid>
 </ContentView>

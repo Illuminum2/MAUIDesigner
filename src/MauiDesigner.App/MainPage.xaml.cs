@@ -134,7 +134,7 @@ public partial class MainPage : ContentPage
             DesignerBody.ColumnDefinitions[column].Width = new GridLength(0);
         }
 
-        _canvas.IsToolbarVisible = false;
+        _canvas.IsChromeVisible = false;
 #endif
     }
 
@@ -323,6 +323,7 @@ public partial class MainPage : ContentPage
     {
         var stopwatch = Stopwatch.StartNew();
         _canvas.Render();
+        _canvas.RefreshSelectionPath();
         UpdateUndoRedo();
         _hierarchy.Refresh();
         _inspector.Refresh();
@@ -393,6 +394,7 @@ public partial class MainPage : ContentPage
         _canvas.RefreshSelectionChrome();
         stopwatch.Stop();
         DesignerPerformance.Report("selection-chrome", stopwatch.Elapsed, 5);
+        _canvas.RefreshSelectionPath();
         _hierarchy.Refresh();
         SetBusy(true, "Loading properties...");
         Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1), () =>
