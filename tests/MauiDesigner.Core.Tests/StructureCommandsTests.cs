@@ -54,6 +54,39 @@ public sealed class StructureCommandsTests
     }
 
     [Fact]
+    public void Wrapped_and_unwrapped_elements_keep_their_own_formatting()
+    {
+        const string page = """
+            <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+                <VerticalStackLayout>
+                    <Label x:Name="Title"
+                           Text="Hello"
+                           FontSize="24" />
+                </VerticalStackLayout>
+            </ContentPage>
+            """;
+        DesignerDocument document = Read(page);
+        var writer = new FormattingPreservingXamlWriter();
+
+        DesignerDocument wrapped = new WrapElementsCommand(
+            [new ElementId("Title")],
+            NewNode("stack-1", "VerticalStackLayout")).Apply(document);
+        string wrappedXaml = writer.Write(wrapped, page, document, _resolver);
+        DesignerDocument unwrapped = new UnwrapElementCommand(new ElementId("stack-1")).Apply(wrapped);
+        string unwrappedXaml = writer.Write(unwrapped, wrappedXaml, wrapped, _resolver);
+
+        Assert.Contains(
+            string.Join('\n',
+                "            <Label x:Name=\"Title\"",
+                "                   Text=\"Hello\"",
+                "                   FontSize=\"24\" />"),
+            wrappedXaml,
+            StringComparison.Ordinal);
+        Assert.Equal(page, unwrappedXaml);
+    }
+
+    [Fact]
     public void Wrap_rejects_elements_with_different_parents()
     {
         DesignerDocument document = Read(Page);

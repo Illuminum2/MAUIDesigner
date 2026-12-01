@@ -419,6 +419,11 @@ public sealed class FormattingPreservingXamlWriter
 
         private string RenderNew(DesignerNode node, string indent)
         {
+            if (_old.Find(node.Id) is DesignerNode moved && _elements.TryGetValue(node.Id, out XElement? element))
+            {
+                return RenderMoved(moved, node, element, indent);
+            }
+
             string name = QualifiedName(node.ControlType);
             var builder = new StringBuilder("<").Append(name);
             foreach ((string attribute, DesignerValue value) in DesignerXamlWriter.EffectiveAttributes(node)
@@ -462,6 +467,25 @@ public sealed class FormattingPreservingXamlWriter
             }
 
             return builder.Append(_newline).Append(indent).Append("</").Append(name).Append('>').ToString();
+        }
+
+        /// <summary>
+        /// Renders an element that moved to another parent (wrap, unwrap, reparent) from its
+        /// own markup, shifted to the new indent, so its attribute layout and comments survive.
+        /// </summary>
+        private string RenderMoved(DesignerNode oldNode, DesignerNode newNode, XElement element, string indent)
+        {
+            string oldIndent = _scanner.IndentAt(_scanner.Scan(element).Start);
+            string[] lines = PatchElement(oldNode, newNode, element, []).Split('\n');
+            for (int line = 1; line < lines.Length; line++)
+            {
+                if (lines[line].StartsWith(oldIndent, StringComparison.Ordinal))
+                {
+                    lines[line] = indent + lines[line][oldIndent.Length..];
+                }
+            }
+
+            return string.Join('\n', lines);
         }
 
         private List<SourceItem> Classify(XElement element)
