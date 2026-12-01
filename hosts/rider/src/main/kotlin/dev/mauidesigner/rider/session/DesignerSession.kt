@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Host side of one designer conversation: transport, handshake, document sync and close.
-// Port of upstream DesignerControl.cs (transport, close) and DesignerPane.cs (sync),
+// Counterpart of the Visual Studio host's DesignerControl.cs (transport, close) and
+// DesignerPane.cs (sync),
 // free of IntelliJ types so it can be tested without the IDE.
 package dev.mauidesigner.rider.session
 
@@ -140,7 +141,7 @@ class DesignerSession(
     /**
      * Sends [message] if the designer finished its handshake. Document and handshake
      * messages are dropped otherwise (the next handshake resends the current state);
-     * user commands are queued and flushed after the handshake, like upstream's pending queue.
+     * user commands are queued and flushed after the handshake, like the Visual Studio host's pending queue.
      */
     fun post(message: Message) {
         if (closed && message !is HostClose) return
@@ -247,7 +248,7 @@ class DesignerSession(
     // ---- Close -------------------------------------------------------------
 
     /**
-     * Upstream `SynchronizeBeforeClose` + `Dispose`: sends `host.close`, waits up to
+     * Like `SynchronizeBeforeClose` + `Dispose` in the Visual Studio host: sends `host.close`, waits up to
      * [timeoutMillis] for `designer.closed`, applies its XAML if it is newer, then kills the
      * process tree and removes the socket. Call on the UI thread; blocks at most [timeoutMillis].
      */

@@ -5,8 +5,8 @@ using System.Text.Json.Serialization;
 namespace MauiDesigner.Host.Manifests
 {
     /// <summary>
-    /// C# mirror of <c>src/app/models/custom-control.ts</c>. The designer running
-    /// inside the WebView consumes exactly this JSON shape.
+    /// The controls of one package as the designer's toolbox shows them
+    /// (docs/PROTOCOL.md section 4).
     /// </summary>
     public sealed class CustomControlManifest
     {

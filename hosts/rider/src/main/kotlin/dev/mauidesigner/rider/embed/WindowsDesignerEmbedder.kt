@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Port of upstream Editor/NativeDesignerHost.cs: reparents the designer's top-level window
+// Counterpart of hosts/visualstudio/Editor/NativeDesignerHost.cs: reparents the designer's top-level window
 // into a heavyweight AWT Canvas inside the editor tab (Windows only, via JNA).
 package dev.mauidesigner.rider.embed
 
@@ -24,7 +24,7 @@ import javax.swing.JPanel
 /**
  * [onShortcut] receives a command name from [ShortcutMap] for keys pressed while the
  * embedded designer has the keyboard focus; the caller drops it while a designer text box
- * is focused (upstream `TextInputFocused`).
+ * is focused (`designer.focusChanged`).
  */
 class WindowsDesignerEmbedder(private val onShortcut: (String) -> Unit) : Disposable {
     private val canvas = Canvas()
@@ -134,7 +134,7 @@ class WindowsDesignerEmbedder(private val onShortcut: (String) -> Unit) : Dispos
         )
     }
 
-    /** Hands the window back to the desktop (upstream `DestroyWindowCore`). */
+    /** Hands the window back to the desktop (`DestroyWindowCore` in the Visual Studio host). */
     fun detach() {
         hook?.stop()
         hook = null
@@ -154,7 +154,7 @@ class WindowsDesignerEmbedder(private val onShortcut: (String) -> Unit) : Dispos
     }
 
     /**
-     * Upstream intercepts accelerators in `TranslateAcceleratorCore`. Keys typed into the
+     * The Visual Studio host intercepts accelerators in `TranslateAcceleratorCore`. Keys typed into the
      * reparented window go straight to the designer process, so a low-level keyboard hook
      * watches for the shortcut keys while the designer thread owns the focus.
      */
@@ -201,7 +201,7 @@ class WindowsDesignerEmbedder(private val onShortcut: (String) -> Unit) : Dispos
             val control = (User32.INSTANCE.GetAsyncKeyState(VK_CONTROL).toInt() and 0x8000) != 0
             val alt = (info.flags and LLKHF_ALTDOWN) != 0
             val command = ShortcutMap.resolve(key, control, alt) ?: return false
-            if (pressed.add(key)) onShortcut(command) // ignore auto-repeat, like upstream
+            if (pressed.add(key)) onShortcut(command) // ignore auto-repeat
             return true
         }
 

@@ -10,7 +10,7 @@ class HierarchyNode(val item: HierarchyItem) {
 object HierarchyTree {
     /**
      * Builds the tree from the designer's flat, depth-ordered list. `parentElementId` is
-     * used when it names an earlier item; otherwise the depth decides (upstream indents by depth).
+     * used when it names an earlier item; otherwise the depth decides.
      */
     fun build(items: List<HierarchyItem>): List<HierarchyNode> {
         val roots = mutableListOf<HierarchyNode>()

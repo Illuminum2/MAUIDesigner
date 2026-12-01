@@ -11,7 +11,7 @@ using MauiDesigner.Host.Manifests;
 namespace MauiDesigner.Host.ProjectHosts
 {
     /// <summary>
-    /// Upstream's Windows overlay, unchanged in behaviour: builds a WinUI project that
+    /// Windows overlay: builds a WinUI project that
     /// references the project's packages so their resources end up in a merged PRI,
     /// then stages the native designer directory (hard links) plus that PRI.
     /// </summary>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Port of the document-sync rules in upstream DesignerSession.cs and DesignerPane.cs.
+// The document-sync rules of MauiDesigner.Host DesignerSession.cs and the Visual Studio
+// host's DesignerPane.cs.
 package dev.mauidesigner.rider.session
 
 import dev.mauidesigner.rider.protocol.DocumentApplied
@@ -52,7 +53,7 @@ class DocumentSync(
     var generation: Int = 0
         private set
 
-    /** Upstream `OpenDocument`: remember the text and send it once the designer is ready. */
+    /** `DesignerSession.OpenDocument`: remember the text and send it once the designer is ready. */
     fun openDocument(xaml: String, fileName: String?) {
         this.fileName = fileName
         currentXaml = normalize(xaml)
@@ -83,7 +84,7 @@ class DocumentSync(
         return PendingDesignerEdit(normalized, revision, currentXaml, generation)
     }
 
-    /** Upstream `ShouldAcceptDesignerEdit` + `CanAcceptDesignerEdit`. */
+    /** `DesignerSession.ShouldAcceptDesignerEdit` + `CanAcceptDesignerEdit`. */
     fun canApply(edit: PendingDesignerEdit): Boolean =
         !isClosing &&
             !hostEditPending &&
@@ -129,7 +130,7 @@ class DocumentSync(
         return hadPendingHostEdit
     }
 
-    /** Upstream `ShouldApplyFinalXaml`, plus: skip when the text is already the same. */
+    /** `DesignerSession.ShouldApplyFinalXaml`, plus: skip when the text is already the same. */
     fun shouldApplyFinalXaml(hadPendingHostEdit: Boolean, finalXaml: String?, currentText: String): Boolean =
         !hadPendingHostEdit && finalXaml != null && normalize(finalXaml) != normalize(currentText)
 

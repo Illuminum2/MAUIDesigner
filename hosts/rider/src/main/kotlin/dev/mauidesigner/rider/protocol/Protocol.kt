@@ -141,7 +141,7 @@ object Commands {
 
 /**
  * One JSON object per line (PROTOCOL.md section 2). Nulls are omitted on write, like
- * upstream's `JsonIgnoreCondition.WhenWritingNull`; unknown properties are ignored on read.
+ * the .NET side (`JsonIgnoreCondition.WhenWritingNull`); unknown properties are ignored on read.
  */
 object Protocol {
     private val gson = GsonBuilder().disableHtmlEscaping().create()

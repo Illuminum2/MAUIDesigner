@@ -107,6 +107,12 @@ namespace MauiDesigner.Host.Protocol
             true;
     }
 
+    /// <summary>
+    /// Presents a <see cref="DesignerSelectionSnapshot"/> to a
+    /// System.ComponentModel property grid (the Visual Studio Properties
+    /// window); edits are reported through <c>propertyChanged</c>. Here rather than in the
+    /// extension so it is unit tested on every OS.
+    /// </summary>
     public class DesignerSelectionProxy : ICustomTypeDescriptor
     {
         private readonly PropertyDescriptorCollection _properties;

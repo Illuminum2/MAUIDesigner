@@ -84,7 +84,7 @@ object ManifestCli {
     /** `executable` is what to launch; [failure] set means: fall back to the plain designer. */
     data class HostResult(val executable: Path?, val usesProjectPackages: Boolean, val failure: String?)
 
-    /** Upstream `ProjectDesignerHostBuilder` condition: a project host is only needed for packages. */
+    /** As in `ProjectHostBuilder`: a project host is only needed for packages. */
     fun needsProjectHost(manifest: JsonObject): Boolean =
         (manifest.get("packages") as? JsonArray)?.size()?.let { it > 0 } == true
 

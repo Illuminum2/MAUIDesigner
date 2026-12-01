@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test
 
 class ShortcutMapTest {
     @Test
-    fun `maps upstream NativeDesignerHost shortcuts`() {
+    fun `maps the NativeDesignerHost shortcuts`() {
         val control = mapOf(0x41 to "selectAll", 0x43 to "copy", 0x44 to "duplicate", 0x56 to "paste",
             0x58 to "cut", 0x59 to "redo", 0x5A to "undo")
         control.forEach { (key, command) -> assertEquals(command, ShortcutMap.resolve(key, control = true, alt = false)) }

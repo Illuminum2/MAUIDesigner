@@ -11,4 +11,9 @@
         ContentTemplate="{DataTemplate local:MainPage}"
         Route="MainPage" />
 
+    <ShellContent
+        Title="Third-party controls"
+        ContentTemplate="{DataTemplate local:ThirdPartyControlsPage}"
+        Route="ThirdPartyControlsPage" />
+
 </Shell>

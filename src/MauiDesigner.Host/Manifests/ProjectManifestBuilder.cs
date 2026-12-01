@@ -10,8 +10,7 @@ namespace MauiDesigner.Host.Manifests
     /// <summary>
     /// Turns the NuGet packages a MAUI project restored into designer manifests,
     /// so third party controls appear in the toolbox with their real properties.
-    /// Port of upstream <c>MauiDesigner.Vsix.Projects.ProjectManifestProvider.ForProject</c>
-    /// without the Visual Studio hierarchy lookup, and for any <see cref="DesignerPlatform"/>.
+    /// Used by the Visual Studio extension (Windows) and the CLI (any <see cref="DesignerPlatform"/>).
     /// </summary>
     public static class ProjectManifestBuilder
     {

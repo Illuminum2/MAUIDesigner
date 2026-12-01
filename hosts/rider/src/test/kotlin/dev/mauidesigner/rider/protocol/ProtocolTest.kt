@@ -42,8 +42,7 @@ class ProtocolTest {
     }
 
     @Test
-    fun `decodes upstream System Text Json output with explicit nulls and extra fields`() {
-        // Shape written by upstream NamedPipeHostedDesignerBridge.BridgeMessage (no null skipping).
+    fun `decodes explicit nulls and unknown fields`() {
         val line = """{"type":"document.changed","xaml":"<ContentPage/>","requestId":null,"revision":7,""" +
             """"command":null,"textInputFocused":null,"toolboxItems":null,"selection":null,"future":{"x":1}}"""
         assertEquals(DocumentChanged("<ContentPage/>", 7), Protocol.decode(line))

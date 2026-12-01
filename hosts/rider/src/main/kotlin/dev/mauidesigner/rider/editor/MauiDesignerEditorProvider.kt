@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Counterpart of upstream DesignerEditorFactory.cs.
+// Counterpart of hosts/visualstudio/Editor/DesignerEditorFactory.cs.
 package dev.mauidesigner.rider.editor
 
 import com.intellij.openapi.fileEditor.FileEditor

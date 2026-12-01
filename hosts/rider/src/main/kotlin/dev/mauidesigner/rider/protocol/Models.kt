@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Port of the snapshot types in upstream MauiDesigner.Core/Protocol/DesignerProtocol.cs.
+// Snapshot types of docs/PROTOCOL.md (.NET: src/MauiDesigner.Host/Protocol/DesignerProtocol.cs).
 package dev.mauidesigner.rider.protocol
 
 data class ToolboxItem(
@@ -43,7 +43,7 @@ data class HierarchyItem(
     val canDelete: Boolean,
 )
 
-/** Port of upstream `DesignerToolboxCategories`. */
+/** Same rules as `DesignerToolboxCategories` in src/MauiDesigner.Host. */
 object ToolboxCategories {
     fun normalize(category: String?): String =
         if (category.isNullOrBlank()) "Other" else category.trim()

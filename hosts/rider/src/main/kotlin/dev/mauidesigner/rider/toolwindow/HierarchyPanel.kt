@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Port of upstream Hierarchy/DesignerHierarchyToolWindow.cs.
+// Counterpart of hosts/visualstudio/Hierarchy/DesignerHierarchyToolWindow.cs.
 package dev.mauidesigner.rider.toolwindow
 
 import com.intellij.icons.AllIcons
@@ -111,7 +111,7 @@ class HierarchyPanel : DesignerStatePanel {
     private fun selectedItem(): HierarchyItem? =
         (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? HierarchyItem
 
-    /** Upstream drag-and-drop: drop an element on another to make it the new parent. */
+    /** Drag and drop: drop an element on another to make it the new parent. */
     private fun installDragToReparent() {
         tree.dragEnabled = true
         tree.dropMode = DropMode.ON

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Replaces upstream's property-grid proxy (DesignerSelectionProxy.cs) with a grouped table.
+// A grouped table; the Visual Studio host shows the same data in its property grid
+// (DesignerSelectionProxy.cs).
 package dev.mauidesigner.rider.toolwindow
 
 import com.intellij.openapi.ui.ComboBox

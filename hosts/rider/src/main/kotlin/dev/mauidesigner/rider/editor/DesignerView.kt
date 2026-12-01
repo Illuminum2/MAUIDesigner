@@ -172,7 +172,7 @@ class DesignerView(private val controller: DesignerController, embeddedDesigner:
 
         override fun update(e: AnActionEvent) {
             val selection = controller.selection
-            // Like upstream, buttons stay enabled until the first selection snapshot arrives.
+            // Like in the Visual Studio host, buttons stay enabled until the first selection snapshot arrives.
             e.presentation.isEnabled = controller.isRunning &&
                 (enabledBy == null || selection == null || enabledBy(selection))
         }

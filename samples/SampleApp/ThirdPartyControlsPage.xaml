@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Open this page in the designer to check third-party controls: the toolbox and the
+    canvas should show the fixture package's FixtureControl and Syncfusion's SfButton/SfChip.
+-->
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:fixture="clr-namespace:DesignerFixture.Controls;assembly=DesignerFixture.Controls"
+    xmlns:buttons="clr-namespace:Syncfusion.Maui.Toolkit.Buttons;assembly=Syncfusion.Maui.Toolkit"
+    xmlns:chips="clr-namespace:Syncfusion.Maui.Toolkit.Chips;assembly=Syncfusion.Maui.Toolkit"
+    x:Class="SampleApp.ThirdPartyControlsPage"
+    Title="Third-party controls">
+    <VerticalStackLayout Padding="24" Spacing="16">
+        <Label
+            Text="Third-party controls"
+            FontSize="24"
+            FontAttributes="Bold" />
+        <buttons:SfButton
+            Text="Syncfusion action"
+            HorizontalOptions="Fill" />
+        <chips:SfChip Text="Syncfusion chip" />
+        <fixture:FixtureControl HeightRequest="40" />
+    </VerticalStackLayout>
+</ContentPage>

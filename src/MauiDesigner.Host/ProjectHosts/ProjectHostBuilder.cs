@@ -75,8 +75,7 @@ namespace MauiDesigner.Host.ProjectHosts
     }
 
     /// <summary>
-    /// Port of upstream <c>MauiDesigner.Vsix.ProjectDesignerHostBuilder</c>. Builds,
-    /// once per (target, package set, designer build), a designer host that has the
+    /// Builds, once per (target, package set, designer build), a designer host that has the
     /// project's packages compiled in, and caches it under a content hash.
     /// </summary>
     public static class ProjectHostBuilder
@@ -115,8 +114,7 @@ namespace MauiDesigner.Host.ProjectHosts
                 return new ProjectHostResult(executablePath, true);
             }
 
-            // Several IDE windows may ask for the same host at once; the lock file
-            // replaces upstream's in-process SemaphoreSlim.
+            // Several IDE windows, or IDEs, may ask for the same host at once.
             using (AcquireLock(hostRoot + ".lock"))
             {
                 if (!File.Exists(executablePath) || !File.Exists(completionMarker))

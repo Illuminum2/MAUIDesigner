@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Port of upstream NativeDesignerHost.ResolveShortcut (Windows virtual-key codes).
+// The shortcuts of hosts/visualstudio/Editor/NativeDesignerHost.cs ResolveShortcut (Windows virtual-key codes).
 package dev.mauidesigner.rider.embed
 
 import dev.mauidesigner.rider.protocol.Commands

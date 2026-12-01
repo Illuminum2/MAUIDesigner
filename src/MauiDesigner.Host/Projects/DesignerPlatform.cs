@@ -51,7 +51,7 @@ namespace MauiDesigner.Host.Projects
 
         /// <summary>
         /// RID-specific targets to try in order: the requested RID first, then the
-        /// platform's other RIDs (Mac Catalyst only; Windows keeps upstream behaviour).
+        /// platform's other RIDs (Mac Catalyst only; Windows always uses the requested RID).
         /// </summary>
         public IReadOnlyList<string> PreferredRuntimeIdentifiers(string? runtimeIdentifier)
         {

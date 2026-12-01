@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Replaces upstream's Visual Studio toolbox tabs (DesignerPane.PopulateToolbox).
+// The Visual Studio host fills its toolbox tabs instead (DesignerPane.PopulateToolbox).
 package dev.mauidesigner.rider.toolwindow
 
 import com.intellij.icons.AllIcons

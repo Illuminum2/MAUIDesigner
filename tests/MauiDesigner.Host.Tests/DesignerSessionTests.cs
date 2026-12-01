@@ -11,7 +11,7 @@ using Xunit;
 namespace MauiDesigner.Host.Tests
 {
     /// <summary>
-    /// The session is the host half of the contract in `src/app/services/host-bridge.ts`.
+    /// The session is the host half of docs/PROTOCOL.md.
     /// </summary>
     public class DesignerSessionTests
     {

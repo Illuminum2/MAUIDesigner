@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -203,7 +204,7 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
-        public void The_windows_overlay_matches_upstream()
+        public void The_windows_overlay_project_builds_a_merged_pri()
         {
             var project = XDocument.Parse(WindowsProjectHost.CreateProject(
                 new[] { new RuntimePackageDefinition { Id = "Contoso.Maui.Controls", Version = "1.2.3" } },
@@ -223,5 +224,34 @@ namespace MauiDesigner.Host.Tests.Fixtures
     /// <summary>Stands in for the designer's Mac Catalyst <c>AppDelegate</c>.</summary>
     public sealed class AppDelegate
     {
+
+        [Theory]
+        [InlineData("plain")]
+        [InlineData("CFBundle\\.Name")]
+        [InlineData("with space")]
+        [InlineData("")]
+        [InlineData("quote\"inside")]
+        [InlineData("trailing backslash\\")]
+        [InlineData("/Users/me/MAUI Designer.app/Contents/Info.plist")]
+        public void Tool_arguments_reach_the_process_unchanged(string argument)
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                return;
+            }
+
+            var script = MacCatalystProjectHost.QuoteArgument("printf '[%s]' \"$@\"");
+            using var process = Process.Start(new ProcessStartInfo(
+                "/bin/sh",
+                $"-c {script} sh {MacCatalystProjectHost.QuoteArgument(argument)}")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false
+            })!;
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit();
+
+            Assert.Equal($"[{argument}]", output);
+        }
     }
 }

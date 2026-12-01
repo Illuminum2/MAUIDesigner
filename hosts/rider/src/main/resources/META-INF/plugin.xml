@@ -5,18 +5,19 @@
   This program is distributed WITHOUT ANY WARRANTY; see the GNU General Public License.
 -->
 <idea-plugin>
-    <id>dev.mauidesigner.rider</id>
+    <id>dev.mauidesigner</id>
     <name>MAUI Designer</name>
     <vendor>MAUI Designer contributors</vendor>
     <description><![CDATA[
-      A WYSIWYG designer for .NET MAUI XAML files, ported from the
-      <a href="https://github.com/GMPrakhar/MAUI-Designer">MAUI Designer</a> Visual Studio extension.
+      A WYSIWYG designer for .NET MAUI XAML files. The designer runs as its own process
+      and edits the XAML document open in the IDE.
       <ul>
         <li>A <b>MAUI Designer</b> tab next to the XAML text editor of MAUI projects.</li>
         <li>Designer edits become undoable changes of the XAML document, and text edits update the designer.</li>
         <li>MAUI Toolbox, Hierarchy and Properties tool windows.</li>
         <li>Windows: the designer is embedded in the tab. macOS: it runs as a companion window.</li>
       </ul>
+      Derived from <a href="https://github.com/GMPrakhar/MAUI-Designer">MAUI-Designer</a> by GMPrakhar.
       Licensed under the GNU General Public License v3.0 only.
     ]]></description>
 
@@ -27,7 +28,7 @@
         <fileEditorProvider implementation="dev.mauidesigner.rider.editor.MauiDesignerEditorProvider"/>
 
         <applicationConfigurable parentId="tools"
-                                 id="dev.mauidesigner.rider.settings"
+                                 id="dev.mauidesigner.settings"
                                  displayName="MAUI Designer"
                                  instance="dev.mauidesigner.rider.settings.MauiDesignerConfigurable"/>
 

@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Fixture control package (from upstream maui-designer-native/TestPackages).
-    Upstream targets only net10.0-windows10.0.19041.0; the port adds net10.0 and
-    net10.0-maccatalyst so the sample app can restore it on macOS.
+    Fixture control package for the designer tests, fake_host.py and samples/SampleApp
+    (packed into ../../LocalFeed). net10.0 lets plain .NET projects restore it as well.
   -->
   <PropertyGroup>
     <TargetFrameworks>net10.0;net10.0-maccatalyst</TargetFrameworks>

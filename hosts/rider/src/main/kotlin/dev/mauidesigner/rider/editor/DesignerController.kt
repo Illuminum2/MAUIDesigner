@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The IDE side of one designer tab: startup (manifest CLI, socket, process), document
-// wiring, tool-window state and shutdown. Counterpart of upstream DesignerPane.cs.
+// wiring, tool-window state and shutdown. Counterpart of hosts/visualstudio/Editor/DesignerPane.cs.
 package dev.mauidesigner.rider.editor
 
 import dev.mauidesigner.rider.embed.MacAppActivator
@@ -162,7 +162,7 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
         }.queue()
     }
 
-    /** What to start: the plain designer or a project-specific host (upstream ProjectDesignerHostBuilder). */
+    /** What to start: the plain designer or a project-specific host (`build-host`, see MauiDesigner.Host ProjectHostBuilder). */
     private data class LaunchPlan(val executable: Path, val projectHost: Boolean, val hostFailure: String?)
 
     private fun resolveHost(indicator: ProgressIndicator, designer: Path, manifest: ManifestCli.Result, manifestPath: Path): LaunchPlan {

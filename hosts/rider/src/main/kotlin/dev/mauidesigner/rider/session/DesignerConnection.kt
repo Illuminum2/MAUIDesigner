@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The AF_UNIX transport from docs/PROTOCOL.md section 1, replacing upstream's named pipe
-// (DesignerControl.cs). The host is the server and keeps listening for reconnects.
+// The AF_UNIX transport from docs/PROTOCOL.md section 1 (the Visual Studio host uses the
+// named pipe instead). The host is the server and keeps listening for reconnects.
 package dev.mauidesigner.rider.session
 
 import java.io.ByteArrayOutputStream

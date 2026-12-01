@@ -14,6 +14,7 @@ version = providers.gradleProperty("pluginVersion").get()
 kotlin {
     jvmToolchain(25)
     compilerOptions {
+        allWarningsAsErrors = true
         // Do not generate DefaultImpls bridges for platform interfaces (ToolWindowFactory, ...).
         freeCompilerArgs.add("-jvm-default=no-compatibility")
     }
@@ -51,7 +52,7 @@ intellijPlatform {
     instrumentCode = false
 
     pluginConfiguration {
-        id = "dev.mauidesigner.rider"
+        id = "dev.mauidesigner"
         name = "MAUI Designer"
         version = project.version.toString()
         ideaVersion {
@@ -61,9 +62,6 @@ intellijPlatform {
     }
 
     pluginVerification {
-        // The required plugin id `dev.mauidesigner.rider` contains the product name, which the
-        // Marketplace rules flag; this plugin is installed from disk, so the rule is muted.
-        freeArgs = listOf("-mute", "TemplateWordInPluginId")
         ides {
             if (localRider != null) local(localRider) else create("RD", riderVersion)
         }
