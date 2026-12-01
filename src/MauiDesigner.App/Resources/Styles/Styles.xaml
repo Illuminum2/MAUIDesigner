@@ -111,6 +111,7 @@
                             <Setter Property="BackgroundColor" Value="{StaticResource SurfaceMuted}" />
                             <Setter Property="BorderColor" Value="{StaticResource Border}" />
                             <Setter Property="TextColor" Value="{StaticResource Gray400}" />
+                            <Setter Property="Opacity" Value="0.55" />
                         </VisualState.Setters>
                     </VisualState>
                 </VisualStateGroup>

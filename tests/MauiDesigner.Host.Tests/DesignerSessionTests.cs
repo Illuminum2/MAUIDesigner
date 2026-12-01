@@ -159,6 +159,31 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
+        public void Wrap_in_names_the_container_in_control_type()
+        {
+            DesignerMessage message = DesignerProtocol.Parse(
+                DesignerProtocol.HostWrapIn("Microsoft.Maui.Controls.Grid"))!;
+
+            Assert.Equal(HostCommands.WrapIn, message.Command);
+            Assert.Equal("Microsoft.Maui.Controls.Grid", message.ControlType);
+        }
+
+        [Fact]
+        public void Selection_snapshots_of_older_designers_offer_no_structure_commands()
+        {
+            DesignerMessage message = DesignerProtocol.Parse(
+                "{\"type\":\"designer.selectionChanged\",\"selection\":{\"selectionCount\":1,\"elementId\":\"e3\"," +
+                "\"displayName\":\"Button\",\"properties\":[],\"canDelete\":true}}")!;
+
+            DesignerSelectionSnapshot selection = message.Selection!;
+            Assert.True(selection.CanDelete);
+            Assert.False(selection.CanUnwrap);
+            Assert.Empty(selection.WrapContainers);
+            Assert.False(selection.CanEditGridRows || selection.CanEditGridColumns);
+            Assert.False(selection.CanDeleteGridRow || selection.CanDeleteGridColumn);
+        }
+
+        [Fact]
         public void Designer_shell_snapshots_are_forwarded_to_the_host()
         {
             var session = CreateSession();

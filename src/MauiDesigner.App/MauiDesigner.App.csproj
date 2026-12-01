@@ -3,6 +3,14 @@
 	<PropertyGroup>
 		<TargetFrameworks>net10.0-maccatalyst</TargetFrameworks>
 		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+		<!--
+			Windows compile check on macOS or Linux: `dotnet build tests/MauiDesigner.App.Tests
+			-p:DesignerWindowsCompileCheck=true` compiles the WinUI code paths and the app tests
+			against the real Windows App SDK and MAUI assemblies. The output cannot run; see
+			"Windows compile check" in docs/designer.md.
+		-->
+		<TargetFrameworks Condition="'$(DesignerWindowsCompileCheck)' == 'true' And !$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+		<EnableWindowsTargeting Condition="'$(DesignerWindowsCompileCheck)' == 'true'">true</EnableWindowsTargeting>
 
 		<OutputType>Exe</OutputType>
 		<AssemblyName>MauiDesigner</AssemblyName>
@@ -55,6 +63,9 @@
 		<!-- Splash Screen -->
 		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#512BD4" BaseSize="128,128" />
 
+		<!-- Images (toolbar icons) -->
+		<MauiImage Include="Resources\Images\*" />
+
 		<!-- Custom Fonts -->
 		<MauiFont Include="Resources\Fonts\*" />
 	</ItemGroup>
@@ -66,6 +77,41 @@
 		<!-- UI automation agent, started in Debug builds only (see MauiProgram). -->
 		<PackageReference Include="Microsoft.Maui.DevFlow.Agent" Version="0.1.0-preview.12.26421.1" />
 	</ItemGroup>
+
+	<!--
+		The WinUI XAML compiler (for Platforms/Windows/App.xaml only, the designer's own XAML
+		is MAUI XAML) is a Windows executable, so the compile check leaves that file out and
+		stands in for the InitializeComponent it would generate. Everything else is the real
+		Windows build of the app.
+	-->
+	<PropertyGroup Condition="'$(DesignerWindowsCompileCheck)' == 'true' And $(TargetFramework.Contains('-windows')) And !$([MSBuild]::IsOSPlatform('windows'))">
+		<_DesignerWindowsCompileCheck>true</_DesignerWindowsCompileCheck>
+		<!-- The XAML compiler also generates Main. -->
+		<OutputType>Library</OutputType>
+		<!-- Self-contained builds merge manifests with mt.exe. -->
+		<WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+		<!-- Resource (PRI) indexing runs makepri.exe. -->
+		<EnableCoreMrtTooling>false</EnableCoreMrtTooling>
+		<AppxGeneratePriEnabled>false</AppxGeneratePriEnabled>
+	</PropertyGroup>
+
+	<ItemGroup Condition="'$(_DesignerWindowsCompileCheck)' == 'true'">
+		<ApplicationDefinition Remove="Platforms\Windows\App.xaml" />
+		<MauiXaml Remove="Platforms\Windows\App.xaml" />
+	</ItemGroup>
+
+	<Target Name="_AddDesignerWindowsCompileCheckStub" BeforeTargets="CoreCompile" Condition="'$(_DesignerWindowsCompileCheck)' == 'true'">
+		<PropertyGroup>
+			<_DesignerWindowsCompileCheckStub>$(IntermediateOutputPath)WindowsCompileCheck.g.cs</_DesignerWindowsCompileCheckStub>
+		</PropertyGroup>
+		<WriteLinesToFile File="$(_DesignerWindowsCompileCheckStub)"
+		                  Lines="namespace MauiDesigner.App.WinUI%3B partial class App { void InitializeComponent() { } }"
+		                  Overwrite="true"
+		                  WriteOnlyWhenDifferent="true" />
+		<ItemGroup>
+			<Compile Include="$(_DesignerWindowsCompileCheckStub)" />
+		</ItemGroup>
+	</Target>
 
 	<ItemGroup>
 	  <ProjectReference Include="..\MauiDesigner.Core\MauiDesigner.Core.csproj" />

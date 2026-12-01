@@ -3,13 +3,18 @@
 package dev.mauidesigner.rider.toolwindow
 
 import com.intellij.icons.AllIcons
+import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.Separator
+import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.ui.ColoredTreeCellRenderer
+import com.intellij.ui.PopupHandler
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.treeStructure.Tree
@@ -17,6 +22,8 @@ import com.intellij.util.ui.tree.TreeUtil
 import dev.mauidesigner.rider.editor.DesignerController
 import dev.mauidesigner.rider.protocol.Commands
 import dev.mauidesigner.rider.protocol.HierarchyItem
+import dev.mauidesigner.rider.protocol.SelectionSnapshot
+import java.awt.Component
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.awt.datatransfer.Transferable
@@ -68,11 +75,24 @@ class HierarchyPanel : DesignerStatePanel {
         })
         installDragToReparent()
 
-        val actions = DefaultActionGroup(
-            ItemAction("Move Up", "Move the selected element up", AllIcons.Actions.MoveUp, Commands.MOVE_UP) { it.canMoveUp },
-            ItemAction("Move Down", "Move the selected element down", AllIcons.Actions.MoveDown, Commands.MOVE_DOWN) { it.canMoveDown },
-            ItemAction("Delete", "Delete the selected element", AllIcons.General.Delete, Commands.DELETE) { it.canDelete },
-        )
+        val moveUp = ItemAction("Move Up", "Move the selected element up", AllIcons.Actions.MoveUp, Commands.MOVE_UP) { it.canMoveUp }
+        val moveDown = ItemAction("Move Down", "Move the selected element down", AllIcons.Actions.MoveDown, Commands.MOVE_DOWN) { it.canMoveDown }
+        val delete = ItemAction("Delete", "Delete the selected element", AllIcons.General.Delete, Commands.DELETE) { it.canDelete }
+        val actions = DefaultActionGroup(moveUp, moveDown, delete)
+        installContextMenu(DefaultActionGroup(
+            moveUp, moveDown, delete, Separator.getInstance(),
+            WrapInGroup(),
+            SelectionAction("Unwrap", Commands.UNWRAP) { it.canUnwrap },
+            DefaultActionGroup("Grid", true).apply {
+                add(SelectionAction("Insert Row Above", Commands.INSERT_ROW_ABOVE) { it.canEditGridRows })
+                add(SelectionAction("Insert Row Below", Commands.INSERT_ROW_BELOW) { it.canEditGridRows })
+                add(SelectionAction("Insert Column Before", Commands.INSERT_COLUMN_BEFORE) { it.canEditGridColumns })
+                add(SelectionAction("Insert Column After", Commands.INSERT_COLUMN_AFTER) { it.canEditGridColumns })
+                addSeparator()
+                add(SelectionAction("Delete Row", Commands.DELETE_ROW) { it.canDeleteGridRow })
+                add(SelectionAction("Delete Column", Commands.DELETE_COLUMN) { it.canDeleteGridColumn })
+            },
+        ))
         val toolbar = ActionManager.getInstance().createActionToolbar("MauiDesignerHierarchy", actions, true)
         val panel = SimpleToolWindowPanel(true, true)
         toolbar.targetComponent = panel
@@ -110,6 +130,18 @@ class HierarchyPanel : DesignerStatePanel {
 
     private fun selectedItem(): HierarchyItem? =
         (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? HierarchyItem
+
+    /** Right-click selects the element under the mouse, so the menu's commands apply to it. */
+    private fun installContextMenu(group: ActionGroup) {
+        tree.addMouseListener(object : PopupHandler() {
+            override fun invokePopup(comp: Component, x: Int, y: Int) {
+                tree.getPathForLocation(x, y)?.takeIf { !tree.isPathSelected(it) }?.let { tree.selectionPath = it }
+                val menu = ActionManager.getInstance().createActionPopupMenu(CONTEXT_MENU_PLACE, group)
+                menu.setTargetComponent(tree)
+                menu.component.show(comp, x, y)
+            }
+        })
+    }
 
     /** Drag and drop: drop an element on another to make it the new parent. */
     private fun installDragToReparent() {
@@ -171,7 +203,49 @@ class HierarchyPanel : DesignerStatePanel {
         }
     }
 
+    /** A command on the designer selection, enabled by the selection snapshot (Unwrap, Grid rows and columns). */
+    private inner class SelectionAction(
+        text: String,
+        private val command: String,
+        private val enabledFor: (SelectionSnapshot) -> Boolean,
+    ) : DumbAwareAction(text) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = controller?.isRunning == true && controller?.selection?.let(enabledFor) == true
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            controller?.postCommand(command)
+        }
+    }
+
+    /** The containers the designer accepts for the selection (`wrapContainers`). */
+    private inner class WrapInGroup : ActionGroup(), DumbAware {
+        init {
+            templatePresentation.text = "Wrap In"
+            templatePresentation.isPopupGroup = true
+        }
+
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = controller?.isRunning == true && containers().isNotEmpty()
+        }
+
+        override fun getChildren(e: AnActionEvent?): Array<AnAction> = containers().map { container ->
+            object : DumbAwareAction(container.displayName) {
+                override fun actionPerformed(e: AnActionEvent) {
+                    controller?.session?.wrapIn(container.controlType)
+                }
+            }
+        }.toTypedArray()
+
+        private fun containers() = controller?.selection?.wrapContainers.orEmpty()
+    }
+
     private companion object {
         const val DRAG_PREFIX = "maui-designer-element:"
+        const val CONTEXT_MENU_PLACE = "MauiDesignerHierarchyPopup"
     }
 }

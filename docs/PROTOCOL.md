@@ -84,7 +84,7 @@ ignored.
 | `document.changed` | `xaml`, `revision` | The designer edited the document. Host replaces the editor text in one undoable command, then sends `document.applied`. The designer resends the latest unacknowledged change every second. Revisions increase monotonically per process. |
 | `designer.focusChanged` | `textInputFocused` | A text box inside the designer has focus; the host must not steal shortcuts while true. |
 | `designer.toolboxChanged` | `toolboxItems: [{controlType, displayName, category}]` | Toolbox contents. |
-| `designer.selectionChanged` | `selection: {selectionCount, elementId?, displayName, properties:[{name, value?, valueType, category, isReadOnly, enumValues?}], canUndo, canRedo, canCopy, canCut, canPaste, canDuplicate, canDelete}` | Current selection and its properties. |
+| `designer.selectionChanged` | `selection: {selectionCount, elementId?, displayName, properties:[{name, value?, valueType, category, isReadOnly, enumValues?}], canUndo, canRedo, canCopy, canCut, canPaste, canDuplicate, canDelete, canUnwrap, wrapContainers:[{controlType, displayName}], canEditGridRows, canEditGridColumns, canDeleteGridRow, canDeleteGridColumn}` | Current selection, its properties, and which commands apply to it (see the structure commands below). |
 | `designer.hierarchyChanged` | `hierarchyItems: [{elementId, parentElementId?, displayName, depth, childCount, isSelected, canMoveUp, canMoveDown, canDelete}]` | Flat, depth-ordered element tree. |
 | `designer.closed` | `requestId`, `xaml?` | Reply to `host.close` with the final XAML. |
 | `designer.error` | `message` | Error to show in the host. |
@@ -100,6 +100,25 @@ whose extent contains it, without a `designer.revealSource` back),
 `duplicate`, `undo`, `redo`, `moveUp`, `moveDown`, `delete`, `zoomOut`, `zoomIn`,
 `zoomFit`, `zoomReset`, `toggleSnap`, `toggleGrid`, `toggleRulers`, `loadControls`,
 `runPreview`.
+
+Structure commands (Scene Builder style; like `copy` and `delete` they act on the current
+selection, so a host sends `selectElement` first when its view selects something else):
+
+| command | does | enabled when the selection snapshot has |
+|---|---|---|
+| `wrapIn` (`controlType`) | Moves the selected elements into a new container of that type, which takes their place in the parent. | `controlType` in `wrapContainers` |
+| `unwrap` | Replaces the selected container with its children. | `canUnwrap` |
+| `insertRowAbove`, `insertRowBelow` | Inserts a `*` row before or after the row the selected element starts in, in the Grid that contains it. | `canEditGridRows` |
+| `insertColumnBefore`, `insertColumnAfter` | The same for columns. | `canEditGridColumns` |
+| `deleteRow`, `deleteColumn` | Deletes that row or column with the elements that lie only in it. | `canDeleteGridRow` / `canDeleteGridColumn` |
+
+`wrapContainers` lists the containers the selection can be wrapped in, in menu order
+(`controlType` is the same full type name as in the toolbox), and is empty when it cannot be
+wrapped. Rows and columns are editable when exactly one element is selected, its parent is a
+Grid, and the Grid's definitions are an attribute (not `<Grid.RowDefinitions>` elements);
+deleting needs more than one row or column. Designers older than these fields do not send
+them; hosts read a missing field as `false` or `[]`. A command that does not apply is
+ignored by the designer.
 
 ## 4. Project controls (manifests)
 

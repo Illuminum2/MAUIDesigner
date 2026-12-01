@@ -43,6 +43,8 @@
                         <Button
                             x:Name="UndoButton"
                             AutomationId="toolbar-undo"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_undo.png"
                             Clicked="OnUndoClicked"
                             SemanticProperties.Description="Undo the last change"
                             Style="{StaticResource ToolbarButton}"
@@ -50,20 +52,79 @@
                         <Button
                             x:Name="RedoButton"
                             AutomationId="toolbar-redo"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_redo.png"
                             Clicked="OnRedoClicked"
                             SemanticProperties.Description="Redo the last undone change"
                             Style="{StaticResource ToolbarButton}"
                             Text="Redo" />
                         <BoxView Margin="3,9" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
-                        <Button AutomationId="toolbar-cut" Clicked="OnCutClicked" SemanticProperties.Description="Cut the selected control" Style="{StaticResource ToolbarButton}" Text="Cut" />
-                        <Button AutomationId="toolbar-copy" Clicked="OnCopyClicked" SemanticProperties.Description="Copy the selected control" Style="{StaticResource ToolbarButton}" Text="Copy" />
-                        <Button AutomationId="toolbar-paste" Clicked="OnPasteClicked" SemanticProperties.Description="Paste controls from the clipboard" Style="{StaticResource ToolbarButton}" Text="Paste" />
-                        <Button AutomationId="toolbar-duplicate" Clicked="OnDuplicateClicked" SemanticProperties.Description="Duplicate the selected control" Style="{StaticResource ToolbarButton}" Text="Duplicate" />
-                        <Button AutomationId="toolbar-delete" Clicked="OnDeleteClicked" SemanticProperties.Description="Delete the selected control" Style="{StaticResource ToolbarButton}" Text="Delete" />
+                        <Button
+                            AutomationId="toolbar-cut"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_cut.png"
+                            Clicked="OnCutClicked"
+                            SemanticProperties.Description="Cut the selected control"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="Cut" />
+                        <Button
+                            AutomationId="toolbar-copy"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_copy.png"
+                            Clicked="OnCopyClicked"
+                            SemanticProperties.Description="Copy the selected control"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="Copy" />
+                        <Button
+                            AutomationId="toolbar-paste"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_paste.png"
+                            Clicked="OnPasteClicked"
+                            SemanticProperties.Description="Paste controls from the clipboard"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="Paste" />
+                        <Button
+                            AutomationId="toolbar-duplicate"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_duplicate.png"
+                            Clicked="OnDuplicateClicked"
+                            SemanticProperties.Description="Duplicate the selected control"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="Duplicate" />
+                        <Button
+                            AutomationId="toolbar-delete"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_delete.png"
+                            Clicked="OnDeleteClicked"
+                            SemanticProperties.Description="Delete the selected control"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="Delete" />
                         <BoxView Margin="3,9" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
-                        <Button AutomationId="toolbar-load-controls" Clicked="OnLoadControlsClicked" SemanticProperties.Description="Load controls from an assembly" Style="{StaticResource ToolbarButton}" Text="Load controls" />
-                        <Button x:Name="XamlButton" AutomationId="toolbar-xaml" Clicked="OnToggleXamlClicked" SemanticProperties.Description="Show or hide the live XAML editor" Style="{StaticResource ToolbarButton}" Text="XAML" />
-                        <Button AutomationId="toolbar-run-preview" Clicked="OnRunPreviewClicked" SemanticProperties.Description="Run the current design in a preview window" Style="{StaticResource ToolbarPrimaryButton}" Text="Preview" />
+                        <Button
+                            AutomationId="toolbar-load-controls"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_load_controls.png"
+                            Clicked="OnLoadControlsClicked"
+                            SemanticProperties.Description="Load controls from an assembly"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="Load controls" />
+                        <Button
+                            x:Name="XamlButton"
+                            AutomationId="toolbar-xaml"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_xaml.png"
+                            Clicked="OnToggleXamlClicked"
+                            SemanticProperties.Description="Show or hide the live XAML editor"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="XAML" />
+                        <Button
+                            AutomationId="toolbar-run-preview"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_preview.png"
+                            Clicked="OnRunPreviewClicked"
+                            SemanticProperties.Description="Run the current design in a preview window"
+                            Style="{StaticResource ToolbarPrimaryButton}"
+                            Text="Preview" />
                     </HorizontalStackLayout>
                 </ScrollView>
             </Grid>

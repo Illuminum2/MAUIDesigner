@@ -51,7 +51,16 @@ public sealed class ElementContextMenu
                 menu.Items.Add(WinUiItem(entry));
             }
 
-            menu.ShowAt((Microsoft.UI.Xaml.FrameworkElement)sender);
+            // At the pointer for a right-click; at the element for Shift+F10 or the menu key.
+            if (args.TryGetPosition(sender, out Windows.Foundation.Point point))
+            {
+                menu.ShowAt(sender, point);
+            }
+            else
+            {
+                menu.ShowAt((Microsoft.UI.Xaml.FrameworkElement)sender);
+            }
+
             args.Handled = true;
         }
 #elif MACCATALYST

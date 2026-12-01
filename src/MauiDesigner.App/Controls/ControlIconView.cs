@@ -65,8 +65,16 @@ internal sealed class ControlIconDrawable(ControlIconKind kind) : IDrawable
 {
     private static readonly Color Ink = Color.FromArgb("#6554C0");
 
+    // The icons are drawn on a 20 x 20 grid and scaled to the view's size.
+    private const float DesignSize = 20;
+
     public void Draw(ICanvas canvas, RectF dirtyRect)
     {
+        float scale = Math.Min(dirtyRect.Width, dirtyRect.Height) / DesignSize;
+        canvas.Translate(
+            dirtyRect.X + (dirtyRect.Width - DesignSize * scale) / 2,
+            dirtyRect.Y + (dirtyRect.Height - DesignSize * scale) / 2);
+        canvas.Scale(scale, scale);
         canvas.StrokeColor = Ink;
         canvas.FillColor = Ink;
         canvas.StrokeSize = 1.6f;

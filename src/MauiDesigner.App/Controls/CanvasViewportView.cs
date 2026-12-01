@@ -10,6 +10,10 @@ public sealed partial class CanvasViewportView : Grid
     private bool _isPanning;
     private bool _isMarqueeSelecting;
     private bool _marqueeAdditive;
+
+    // RemoveHandler needs the instances AddHandler was given; a new delegate for the same
+    // method is a different handler to WinUI.
+    private readonly List<(Microsoft.UI.Xaml.RoutedEvent Event, object Handler)> _routedHandlers = [];
 #endif
 
     public event EventHandler<CanvasPanEventArgs>? PanRequested;
@@ -37,26 +41,11 @@ public sealed partial class CanvasViewportView : Grid
         if (Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement platformView)
         {
             _platformView = platformView;
-            platformView.AddHandler(
-                Microsoft.UI.Xaml.UIElement.PointerPressedEvent,
-                new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerPressed),
-                true);
-            platformView.AddHandler(
-                Microsoft.UI.Xaml.UIElement.PointerMovedEvent,
-                new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerMoved),
-                true);
-            platformView.AddHandler(
-                Microsoft.UI.Xaml.UIElement.PointerReleasedEvent,
-                new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerReleased),
-                true);
-            platformView.AddHandler(
-                Microsoft.UI.Xaml.UIElement.PointerCaptureLostEvent,
-                new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerCaptureLost),
-                true);
-            platformView.AddHandler(
-                Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent,
-                new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerWheelChanged),
-                true);
+            AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerPressed));
+            AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerMoved));
+            AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerReleased));
+            AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerCaptureLost));
+            AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerWheelChanged));
             platformView.AllowDrop = true;
             platformView.DragOver += OnDragOver;
             platformView.Drop += OnDrop;
@@ -252,6 +241,12 @@ public sealed partial class CanvasViewportView : Grid
         }
     }
 
+    private void AddRoutedHandler(Microsoft.UI.Xaml.RoutedEvent routedEvent, object handler)
+    {
+        _platformView!.AddHandler(routedEvent, handler, true);
+        _routedHandlers.Add((routedEvent, handler));
+    }
+
     private void DetachPlatformView()
     {
         if (_platformView is null)
@@ -259,21 +254,12 @@ public sealed partial class CanvasViewportView : Grid
             return;
         }
 
-        _platformView.RemoveHandler(
-            Microsoft.UI.Xaml.UIElement.PointerPressedEvent,
-            new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerPressed));
-        _platformView.RemoveHandler(
-            Microsoft.UI.Xaml.UIElement.PointerMovedEvent,
-            new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerMoved));
-        _platformView.RemoveHandler(
-            Microsoft.UI.Xaml.UIElement.PointerReleasedEvent,
-            new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerReleased));
-        _platformView.RemoveHandler(
-            Microsoft.UI.Xaml.UIElement.PointerCaptureLostEvent,
-            new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerCaptureLost));
-        _platformView.RemoveHandler(
-            Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent,
-            new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerWheelChanged));
+        foreach ((Microsoft.UI.Xaml.RoutedEvent routedEvent, object handler) in _routedHandlers)
+        {
+            _platformView.RemoveHandler(routedEvent, handler);
+        }
+
+        _routedHandlers.Clear();
         _platformView.DragOver -= OnDragOver;
         _platformView.Drop -= OnDrop;
         _platformView.AllowDrop = false;

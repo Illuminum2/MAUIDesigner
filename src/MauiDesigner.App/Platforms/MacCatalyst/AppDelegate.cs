@@ -33,8 +33,39 @@ public class AppDelegate : MauiUIApplicationDelegate
 				command.Modifiers,
 				null))
 			.ToArray();
-		builder.InsertSiblingMenuAfter(
-			UIMenu.Create("Design", commands),
-			UIMenuIdentifier.Edit.GetConstant()!);
+		// Both go right after Edit, the last one inserted first: Edit, Design, Arrange.
+		builder.InsertSiblingMenuAfter(ArrangeMenu(), UIMenuIdentifier.Edit.GetConstant()!);
+		builder.InsertSiblingMenuAfter(UIMenu.Create("Design", commands), UIMenuIdentifier.Edit.GetConstant()!);
 	}
+
+	// Scene Builder's Arrange menu: Wrap in, Unwrap and the Grid row and column commands.
+	private static UIMenu ArrangeMenu()
+	{
+		UIMenuElement[] wrapIn = Workspace.DesignerWorkspace.WrapContainerTypes
+			.Select(type => (UIMenuElement)UICommand.Create(
+				SplitWords(type.Name),
+				null,
+				new Selector(DesignerCommandResponder.WrapInSelector),
+				new NSString(type.FullName!)))
+			.ToArray();
+		UIMenuElement[] grid = DesignerCommandResponder.GridCommands
+			.Select(command => (UIMenuElement)UICommand.Create(
+				command.Title,
+				null,
+				new Selector(command.Selector),
+				null))
+			.ToArray();
+		return UIMenu.Create(
+			"Arrange",
+			[
+				UIMenu.Create("Wrap In", wrapIn),
+				UICommand.Create("Unwrap", null, new Selector(DesignerCommandResponder.UnwrapSelector), null),
+				UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, grid)
+			]);
+	}
+
+	// "VerticalStackLayout" -> "Vertical Stack Layout"
+	private static string SplitWords(string name) =>
+		string.Concat(name.Select((character, index) =>
+			index > 0 && char.IsUpper(character) ? " " + character : character.ToString()));
 }

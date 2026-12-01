@@ -326,8 +326,14 @@ namespace MauiDesigner.VisualStudio
             window.UpdateItems(items);
         }
 
+        /// <summary>The designer's latest selection snapshot; it enables the hierarchy's structure commands.</summary>
+        internal DesignerSelectionSnapshot? LastSelection => _lastSelection;
+
         internal void PostDesignerCommand(string command) =>
             _control.PostMessage(DesignerProtocol.HostCommand(command));
+
+        internal void PostWrapIn(string controlType) =>
+            _control.PostMessage(DesignerProtocol.HostWrapIn(controlType));
 
         internal void PostHierarchyCommand(
             string command,

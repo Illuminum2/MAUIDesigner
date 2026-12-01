@@ -60,6 +60,9 @@ namespace MauiDesigner.VisualStudio
                 AllowDrop = true
             };
             _items.SelectionChanged += OnSelectionChanged;
+            // Right-clicking a row selects it first (ListBoxItem), so the commands apply to it.
+            _items.ContextMenu = new ContextMenu();
+            _items.ContextMenuOpening += OnContextMenuOpening;
             _items.PreviewKeyDown += OnKeyDown;
             _items.PreviewMouseLeftButtonDown += (_, args) => _dragStart = args.GetPosition(_items);
             _items.PreviewMouseMove += OnMouseMove;
@@ -125,6 +128,55 @@ namespace MauiDesigner.VisualStudio
             {
                 _owner?.PostHierarchyCommand("selectElement", item.ElementId);
             }
+        }
+
+        /// <summary>
+        /// Builds the element menu: move and delete, and the structure commands the designer's
+        /// selection snapshot enables (Wrap in, Unwrap, Grid rows and columns).
+        /// </summary>
+        private void OnContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            DesignerHierarchyItem? item = SelectedItem();
+            DesignerSelectionSnapshot? selection = _owner?.LastSelection;
+            ContextMenu menu = _items.ContextMenu;
+            menu.Items.Clear();
+            menu.Items.Add(CommandItem("Move up", "moveUp", item?.CanMoveUp == true));
+            menu.Items.Add(CommandItem("Move down", "moveDown", item?.CanMoveDown == true));
+            menu.Items.Add(CommandItem("Delete", "delete", item?.CanDelete == true));
+            menu.Items.Add(new Separator());
+
+            var wrapIn = new MenuItem { Header = "Wrap in" };
+            foreach (DesignerWrapContainer container in selection?.WrapContainers ?? new List<DesignerWrapContainer>())
+            {
+                var containerItem = new MenuItem { Header = container.DisplayName };
+                containerItem.Click += (_, _) => _owner?.PostWrapIn(container.ControlType);
+                wrapIn.Items.Add(containerItem);
+            }
+
+            wrapIn.IsEnabled = wrapIn.Items.Count > 0;
+            menu.Items.Add(wrapIn);
+            menu.Items.Add(CommandItem("Unwrap", HostCommands.Unwrap, selection?.CanUnwrap == true));
+
+            var grid = new MenuItem
+            {
+                Header = "Grid",
+                IsEnabled = selection is { } current && (current.CanEditGridRows || current.CanEditGridColumns)
+            };
+            grid.Items.Add(CommandItem("Insert row above", HostCommands.InsertRowAbove, selection?.CanEditGridRows == true));
+            grid.Items.Add(CommandItem("Insert row below", HostCommands.InsertRowBelow, selection?.CanEditGridRows == true));
+            grid.Items.Add(CommandItem("Insert column before", HostCommands.InsertColumnBefore, selection?.CanEditGridColumns == true));
+            grid.Items.Add(CommandItem("Insert column after", HostCommands.InsertColumnAfter, selection?.CanEditGridColumns == true));
+            grid.Items.Add(new Separator());
+            grid.Items.Add(CommandItem("Delete row", HostCommands.DeleteRow, selection?.CanDeleteGridRow == true));
+            grid.Items.Add(CommandItem("Delete column", HostCommands.DeleteColumn, selection?.CanDeleteGridColumn == true));
+            menu.Items.Add(grid);
+        }
+
+        private MenuItem CommandItem(string header, string command, bool enabled)
+        {
+            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            item.Click += (_, _) => _owner?.PostDesignerCommand(command);
+            return item;
         }
 
         private void OnKeyDown(object sender, KeyEventArgs e)

@@ -216,67 +216,102 @@ public partial class MainPage : ContentPage
     }
 
     /// <summary>Runs a command named in the protocol (docs/PROTOCOL.md) or the macOS menus.</summary>
-    private void ExecuteDesignerCommand(string command)
+    private void ExecuteDesignerCommand(string command, string? controlType = null)
     {
-        switch (command)
+        try
         {
-            case "selectAll":
-                _workspace.SelectAll();
-                break;
-            case "copy":
-                _workspace.CopySelection();
-                break;
-            case "cut":
-                _workspace.CutSelection();
-                break;
-            case "paste":
-                _ = _workspace.Paste();
-                break;
-            case "duplicate":
-                _ = _workspace.DuplicateSelection();
-                break;
-            case "undo":
-                _workspace.Session.Undo();
-                break;
-            case "redo":
-                _workspace.Session.Redo();
-                break;
-            case "moveUp":
-                _ = _workspace.MoveSelection(-1);
-                break;
-            case "moveDown":
-                _ = _workspace.MoveSelection(1);
-                break;
-            case "delete":
-                _workspace.DeleteSelection();
-                break;
-            case "zoomOut":
-                _canvas.ZoomOut();
-                break;
-            case "zoomIn":
-                _canvas.ZoomIn();
-                break;
-            case "zoomFit":
-                _canvas.ZoomToFit();
-                break;
-            case "zoomReset":
-                _canvas.ResetZoom();
-                break;
-            case "toggleSnap":
-                _canvas.ToggleSnap();
-                break;
-            case "toggleGrid":
-                _canvas.ToggleGrid();
-                break;
-            case "toggleRulers":
-                _canvas.ToggleRulers();
-                break;
-            case "loadControls":
-                _ = LoadControlsAsync();
-                break;
-            case "runPreview":
-                _ = RunPreviewAsync();
-                break;
+            switch (command)
+            {
+                case "selectAll":
+                    _workspace.SelectAll();
+                    break;
+                case "copy":
+                    _workspace.CopySelection();
+                    break;
+                case "cut":
+                    _workspace.CutSelection();
+                    break;
+                case "paste":
+                    _ = _workspace.Paste();
+                    break;
+                case "duplicate":
+                    _ = _workspace.DuplicateSelection();
+                    break;
+                case "undo":
+                    _workspace.Session.Undo();
+                    break;
+                case "redo":
+                    _workspace.Session.Redo();
+                    break;
+                case "moveUp":
+                    _ = _workspace.MoveSelection(-1);
+                    break;
+                case "moveDown":
+                    _ = _workspace.MoveSelection(1);
+                    break;
+                case "delete":
+                    _workspace.DeleteSelection();
+                    break;
+                case "wrapIn":
+                    if (_catalog.Controls.FirstOrDefault(descriptor => descriptor.Id.FullName == controlType) is ControlDescriptor container)
+                    {
+                        _workspace.WrapSelection(container);
+                    }
+
+                    break;
+                case "unwrap":
+                    _workspace.UnwrapSelection();
+                    break;
+                case "insertRowAbove":
+                    _workspace.InsertGridTrack(GridAxis.Row, after: false);
+                    break;
+                case "insertRowBelow":
+                    _workspace.InsertGridTrack(GridAxis.Row, after: true);
+                    break;
+                case "insertColumnBefore":
+                    _workspace.InsertGridTrack(GridAxis.Column, after: false);
+                    break;
+                case "insertColumnAfter":
+                    _workspace.InsertGridTrack(GridAxis.Column, after: true);
+                    break;
+                case "deleteRow":
+                    _workspace.DeleteGridTrack(GridAxis.Row);
+                    break;
+                case "deleteColumn":
+                    _workspace.DeleteGridTrack(GridAxis.Column);
+                    break;
+                case "zoomOut":
+                    _canvas.ZoomOut();
+                    break;
+                case "zoomIn":
+                    _canvas.ZoomIn();
+                    break;
+                case "zoomFit":
+                    _canvas.ZoomToFit();
+                    break;
+                case "zoomReset":
+                    _canvas.ResetZoom();
+                    break;
+                case "toggleSnap":
+                    _canvas.ToggleSnap();
+                    break;
+                case "toggleGrid":
+                    _canvas.ToggleGrid();
+                    break;
+                case "toggleRulers":
+                    _canvas.ToggleRulers();
+                    break;
+                case "loadControls":
+                    _ = LoadControlsAsync();
+                    break;
+                case "runPreview":
+                    _ = RunPreviewAsync();
+                    break;
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            _status.Error(exception.Message);
         }
 
         PublishSelectionSnapshot();

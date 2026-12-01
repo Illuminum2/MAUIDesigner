@@ -29,6 +29,19 @@ data class SelectionSnapshot(
     val canPaste: Boolean,
     val canDuplicate: Boolean,
     val canDelete: Boolean,
+    // Structure commands; designers that predate them send none, which reads as false/empty.
+    val canUnwrap: Boolean = false,
+    val wrapContainers: List<WrapContainer> = emptyList(),
+    val canEditGridRows: Boolean = false,
+    val canEditGridColumns: Boolean = false,
+    val canDeleteGridRow: Boolean = false,
+    val canDeleteGridColumn: Boolean = false,
+)
+
+/** A container `wrapIn` accepts for the current selection. */
+data class WrapContainer(
+    val controlType: String,
+    val displayName: String,
 )
 
 data class HierarchyItem(

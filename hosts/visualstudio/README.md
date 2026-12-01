@@ -19,7 +19,7 @@ Derived from the Visual Studio extension of
 | `Editor/NativeDesignerHost.cs` | Embeds the designer's window (`SetParent`) and forwards shortcuts. |
 | `Editor/NativeDesignerLocator.cs` | `MAUI_DESIGNER_NATIVE_PATH`, else the designer shipped in the VSIX's `native` folder. |
 | `Projects/ProjectManifestProvider.cs` | Finds the document's project; manifests come from `MauiDesigner.Host`. |
-| `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree. |
+| `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands. |
 
 Everything that is not Visual Studio specific (protocol, `project.assets.json`, manifest
 generation, the project-specific host build) is in `src/MauiDesigner.Host`, shared with

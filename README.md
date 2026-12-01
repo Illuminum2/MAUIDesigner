@@ -60,6 +60,10 @@ dotnet build src/MauiDesigner.App -f net10.0-maccatalyst      # macOS
 dotnet build src/MauiDesigner.App -f net10.0-windows10.0.19041.0   # Windows
 ```
 
+On macOS or Linux, `dotnet build tests/MauiDesigner.App.Tests -p:DesignerWindowsCompileCheck=true`
+compiles the designer's WinUI code and its Windows-only tests without running them
+(see [`docs/designer.md`](docs/designer.md#windows-compile-check)).
+
 macOS output: `src/MauiDesigner.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app`
 (executable `Contents/MacOS/MauiDesigner`). Windows output: `MauiDesigner.exe`. Run it
 directly to use it standalone. Details, the command line and the changes from the original
@@ -112,4 +116,6 @@ See [`hosts/visualstudio/README.md`](hosts/visualstudio/README.md).
   tried in a running Rider since the restructure.
 - Windows: nothing has been built or run on Windows in this fork yet. The Visual Studio
   extension compiles (on macOS, against the real SDK), its registration is tested; the
-  WinUI designer build, the app tests, the VSIX package and Windows embedding are untested.
+  WinUI designer code and the app tests compile on macOS (Windows compile check), but
+  the Windows build itself, the app tests, the VSIX package and Windows embedding have
+  not been run.

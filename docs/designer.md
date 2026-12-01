@@ -63,6 +63,25 @@ and the reflection catalog, so they need a MAUI platform target. They could run 
 only after moving that logic into a net10.0 library, or by hosting xunit inside a Mac
 Catalyst app.
 
+### Windows compile check
+
+The WinUI code paths (everything under `#if WINDOWS`) and `MauiDesigner.App.Tests` can be
+compiled, though not run, on macOS or Linux:
+
+```sh
+dotnet build tests/MauiDesigner.App.Tests -p:DesignerWindowsCompileCheck=true
+```
+
+`DesignerWindowsCompileCheck` adds the `net10.0-windows10.0.19041.0` target to the app
+(with `EnableWindowsTargeting`), so the C# is compiled against the real Windows App SDK
+and MAUI WinUI assemblies with warnings as errors. The steps that need Windows executables
+are left out: the WinUI XAML compiler for `Platforms/Windows/App.xaml` (the check supplies
+the `InitializeComponent` it would generate, and builds a library because it also
+generates `Main`), the self-contained manifest merge (`mt.exe`) and resource indexing
+(`makepri.exe`). Do not pass `TargetFrameworks` on the command line instead: it reaches
+the referenced projects and breaks their restore state (`dotnet restore MauiDesigner.slnx`
+repairs it).
+
 ### End-to-end check with the fake host
 
 ```sh
@@ -115,9 +134,11 @@ Right-clicking an element, on the canvas or in the hierarchy, opens one shared m
 - **Unwrap**
 - a **Grid** submenu for elements inside a Grid: insert a row above or below, insert a column before or after, delete the row or column
 
+On macOS the same commands are in the menu bar under **Arrange** (Wrap In, Unwrap, and the row and column commands), between Design and View. A command is greyed out when it doesn't apply to the selection.
+
 Wrapping hands the element's place in its parent to the new container: its Grid cell, its AbsoluteLayout bounds, or the content slot it filled. Unwrapping a single child hands that place back. Deleting a row or column also deletes the elements that lie only in it, as Scene Builder does, and any of these can be undone.
 
-These commands are Core document commands (`WrapElementsCommand`, `UnwrapElementCommand`, `InsertGridTrackCommand`, `RemoveGridTrackCommand`) and are tested on any OS. The menu itself is `Common/ElementContextMenu`. The IDE hosts' own views (the Rider and Visual Studio hierarchy, for example) don't offer these commands yet, because the protocol has no messages for them.
+These commands are Core document commands (`WrapElementsCommand`, `UnwrapElementCommand`, `InsertGridTrackCommand`, `RemoveGridTrackCommand`) and are tested on any OS. The menu itself is `Common/ElementContextMenu`. IDE hosts send them as `host.command`s (`wrapIn`, `unwrap`, `insertRowAbove`, ...) and enable them from the selection snapshot ([`PROTOCOL.md`](PROTOCOL.md)); the Rider and Visual Studio hierarchy windows offer them in their context menus.
 
 | Code | Role |
 |---|---|
@@ -245,8 +266,8 @@ re-verified with `fake_host.py` (see the top-level README).
 - **Activation.** macOS 14+ uses cooperative app activation, so an app in the background
   may not be allowed to come to the front. The Rider plugin therefore also activates the
   designer by PID (`NSRunningApplication`) when the user clicks "Show designer window".
-- **Windows target.** It was not compiled here: the WinUI XAML compiler only runs on
-  Windows.
+- **Windows target.** Its C# compiles here (see [Windows compile check](#windows-compile-check)),
+  but it has never been built with the WinUI XAML compiler, packaged or run on Windows.
 - **Project-host mode with controls that have no handler.** In this mode (real controls
   instead of placeholders), a control without a registered MAUI handler (such as the
   fixture's bare `FixtureControl : View`) crashes the process with

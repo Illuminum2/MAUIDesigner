@@ -60,7 +60,9 @@ designer still starts, with the built-in controls only.
   Undo/redo/cut/copy/paste/duplicate/delete follow the designer's selection flags.
 - **MAUI Toolbox** (left): grouped by category, searchable; double-click or Enter inserts.
 - **MAUI Hierarchy** (right): the element tree; selecting selects in the designer; Move Up/Down and
-  Delete buttons (and the Delete key); drag an element onto another to reparent it.
+  Delete buttons (and the Delete key); drag an element onto another to reparent it. Its context menu
+  adds **Wrap In** (the containers the designer accepts for the selection), **Unwrap** and a **Grid**
+  submenu (insert or delete rows and columns), enabled by the designer's selection snapshot.
 - **MAUI Properties** (right, lower): grouped by category; edit the value cell to set it. Enums and
   booleans use a combo box, read-only properties are greyed and not editable. Clearing a value sends
   `null` (reset).

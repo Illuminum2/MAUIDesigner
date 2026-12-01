@@ -10,5 +10,9 @@
 {"type":"host.command","command":"setProperty","elementId":"e3","propertyName":"Text","value":"Save"}
 {"type":"host.command","command":"reparentElement","elementId":"e3","value":"e1"}
 {"type":"host.command","command":"selectAt","offset":128}
+{"type":"host.command","command":"wrapIn","controlType":"Microsoft.Maui.Controls.VerticalStackLayout"}
+{"type":"host.command","command":"unwrap"}
+{"type":"host.command","command":"insertRowBelow"}
+{"type":"host.command","command":"deleteColumn"}
 {"type":"host.close","requestId":"5f0c2a7d9b1e4c3a8d6f0e2b4a6c8d0e"}
 {"type":"host.activate"}

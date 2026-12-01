@@ -135,6 +135,8 @@ class DesignerSession(
 
     fun selectElement(elementId: String) = post(HostCommand(Commands.SELECT_ELEMENT, elementId = elementId))
 
+    fun wrapIn(controlType: String) = post(HostCommand(Commands.WRAP_IN, controlType = controlType))
+
     fun reparentElement(elementId: String, newParentId: String) =
         post(HostCommand(Commands.REPARENT_ELEMENT, elementId = elementId, value = newParentId))
 

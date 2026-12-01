@@ -28,6 +28,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from xml.etree import ElementTree
 
 DEFAULT_TIMEOUT = 30.0
 MAX_SOCKET_PATH = 100
@@ -234,6 +235,67 @@ def check_source_navigation(connection, text):
           f"revealSource points at a <Label> element ({start}..{end})")
 
 
+def check_structure_commands(connection, text):
+    """Grid row commands, wrapIn and unwrap on a <Border> in a Grid with RowDefinitions="Auto,*"."""
+    connection.drain(1.0)
+    border = text.find("<Border")
+    check(border >= 0 and 'RowDefinitions="Auto,*"' in text, "the page has a <Border> in a two-row Grid")
+    connection.send({"type": "host.command", "command": "selectAt", "offset": border + 3})
+    selection = connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Border",
+        "selectAt to select the Border")["selection"]
+    check(selection.get("canEditGridRows") and selection.get("canDeleteGridRow"),
+          "the snapshot allows inserting and deleting rows of the Border's Grid")
+    check(selection.get("canEditGridColumns") and not selection.get("canDeleteGridColumn"),
+          "the snapshot allows inserting columns but not deleting the only one")
+    containers = [container["controlType"] for container in selection.get("wrapContainers") or []]
+    check("Microsoft.Maui.Controls.VerticalStackLayout" in containers,
+          f"the snapshot offers wrapContainers ({len(containers)})")
+    check(selection.get("canUnwrap"), "the snapshot allows unwrapping the Border")
+
+    connection.send({"type": "host.command", "command": "insertRowBelow"})
+    inserted = expect_document_change(connection, "insertRowBelow added a row to the Grid",
+                                      lambda xaml: 'RowDefinitions="Auto,*,*"' in xaml)
+    connection.send({"type": "document.applied", "revision": inserted["revision"]})
+    connection.send({"type": "host.command", "command": "undo"})
+    undone = expect_document_change(connection, "undo removed the row again", lambda xaml: xaml == text)
+    connection.send({"type": "document.applied", "revision": undone["revision"]})
+
+    stacks = text.count("<VerticalStackLayout")
+    connection.send({"type": "host.command", "command": "selectAt", "offset": border + 3})
+    connection.send({"type": "host.command", "command": "wrapIn",
+                     "controlType": "Microsoft.Maui.Controls.VerticalStackLayout"})
+    # The new container's selection snapshot may arrive before or after the document change.
+    selections = []
+
+    def wrapped_change(message):
+        if message.get("type") == "designer.selectionChanged":
+            selections.append(message["selection"])
+        return (message.get("type") == "document.changed"
+                and message["xaml"].count("<VerticalStackLayout") == stacks + 1)
+
+    wrapped = connection.expect(wrapped_change, "wrapIn to put the Border into a VerticalStackLayout")
+    check(True, f"wrapIn put the Border into a VerticalStackLayout (revision {wrapped['revision']})")
+    connection.send({"type": "document.applied", "revision": wrapped["revision"]})
+    selections += [m["selection"] for m in connection.drain(1.0) if m.get("type") == "designer.selectionChanged"]
+    wrapper = selections[-1] if selections else {}
+    check(wrapper.get("selectionCount") == 1 and wrapper.get("displayName") != "Border" and wrapper.get("canUnwrap"),
+          f"the new container ({wrapper.get('displayName')}) is selected and can be unwrapped")
+    connection.send({"type": "host.command", "command": "unwrap"})
+    # Elements that moved are written in the designer's own formatting, so compare the XML.
+    unwrapped = expect_document_change(connection, "unwrap restored the original element tree",
+                                       lambda xaml: same_xml(xaml, text))
+    connection.send({"type": "document.applied", "revision": unwrapped["revision"]})
+
+
+def same_xml(first, second):
+    """Whether two XML texts have the same elements, attributes and text, ignoring formatting."""
+    def canonical(element):
+        return (element.tag, sorted(element.attrib.items()), (element.text or "").strip(),
+                [canonical(child) for child in element])
+    return canonical(ElementTree.fromstring(first)) == canonical(ElementTree.fromstring(second))
+
+
 def acknowledge_changes(connection, messages):
     """Acks every document.changed in messages, returning the newest one."""
     changes = [message for message in messages if message.get("type") == "document.changed"]
@@ -356,6 +418,9 @@ def run(args):
 
         if "<Entry" in undone["xaml"]:
             check_source_navigation(connection, undone["xaml"])
+
+        if "<Border" in undone["xaml"]:
+            check_structure_commands(connection, undone["xaml"])
 
         if args.fixture_dir:
             check_project_controls(connection, args.fixture_dir)

@@ -145,6 +145,14 @@ object Commands {
     const val TOGGLE_RULERS = "toggleRulers"
     const val LOAD_CONTROLS = "loadControls"
     const val RUN_PREVIEW = "runPreview"
+    const val WRAP_IN = "wrapIn"
+    const val UNWRAP = "unwrap"
+    const val INSERT_ROW_ABOVE = "insertRowAbove"
+    const val INSERT_ROW_BELOW = "insertRowBelow"
+    const val INSERT_COLUMN_BEFORE = "insertColumnBefore"
+    const val INSERT_COLUMN_AFTER = "insertColumnAfter"
+    const val DELETE_ROW = "deleteRow"
+    const val DELETE_COLUMN = "deleteColumn"
 }
 
 /**
@@ -286,6 +294,19 @@ object Protocol {
         addProperty("canPaste", s.canPaste)
         addProperty("canDuplicate", s.canDuplicate)
         addProperty("canDelete", s.canDelete)
+        addProperty("canUnwrap", s.canUnwrap)
+        add("wrapContainers", JsonArray().apply {
+            s.wrapContainers.forEach { container ->
+                add(JsonObject().apply {
+                    addProperty("controlType", container.controlType)
+                    addProperty("displayName", container.displayName)
+                })
+            }
+        })
+        addProperty("canEditGridRows", s.canEditGridRows)
+        addProperty("canEditGridColumns", s.canEditGridColumns)
+        addProperty("canDeleteGridRow", s.canDeleteGridRow)
+        addProperty("canDeleteGridColumn", s.canDeleteGridColumn)
     }
 
     private fun decodeSelection(o: JsonObject) = SelectionSnapshot(
@@ -300,6 +321,14 @@ object Protocol {
         canPaste = o.bool("canPaste"),
         canDuplicate = o.bool("canDuplicate"),
         canDelete = o.bool("canDelete"),
+        canUnwrap = o.bool("canUnwrap"),
+        wrapContainers = o.objects("wrapContainers").map {
+            WrapContainer(controlType = it.str("controlType") ?: "", displayName = it.str("displayName") ?: "")
+        },
+        canEditGridRows = o.bool("canEditGridRows"),
+        canEditGridColumns = o.bool("canEditGridColumns"),
+        canDeleteGridRow = o.bool("canDeleteGridRow"),
+        canDeleteGridColumn = o.bool("canDeleteGridColumn"),
     )
 
     private fun encodeProperty(p: PropertySnapshot) = JsonObject().apply {

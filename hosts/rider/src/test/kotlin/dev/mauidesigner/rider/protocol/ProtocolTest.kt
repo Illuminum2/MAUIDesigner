@@ -62,6 +62,17 @@ class ProtocolTest {
     }
 
     @Test
+    fun `a selection snapshot without structure fields offers no structure commands`() {
+        val line = """{"type":"designer.selectionChanged","selection":{"selectionCount":1,"elementId":"e3",""" +
+            """"displayName":"Button","properties":[],"canDelete":true}}"""
+        val selection = (Protocol.decode(line) as SelectionChanged).selection
+        assertTrue(selection.canDelete)
+        assertFalse(selection.canUnwrap || selection.canEditGridRows || selection.canEditGridColumns)
+        assertFalse(selection.canDeleteGridRow || selection.canDeleteGridColumn)
+        assertEquals(emptyList<WrapContainer>(), selection.wrapContainers)
+    }
+
+    @Test
     fun `unknown types and malformed lines are ignored`() {
         assertEquals(UnknownMessage("designer.somethingNew"), Protocol.decode("""{"type":"designer.somethingNew","a":1}"""))
         assertNull(Protocol.decode(""))
@@ -124,6 +135,8 @@ class ProtocolTest {
             HostCommand("reparentElement", elementId = "e1", value = "e0"),
             HostCommand("zoomFit"),
             HostCommand("selectAt", offset = 128),
+            HostCommand(Commands.WRAP_IN, controlType = "Microsoft.Maui.Controls.VerticalStackLayout"),
+            HostCommand(Commands.INSERT_ROW_BELOW),
             HostClose("0123abcd"),
             HostActivate,
             DesignerReady,
@@ -134,6 +147,11 @@ class ProtocolTest {
             ToolboxChanged(listOf(ToolboxItem("Microsoft.Maui.Controls.Button", "Button", "Input"))),
             SelectionChanged(selection),
             SelectionChanged(selection.copy(selectionCount = 0, elementId = null, properties = emptyList())),
+            SelectionChanged(selection.copy(
+                canUnwrap = true,
+                wrapContainers = listOf(WrapContainer("Microsoft.Maui.Controls.Grid", "Grid")),
+                canEditGridRows = true, canEditGridColumns = true, canDeleteGridRow = true,
+            )),
             HierarchyChanged(listOf(
                 HierarchyItem("root", null, "ContentPage", 0, 1, false, false, false, false),
                 HierarchyItem("e1", "root", "Button", 1, 0, true, false, true, true),

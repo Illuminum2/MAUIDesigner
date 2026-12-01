@@ -7,6 +7,9 @@
   -->
   <PropertyGroup>
     <IsWindowsBuild>$([MSBuild]::IsOSPlatform('windows'))</IsWindowsBuild>
+    <!-- Compiles (but cannot run) the tests elsewhere, see DesignerWindowsCompileCheck in the app. -->
+    <IsWindowsBuild Condition="'$(DesignerWindowsCompileCheck)' == 'true'">true</IsWindowsBuild>
+    <EnableWindowsTargeting Condition="'$(DesignerWindowsCompileCheck)' == 'true'">true</EnableWindowsTargeting>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
@@ -19,6 +22,12 @@
     <WindowsPackageType>None</WindowsPackageType>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+
+  <!-- Resource (PRI) indexing runs makepri.exe, a Windows executable. -->
+  <PropertyGroup Condition="'$(DesignerWindowsCompileCheck)' == 'true' And !$([MSBuild]::IsOSPlatform('windows'))">
+    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
+    <AppxGeneratePriEnabled>false</AppxGeneratePriEnabled>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(IsWindowsBuild)' != 'true'">

@@ -39,6 +39,21 @@ namespace MauiDesigner.Host.Protocol
     {
         /// <summary>Selects the innermost element at <c>offset</c> in the document text.</summary>
         public const string SelectAt = "selectAt";
+
+        /// <summary>Wraps the selection in the container named by <c>controlType</c>.</summary>
+        public const string WrapIn = "wrapIn";
+
+        /// <summary>Replaces the selected container with its children.</summary>
+        public const string Unwrap = "unwrap";
+
+        // Rows and columns of the Grid that contains the selected element, relative to the
+        // row or column the element starts in.
+        public const string InsertRowAbove = "insertRowAbove";
+        public const string InsertRowBelow = "insertRowBelow";
+        public const string InsertColumnBefore = "insertColumnBefore";
+        public const string InsertColumnAfter = "insertColumnAfter";
+        public const string DeleteRow = "deleteRow";
+        public const string DeleteColumn = "deleteColumn";
     }
 
     /// <summary>A single message in either direction.</summary>
@@ -194,6 +209,14 @@ namespace MauiDesigner.Host.Protocol
                 ControlType = controlType
             });
 
+        public static string HostWrapIn(string controlType) =>
+            Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.HostCommand,
+                Command = HostCommands.WrapIn,
+                ControlType = controlType
+            });
+
         public static string HostSetProperty(
             string elementId,
             string propertyName,
@@ -317,6 +340,40 @@ namespace MauiDesigner.Host.Protocol
 
         [JsonPropertyName("canDelete")]
         public bool CanDelete { get; set; }
+
+        // Structure commands. Designers before these fields existed do not send them, so
+        // hosts read a missing field as false or empty.
+
+        [JsonPropertyName("canUnwrap")]
+        public bool CanUnwrap { get; set; }
+
+        /// <summary>The containers <c>wrapIn</c> accepts for the selection, in menu order.</summary>
+        [JsonPropertyName("wrapContainers")]
+        public List<DesignerWrapContainer> WrapContainers { get; set; } =
+            new List<DesignerWrapContainer>();
+
+        /// <summary>Whether <c>insertRowAbove</c>/<c>insertRowBelow</c> apply: the selected element is in a Grid.</summary>
+        [JsonPropertyName("canEditGridRows")]
+        public bool CanEditGridRows { get; set; }
+
+        [JsonPropertyName("canEditGridColumns")]
+        public bool CanEditGridColumns { get; set; }
+
+        /// <summary>Whether <c>deleteRow</c> applies: the Grid has more than one row.</summary>
+        [JsonPropertyName("canDeleteGridRow")]
+        public bool CanDeleteGridRow { get; set; }
+
+        [JsonPropertyName("canDeleteGridColumn")]
+        public bool CanDeleteGridColumn { get; set; }
+    }
+
+    public sealed class DesignerWrapContainer
+    {
+        [JsonPropertyName("controlType")]
+        public string ControlType { get; set; } = string.Empty;
+
+        [JsonPropertyName("displayName")]
+        public string DisplayName { get; set; } = string.Empty;
     }
 
     public sealed class DesignerHierarchyItem

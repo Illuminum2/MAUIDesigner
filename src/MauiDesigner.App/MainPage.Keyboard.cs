@@ -1,4 +1,5 @@
 using MauiDesigner.App.Common;
+using MauiDesigner.Core.Documents;
 
 namespace MauiDesigner.App;
 
@@ -10,6 +11,9 @@ public partial class MainPage
 #if WINDOWS
     private Microsoft.UI.Xaml.FrameworkElement? _platformRoot;
     private readonly List<Microsoft.UI.Xaml.Input.KeyboardAccelerator> _keyboardAccelerators = [];
+
+    // RemoveHandler needs the instance AddHandler was given.
+    private Microsoft.UI.Xaml.Input.KeyEventHandler? _nativeKeyDown;
 #elif MACCATALYST
     private DesignerCommandResponder? _commandResponder;
 #endif
@@ -20,9 +24,7 @@ public partial class MainPage
         if (_platformRoot is not null)
         {
             DetachKeyboardAccelerators();
-            _platformRoot.RemoveHandler(
-                Microsoft.UI.Xaml.UIElement.KeyDownEvent,
-                new Microsoft.UI.Xaml.Input.KeyEventHandler(OnNativeKeyDown));
+            _platformRoot.RemoveHandler(Microsoft.UI.Xaml.UIElement.KeyDownEvent, _nativeKeyDown);
             _platformRoot.GotFocus -= OnNativeFocusChanged;
             _platformRoot.LostFocus -= OnNativeFocusChanged;
         }
@@ -32,10 +34,8 @@ public partial class MainPage
         if (Handler?.PlatformView is Microsoft.UI.Xaml.FrameworkElement root)
         {
             _platformRoot = root;
-            root.AddHandler(
-                Microsoft.UI.Xaml.UIElement.KeyDownEvent,
-                new Microsoft.UI.Xaml.Input.KeyEventHandler(OnNativeKeyDown),
-                true);
+            _nativeKeyDown = OnNativeKeyDown;
+            root.AddHandler(Microsoft.UI.Xaml.UIElement.KeyDownEvent, _nativeKeyDown, true);
             root.GotFocus += OnNativeFocusChanged;
             root.LostFocus += OnNativeFocusChanged;
             AttachKeyboardAccelerators(root);
@@ -59,6 +59,9 @@ public partial class MainPage
         _platformRoot?.DispatcherQueue.TryEnqueue(() =>
             _hostBridge.SendTextInputFocusChanged(IsTextInputFocused()));
 
+    // Ctrl shortcuts are keyboard accelerators. They run before KeyDown, which still
+    // reaches this handler (it sees handled events too), so handling them here as well
+    // would paste or duplicate twice.
     private void OnNativeKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
     {
         if (IsTextInputFocused())
@@ -66,33 +69,9 @@ public partial class MainPage
             return;
         }
 
-        bool control = DesignerModifierKeys.IsSelectionModifierPressed();
         bool alt = Microsoft.UI.Input.InputKeyboardSource
             .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-
-        if (control)
-        {
-            switch (e.Key)
-            {
-                case Windows.System.VirtualKey.C:
-                    _workspace.CopySelection();
-                    e.Handled = true;
-                    return;
-                case Windows.System.VirtualKey.X:
-                    _workspace.CutSelection();
-                    e.Handled = true;
-                    return;
-                case Windows.System.VirtualKey.V:
-                    _ = _workspace.Paste();
-                    e.Handled = true;
-                    return;
-                case Windows.System.VirtualKey.D:
-                    _ = _workspace.DuplicateSelection();
-                    e.Handled = true;
-                    return;
-            }
-        }
 
         if (alt && e.Key is Windows.System.VirtualKey.Up or Windows.System.VirtualKey.Down)
         {
@@ -184,7 +163,7 @@ public partial class MainPage
         }
     }
 
-    private bool CanExecuteShortcut(string command)
+    private bool CanExecuteShortcut(string command, string? controlType)
     {
         if (MacDesignerInput.IsTextInputFocused)
         {
@@ -193,6 +172,13 @@ public partial class MainPage
 
         return command switch
         {
+            "wrapIn" => _catalog.Controls.FirstOrDefault(descriptor => descriptor.Id.FullName == controlType) is
+                { } container && _workspace.CanWrapSelection(container),
+            "unwrap" => _workspace.CanUnwrapSelection,
+            "insertRowAbove" or "insertRowBelow" => _workspace.TryGetSelectedGridCell(GridAxis.Row, out _, out _),
+            "insertColumnBefore" or "insertColumnAfter" => _workspace.TryGetSelectedGridCell(GridAxis.Column, out _, out _),
+            "deleteRow" => CanDeleteGridTrack(GridAxis.Row),
+            "deleteColumn" => CanDeleteGridTrack(GridAxis.Column),
             "copy" => _workspace.CanCopy,
             "cut" => _workspace.CanCut,
             "paste" => _workspace.CanPaste,
@@ -204,5 +190,8 @@ public partial class MainPage
             _ => false
         };
     }
+
+    private bool CanDeleteGridTrack(GridAxis axis) =>
+        _workspace.TryGetSelectedGridCell(axis, out DesignerNode? grid, out _) && GridTracks.Count(grid!, axis) > 1;
 #endif
 }

@@ -126,7 +126,7 @@ public partial class MainPage
             return;
         }
 #endif
-        ExecuteDesignerCommand(command.Name);
+        ExecuteDesignerCommand(command.Name, command.ControlType);
     }
 
     private void LoadProjectControls(ProjectControlManifest projectControls)
@@ -388,8 +388,11 @@ public partial class MainPage
         string? elementId,
         string displayName,
         List<DesignerPropertySnapshot> properties,
-        bool canDelete) =>
-        new()
+        bool canDelete)
+    {
+        (bool canEditRows, bool canDeleteRow) = GridTrackCommands(GridAxis.Row);
+        (bool canEditColumns, bool canDeleteColumn) = GridTrackCommands(GridAxis.Column);
+        return new()
         {
             SelectionCount = selectionCount,
             ElementId = elementId,
@@ -401,8 +404,28 @@ public partial class MainPage
             CanCut = _workspace.CanCut,
             CanPaste = _workspace.CanPaste,
             CanDuplicate = _workspace.CanDuplicate,
-            CanDelete = canDelete
+            CanDelete = canDelete,
+            CanUnwrap = _workspace.CanUnwrapSelection,
+            WrapContainers = _workspace.WrapContainers
+                .Where(_workspace.CanWrapSelection)
+                .Select(container => new DesignerWrapContainer
+                {
+                    ControlType = container.Id.FullName,
+                    DisplayName = container.DisplayName
+                })
+                .ToList(),
+            CanEditGridRows = canEditRows,
+            CanEditGridColumns = canEditColumns,
+            CanDeleteGridRow = canDeleteRow,
+            CanDeleteGridColumn = canDeleteColumn
         };
+    }
+
+    /// <summary>Whether rows or columns can be inserted around the selected element, and deleted.</summary>
+    private (bool CanInsert, bool CanDelete) GridTrackCommands(GridAxis axis) =>
+        _workspace.TryGetSelectedGridCell(axis, out DesignerNode? grid, out _)
+            ? (true, GridTracks.Count(grid!, axis) > 1)
+            : (false, false);
 
     private void PublishHierarchySnapshot()
     {

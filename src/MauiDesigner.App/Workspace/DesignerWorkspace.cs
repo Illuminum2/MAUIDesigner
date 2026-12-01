@@ -650,7 +650,8 @@ public sealed class DesignerWorkspace
         return parent is not null && index >= 0;
     }
 
-    private static readonly Type[] WrapContainerTypes =
+    /// <summary>The container types "Wrap in" offers, in menu order.</summary>
+    public static IReadOnlyList<Type> WrapContainerTypes { get; } =
     [
         typeof(Grid),
         typeof(VerticalStackLayout),
