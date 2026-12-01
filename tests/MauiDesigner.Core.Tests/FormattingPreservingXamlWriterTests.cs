@@ -6,8 +6,8 @@ namespace MauiDesigner.Core.Tests;
 
 public sealed class FormattingPreservingXamlWriterTests
 {
-    private const string Maui = "http://schemas.microsoft.com/dotnet/2021/maui";
-    private const string Toolkit = "http://schemas.microsoft.com/dotnet/2022/maui/toolkit";
+    private const string Maui = TestXamlResolver.Maui;
+    private const string Toolkit = TestXamlResolver.Toolkit;
 
     // The `dotnet new maui` page: XML declaration, one attribute per line, an entity reference.
     private const string Page = """
@@ -39,7 +39,7 @@ public sealed class FormattingPreservingXamlWriterTests
 
         """;
 
-    private readonly TestResolver _resolver = new();
+    private readonly TestXamlResolver _resolver = new();
     private readonly DesignerXamlReader _reader = new();
     private readonly FormattingPreservingXamlWriter _writer = new();
 
@@ -267,38 +267,6 @@ public sealed class FormattingPreservingXamlWriterTests
             .Select(pair => $"{pair.Key}={pair.Value.Text}")) +
         "](" + string.Join(";", node.Children.Select(Shape)) + ")";
 
-    private static ControlTypeId Type(string name, string xamlNamespace = Maui) =>
-        new(
-            xamlNamespace == Toolkit ? "CommunityToolkit.Maui" : "Microsoft.Maui.Controls",
-            $"{(xamlNamespace == Toolkit ? "CommunityToolkit.Maui.Views" : "Microsoft.Maui.Controls")}.{name}",
-            xamlNamespace,
-            name);
-
-    private sealed class TestResolver : IXamlTypeResolver
-    {
-        public bool TryResolve(string xamlNamespace, string localName, out XamlTypeResolution? resolution)
-        {
-            bool container = localName is "Grid" or "VerticalStackLayout";
-            bool known = container || localName is "ContentPage" or "ScrollView" or "Label" or
-                "Button" or "Entry" or "AvatarView";
-            if (!known)
-            {
-                resolution = null;
-                return false;
-            }
-
-            resolution = new XamlTypeResolution(
-                Type(localName, xamlNamespace),
-                localName != "ContentPage",
-                localName switch
-                {
-                    "ContentPage" or "ScrollView" => "Content",
-                    "Grid" or "VerticalStackLayout" => "Children",
-                    _ => null
-                },
-                default,
-                container || localName == "ScrollView");
-            return true;
-        }
-    }
+    private static ControlTypeId Type(string name, string xamlNamespace = TestXamlResolver.Maui) =>
+        TestXamlResolver.Type(name, xamlNamespace);
 }

@@ -49,6 +49,8 @@ namespace MauiDesigner.VisualStudio
         private readonly MauiDesignerPackage _package;
         private readonly List<OleDataObject> _toolboxDataObjects = new List<OleDataObject>();
         private ITextBuffer? _textBuffer;
+        private SourceNavigation? _navigation;
+        private int? _pendingCaretOffset;
         private IVsWindowFrame? _registeredFrame;
         private CancellationTokenSource? _bufferReloadCancellation;
         private SelectionContainer? _selectionContainer;
@@ -100,6 +102,7 @@ namespace MauiDesigner.VisualStudio
             _session.ToolboxChanged += OnToolboxChanged;
             _session.SelectionChanged += OnSelectionChanged;
             _session.HierarchyChanged += OnHierarchyChanged;
+            _session.SourceRevealRequested += OnSourceRevealRequested;
             _session.ErrorReported += (_, message) => WriteToOutput(message);
         }
 
@@ -485,6 +488,46 @@ namespace MauiDesigner.VisualStudio
             _textBuffer = adapters.GetDataBuffer(_textLines)
                 ?? throw new InvalidOperationException("The XAML document has no shared text buffer.");
             _textBuffer.Changed += OnTextBufferChanged;
+
+            if (GetService(typeof(SVsTextManager)) is IVsTextManager textManager)
+            {
+                _navigation = new SourceNavigation(
+                    _textLines,
+                    _textBuffer,
+                    adapters,
+                    textManager,
+                    _joinableTaskFactory,
+                    OnCaretMoved);
+                _navigation.Attach();
+            }
+        }
+
+        /// <summary>
+        /// The user moved the caret in a XAML view of this document. While a buffer reload is
+        /// pending, the offset follows that reload so it matches the designer's text.
+        /// </summary>
+        private void OnCaretMoved(int offset)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (_bufferReloadCancellation is not null)
+            {
+                _pendingCaretOffset = offset;
+                return;
+            }
+
+            _session.SelectAt(offset);
+        }
+
+        private void OnSourceRevealRequested(object sender, DesignerSourceRange range)
+        {
+            _joinableTaskFactory.RunAsync(async () =>
+            {
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+                if (Volatile.Read(ref _disposed) == 0)
+                {
+                    _navigation?.Reveal(range.Start, range.End);
+                }
+            }).FileAndForget("vs/mauidesigner/reveal");
         }
 
         private void OnDesignerEdited(object sender, DesignerDocumentChangedEventArgs args)
@@ -567,8 +610,17 @@ namespace MauiDesigner.VisualStudio
                     System.Runtime.InteropServices.Marshal.Copy(bytes, 0, buffer, bytes.Length);
                     System.Runtime.InteropServices.Marshal.WriteInt16(buffer, bytes.Length, 0);
 
-                    ErrorHandler.ThrowOnFailure(_textLines.ReplaceLines(
+                    // The caret moves with the replaced text; that is not the user navigating.
+                    void Replace() => ErrorHandler.ThrowOnFailure(_textLines.ReplaceLines(
                         0, 0, lineCount - 1, lastLineLength, buffer, xaml.Length, null));
+                    if (_navigation is null)
+                    {
+                        Replace();
+                    }
+                    else
+                    {
+                        _navigation.WithoutCaretEvents(Replace);
+                    }
                 }
                 finally
                 {
@@ -606,6 +658,11 @@ namespace MauiDesigner.VisualStudio
                         Volatile.Read(ref _disposed) == 0)
                     {
                         _session.OpenDocument(ReadBuffer(), _documentMoniker);
+                        if (_pendingCaretOffset is int offset)
+                        {
+                            _pendingCaretOffset = null;
+                            _session.SelectAt(offset);
+                        }
                     }
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -750,6 +807,9 @@ namespace MauiDesigner.VisualStudio
             var cancellation = Interlocked.Exchange(ref _bufferReloadCancellation, null);
             cancellation?.Cancel();
             cancellation?.Dispose();
+
+            _navigation?.Dispose();
+            _navigation = null;
 
             if (_textBuffer is not null)
             {

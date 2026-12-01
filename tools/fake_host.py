@@ -211,6 +211,29 @@ def check_project_controls(connection, directory):
     connection.send({"type": "document.applied", "revision": undone["revision"]})
 
 
+def check_source_navigation(connection, text):
+    """selectAt and designer.revealSource (PROTOCOL.md section 6) against the host's text."""
+    connection.drain(1.0)
+    entry = text.find("<Entry")
+    check(entry >= 0, "the page has an <Entry> to navigate to")
+    connection.send({"type": "host.command", "command": "selectAt", "offset": entry + 3})
+    selected = connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("selectionCount") == 1,
+        "selectAt to select an element")
+    check(selected["selection"]["displayName"] == "Entry", "selectAt selected the element at the caret")
+    after = connection.drain(1.5)
+    check(not any(m.get("type") == "designer.revealSource" for m in after),
+          "selectAt does not reveal the source back to the host")
+
+    hierarchy = [m for m in after if m.get("type") == "designer.hierarchyChanged"][-1]["hierarchyItems"]
+    target = next(item for item in hierarchy if item["displayName"] == "Label" and not item["isSelected"])
+    connection.send({"type": "host.command", "command": "selectElement", "elementId": target["elementId"]})
+    reveal = connection.expect(of_type("designer.revealSource"), "selectElement to reveal the source")
+    start, end = reveal["sourceRange"]["start"], reveal["sourceRange"]["end"]
+    check(text.startswith("<Label", start) and text[end - 1] == ">" and text.count("<", start, end) >= 1,
+          f"revealSource points at a <Label> element ({start}..{end})")
+
+
 def acknowledge_changes(connection, messages):
     """Acks every document.changed in messages, returning the newest one."""
     changes = [message for message in messages if message.get("type") == "document.changed"]
@@ -309,6 +332,10 @@ def run(args):
         inserted = expect_document_change(
             connection, "insertControl produced document.changed with a new Button",
             lambda text: text.count("<Button") == base_buttons + 1)
+        revealed = connection.expect(of_type("designer.revealSource"), "the inserted control to be revealed", 3)
+        start = revealed["sourceRange"]["start"]
+        check(inserted["xaml"].startswith("<Button", start),
+              "the inserted Button is revealed in the text sent just before")
         retried = connection.expect(
             lambda message: message.get("type") == "document.changed", "an unacknowledged change to be resent", 3)
         check(retried["revision"] == inserted["revision"], "unacknowledged change is resent with the same revision")
@@ -326,6 +353,9 @@ def run(args):
             connection, "undo produced document.changed without the new Button",
             lambda text: text.count("<Button") == base_buttons)
         connection.send({"type": "document.applied", "revision": undone["revision"]})
+
+        if "<Entry" in undone["xaml"]:
+            check_source_navigation(connection, undone["xaml"])
 
         if args.fixture_dir:
             check_project_controls(connection, args.fixture_dir)

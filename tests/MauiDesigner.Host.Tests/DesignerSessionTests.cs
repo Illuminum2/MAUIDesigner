@@ -36,6 +36,43 @@ namespace MauiDesigner.Host.Tests
             });
 
         [Fact]
+        public void Caret_offsets_go_out_only_once_the_designer_is_ready()
+        {
+            var session = CreateSession();
+
+            session.SelectAt(5);
+            Assert.Empty(_posted);
+
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+            _posted.Clear();
+            session.SelectAt(42);
+
+            DesignerMessage command = Assert.Single(Posted());
+            Assert.Equal(MessageTypes.HostCommand, command.Type);
+            Assert.Equal(HostCommands.SelectAt, command.Command);
+            Assert.Equal(42, command.Offset);
+        }
+
+        [Fact]
+        public void Reveal_requests_are_raised_with_their_range()
+        {
+            var session = CreateSession();
+            DesignerSourceRange? revealed = null;
+            session.SourceRevealRequested += (_, range) => revealed = range;
+
+            session.HandleMessage(DesignerProtocol.Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.DesignerRevealSource,
+                SourceRange = new DesignerSourceRange { Start = 10, End = 30 }
+            }));
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerRevealSource));
+
+            Assert.NotNull(revealed);
+            Assert.Equal(10, revealed!.Start);
+            Assert.Equal(30, revealed.End);
+        }
+
+        [Fact]
         public void Opening_a_document_before_the_designer_is_ready_replays_it()
         {
             var session = CreateSession();

@@ -52,7 +52,7 @@ public sealed class FormattingPreservingXamlWriter
             XamlReadResult source = _reader.Read(baselineXaml, resolver, readElements);
             var baselineElements = new Dictionary<ElementId, XElement>();
             if (!source.Success ||
-                !Equivalent(
+                !DesignerDocumentMatcher.Equivalent(
                     source.Document!,
                     baselineDocument,
                     (read, baseline) => baselineElements[baseline.Id] = readElements[read.Id]))
@@ -62,7 +62,7 @@ public sealed class FormattingPreservingXamlWriter
 
             string patched = new Patcher(baselineXaml, baselineDocument, document, baselineElements).Render();
             XamlReadResult check = _reader.Read(patched, resolver);
-            return check.Success && Equivalent(check.Document!, document, null) ? patched : null;
+            return check.Success && DesignerDocumentMatcher.Equivalent(check.Document!, document, null) ? patched : null;
         }
         catch (Exception exception) when (
             exception is InvalidOperationException or ArgumentException or XmlException or
@@ -70,106 +70,6 @@ public sealed class FormattingPreservingXamlWriter
         {
             return null;
         }
-    }
-
-    private static bool Equivalent(
-        DesignerDocument read,
-        DesignerDocument expected,
-        Action<DesignerNode, DesignerNode>? onPair)
-    {
-        foreach ((string prefix, string uri) in expected.Namespaces)
-        {
-            if (!read.Namespaces.TryGetValue(prefix, out string? readUri) || readUri != uri)
-            {
-                return false;
-            }
-        }
-
-        if ((read.XamlMetadata is null) != (expected.XamlMetadata is null))
-        {
-            return false;
-        }
-
-        if (read.XamlMetadata is { } readMetadata)
-        {
-            XamlDocumentMetadata expectedMetadata = expected.XamlMetadata!;
-            if (readMetadata.WrapperType.Key != expectedMetadata.WrapperType.Key ||
-                !SameAttributes(readMetadata.Attributes, expectedMetadata.Attributes) ||
-                !SameFragments(readMetadata.BeforeContent, expectedMetadata.BeforeContent) ||
-                !SameFragments(readMetadata.AfterContent, expectedMetadata.AfterContent))
-            {
-                return false;
-            }
-        }
-
-        return Equivalent(read.Root, expected.Root, onPair);
-    }
-
-    private static bool Equivalent(
-        DesignerNode read,
-        DesignerNode expected,
-        Action<DesignerNode, DesignerNode>? onPair)
-    {
-        if (read.ControlType.Key != expected.ControlType.Key ||
-            read.ParentPropertyName != expected.ParentPropertyName ||
-            read.Children.Length != expected.Children.Length ||
-            !SameAttributes(
-                DesignerXamlWriter.EffectiveAttributes(read),
-                DesignerXamlWriter.EffectiveAttributes(expected)) ||
-            !SameFragments(read.PreservedContent, expected.PreservedContent))
-        {
-            return false;
-        }
-
-        onPair?.Invoke(read, expected);
-        for (int index = 0; index < read.Children.Length; index++)
-        {
-            if (!Equivalent(read.Children[index], expected.Children[index], onPair))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool SameAttributes(
-        IReadOnlyDictionary<string, DesignerValue> left,
-        IReadOnlyDictionary<string, DesignerValue> right) =>
-        left.Count == right.Count &&
-        left.All(pair => right.TryGetValue(pair.Key, out DesignerValue? value) && value.Text == pair.Value.Text);
-
-    private static bool SameFragments(
-        ImmutableArray<XamlSyntaxFragment> left,
-        ImmutableArray<XamlSyntaxFragment> right)
-    {
-        if (left.Length != right.Length)
-        {
-            return false;
-        }
-
-        for (int index = 0; index < left.Length; index++)
-        {
-            if (left[index].Xml != right[index].Xml &&
-                !XNode.DeepEquals(WithoutNamespaceDeclarations(left[index]), WithoutNamespaceDeclarations(right[index])))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    // Fragments serialized from different places repeat the namespace declarations in scope.
-    private static XElement WithoutNamespaceDeclarations(XamlSyntaxFragment fragment)
-    {
-        XElement element = XElement.Parse(fragment.Xml, LoadOptions.PreserveWhitespace);
-        foreach (XElement descendant in element.DescendantsAndSelf())
-        {
-            descendant.Attributes().Where(attribute => attribute.IsNamespaceDeclaration).Remove();
-        }
-
-        return element;
     }
 
     private sealed class Patcher
@@ -215,8 +115,8 @@ public sealed class FormattingPreservingXamlWriter
                 XamlDocumentMetadata newMetadata = _new.XamlMetadata ??
                     throw new InvalidOperationException("The page wrapper was removed.");
                 if (oldMetadata.WrapperType.Key != newMetadata.WrapperType.Key ||
-                    !SameFragments(oldMetadata.BeforeContent, newMetadata.BeforeContent) ||
-                    !SameFragments(oldMetadata.AfterContent, newMetadata.AfterContent))
+                    !DesignerDocumentMatcher.SameFragments(oldMetadata.BeforeContent, newMetadata.BeforeContent) ||
+                    !DesignerDocumentMatcher.SameFragments(oldMetadata.AfterContent, newMetadata.AfterContent))
                 {
                     throw new InvalidOperationException("The page wrapper changed.");
                 }

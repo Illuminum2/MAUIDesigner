@@ -46,6 +46,9 @@ namespace MauiDesigner.Host.Protocol
 
         public event EventHandler<IReadOnlyList<DesignerHierarchyItem>>? HierarchyChanged;
 
+        /// <summary>The user selected an element in the designer; show this range of the document text.</summary>
+        public event EventHandler<DesignerSourceRange>? SourceRevealRequested;
+
         /// <summary>
         /// Queues (or sends, once the designer is ready) the document to edit.
         /// </summary>
@@ -66,6 +69,18 @@ namespace MauiDesigner.Host.Protocol
         }
 
         /// <summary>Pushes control manifests generated from the project's NuGet packages.</summary>
+        /// <summary>
+        /// Asks the designer to select the element at a caret offset in the document text.
+        /// Ignored until the designer is ready: a stale caret position is not worth queueing.
+        /// </summary>
+        public void SelectAt(int offset)
+        {
+            if (_designerReady)
+            {
+                _post(DesignerProtocol.HostSelectAt(offset));
+            }
+        }
+
         public void PushManifests(ProjectControlManifest projectControls)
         {
             _post(DesignerProtocol.ManifestsPush(projectControls));
@@ -184,6 +199,14 @@ namespace MauiDesigner.Host.Protocol
                     if (message.HierarchyItems is not null)
                     {
                         HierarchyChanged?.Invoke(this, message.HierarchyItems);
+                    }
+
+                    break;
+
+                case MessageTypes.DesignerRevealSource:
+                    if (message.SourceRange is not null)
+                    {
+                        SourceRevealRequested?.Invoke(this, message.SourceRange);
                     }
 
                     break;

@@ -6,4 +6,5 @@ public sealed record HostedDesignerCommand(
     string? ControlType = null,
     string? ElementId = null,
     string? PropertyName = null,
-    string? Value = null);
+    string? Value = null,
+    int? Offset = null);

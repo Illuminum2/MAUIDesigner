@@ -26,6 +26,7 @@ import dev.mauidesigner.rider.protocol.HierarchyItem
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxItem
 import dev.mauidesigner.rider.session.DesignerSession
+import dev.mauidesigner.rider.session.DocumentAccess
 import dev.mauidesigner.rider.session.ManifestCli
 import dev.mauidesigner.rider.session.SessionListener
 import dev.mauidesigner.rider.session.SessionState
@@ -51,8 +52,9 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
     var session: DesignerSession? = null
         private set
 
-    /** Child disposable holding the current session's document listener. */
+    /** Child disposable holding the current session's document and caret listeners. */
     private var sessionDisposable: Disposable? = null
+    private var navigator: SourceNavigator? = null
     private var manifestFile: Path? = null
     private var started = false
     private var toolWindowsShown = false
@@ -231,9 +233,15 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
             MauiNotifications.notify(project, failure, NotificationType.WARNING, withSettingsLink = false)
         }
 
+        val navigator = SourceNavigator(project, file, doc)
+        this.navigator = navigator
+        val documentAccess = IdeDocumentAccess(project, doc)
         val newSession = DesignerSession(
             xamlPath = file.path,
-            document = IdeDocumentAccess(project, doc),
+            // The caret moves when a designer edit is applied; that is not the user navigating.
+            document = object : DocumentAccess by documentAccess {
+                override fun replaceText(text: String) = navigator.withoutCaretEvents { documentAccess.replaceText(text) }
+            },
             ui = EdtExecutor,
             scheduler = AppScheduler,
             listener = Listener(),
@@ -253,6 +261,7 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
                 }
             }
         }, disposable)
+        navigator.listenToCaret(disposable, newSession::onCaretMoved)
 
         try {
             view.setStatus("Starting the designer…", busy = true)
@@ -320,6 +329,13 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
             view.showError(message, settingsLink = false)
         }
 
+        override fun revealSource(start: Int, end: Int) {
+            if (disposed) return
+            // On Windows the designer is embedded in its tab, so stay there; on macOS it is
+            // a separate window and the tab only shows status, so show the XAML instead.
+            navigator?.reveal(start, end, showTextEditor = !SystemInfo.isWindows)
+        }
+
         override fun processExited(exitCode: Int, stderrTail: List<String>) {
             val tail = stderrTail.takeLast(8).joinToString("\n")
             view.showError(
@@ -342,6 +358,8 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
         embedder?.detach()
         sessionDisposable?.let(Disposer::dispose)
         sessionDisposable = null
+        navigator?.clearHighlight()
+        navigator = null
         session?.close(CLOSE_TIMEOUT_MILLIS)
         session = null
         manifestFile?.let { try { Files.deleteIfExists(it) } catch (_: Exception) { } }

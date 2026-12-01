@@ -88,11 +88,14 @@ ignored.
 | `designer.hierarchyChanged` | `hierarchyItems: [{elementId, parentElementId?, displayName, depth, childCount, isSelected, canMoveUp, canMoveDown, canDelete}]` | Flat, depth-ordered element tree. |
 | `designer.closed` | `requestId`, `xaml?` | Reply to `host.close` with the final XAML. |
 | `designer.error` | `message` | Error to show in the host. |
+| `designer.revealSource` | `sourceRange: {start, end}` | The user selected an element in the designer (canvas, designer hierarchy, or the host's `selectElement`). The host shows `[start, end)` of the document text: moves the caret to `start`, scrolls it into view and may highlight the range. Not sent for selections caused by `selectAt`, `document.load` or the designer's own XAML panel, so the caret never jumps while the user types. Sent once the text that contains the element has been sent (after the `document.changed` of an edit that created it). |
 
 ### `host.command` names
 
 `insertControl` (`controlType`), `setProperty` (`elementId`, `propertyName`, `value`),
 `selectElement` (`elementId`), `reparentElement` (`elementId`, `value` = new parent id),
+`selectAt` (`offset`: the caret offset in the document text; selects the innermost element
+whose extent contains it, without a `designer.revealSource` back),
 `selectAll`, `copy`, `cut`, `paste`,
 `duplicate`, `undo`, `redo`, `moveUp`, `moveDown`, `delete`, `zoomOut`, `zoomIn`,
 `zoomFit`, `zoomReset`, `toggleSnap`, `toggleGrid`, `toggleRulers`, `loadControls`,
@@ -186,3 +189,20 @@ takes a while (NuGet restore and an app build); later calls are cache hits (~0.1
   companion window titled `MAUI Designer — <file name>`; the IDE tab shows the session
   status, toolbar commands and a "Show designer window" button that sends `host.activate`.
   Hierarchy and Properties are mirrored in Rider tool windows from the snapshot messages.
+
+## 6. Source navigation
+
+Offsets in `designer.revealSource` and `selectAt` are UTF-16 code-unit offsets into the
+document text exactly as the host last sent it (`document.load`) or received it
+(`document.changed`). The designer computes them from that text
+(`MauiDesigner.Core.Xaml.XamlSourceMap`); an element's extent runs from its `<` to the end
+of its end tag (or `/>`).
+
+A host should:
+
+- send `selectAt` when the user moves the caret (debounced), but only after any pending
+  `document.load`, so the offset refers to text the designer has;
+- ignore caret moves it caused itself (applying `document.changed`, handling
+  `designer.revealSource`);
+- check that the range is still valid in its current text (inside the document and
+  starting at `<`) before navigating, and skip it otherwise.

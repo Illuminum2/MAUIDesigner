@@ -31,6 +31,14 @@ namespace MauiDesigner.Host.Protocol
         public const string DesignerToolboxChanged = "designer.toolboxChanged";
         public const string DesignerSelectionChanged = "designer.selectionChanged";
         public const string DesignerHierarchyChanged = "designer.hierarchyChanged";
+        public const string DesignerRevealSource = "designer.revealSource";
+    }
+
+    /// <summary>The <c>host.command</c> names a designer understands (docs/PROTOCOL.md section 3).</summary>
+    public static class HostCommands
+    {
+        /// <summary>Selects the innermost element at <c>offset</c> in the document text.</summary>
+        public const string SelectAt = "selectAt";
     }
 
     /// <summary>A single message in either direction.</summary>
@@ -122,6 +130,28 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("value")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Value { get; set; }
+
+        [JsonPropertyName("offset")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Offset { get; set; }
+
+        [JsonPropertyName("sourceRange")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DesignerSourceRange? SourceRange { get; set; }
+    }
+
+    /// <summary>
+    /// An element's extent <c>[start, end)</c> in the document text, in UTF-16 code units —
+    /// the same offsets as the text the host sent in <c>document.load</c> or received in
+    /// <c>document.changed</c>.
+    /// </summary>
+    public sealed class DesignerSourceRange
+    {
+        [JsonPropertyName("start")]
+        public int Start { get; set; }
+
+        [JsonPropertyName("end")]
+        public int End { get; set; }
     }
 
     /// <summary>Builds and parses <see cref="DesignerMessage"/> payloads.</summary>
@@ -187,6 +217,14 @@ namespace MauiDesigner.Host.Protocol
                 Command = command,
                 ElementId = elementId,
                 Value = targetElementId
+            });
+
+        public static string HostSelectAt(int offset) =>
+            Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.HostCommand,
+                Command = HostCommands.SelectAt,
+                Offset = offset
             });
 
         public static string DocumentApplied(long revision) =>

@@ -39,6 +39,11 @@ public partial class MainPage : ContentPage
     private readonly PendingXamlRenderBatch _pendingRender = new();
     private bool _hierarchyDirty = true;
     private bool _hostDocumentLoaded;
+
+    // A selection made in the designer is revealed in the IDE's XAML once the text that
+    // contains it has been written; selections that follow the IDE caret are not.
+    private bool _revealPending;
+    private bool _selectingFromSource;
     private readonly HashSet<ElementId> _collapsedHierarchyNodes = [];
     private double _leftSidebarStartWidth;
     private double _rightSidebarStartWidth;
@@ -608,6 +613,60 @@ public partial class MainPage : ContentPage
         PublishSelectionSnapshot();
         PublishHierarchySnapshot();
         ScheduleSelectionRefresh();
+        _revealPending = !_selectingFromSource && !_applyingLiveXaml;
+        RevealSelectionInSource();
+    }
+
+    /// <summary>
+    /// Sends <c>designer.revealSource</c> for a pending selection, or keeps it pending until
+    /// the host's text contains the selected element (after the next <see cref="RefreshXaml"/>).
+    /// </summary>
+    private void RevealSelectionInSource()
+    {
+        if (!_revealPending)
+        {
+            return;
+        }
+
+        if (!_hostBridge.IsHosted || !_hostDocumentLoaded || _workspace.SelectionCount != 1)
+        {
+            _revealPending = false;
+            return;
+        }
+
+        XamlSourceMap? map = _xamlWorkspace.SourceMap(_workspace.Session.Current);
+        if (map is null)
+        {
+            return;
+        }
+
+        _revealPending = false;
+        if (map.TryGetRange(_workspace.SelectedId, out XamlSourceRange range))
+        {
+            _hostBridge.SendRevealSource(range.Start, range.End);
+        }
+    }
+
+    /// <summary>Selects the element at a caret offset in the host's XAML text.</summary>
+    private void SelectSourceOffset(int? offset)
+    {
+        if (offset is not int value || !_hostDocumentLoaded ||
+            _xamlWorkspace.SourceMap(_workspace.Session.Current)?.FindElementAt(value) is not ElementId id ||
+            (_workspace.SelectionCount == 1 && _workspace.SelectedId == id))
+        {
+            return;
+        }
+
+        _selectingFromSource = true;
+        try
+        {
+            _workspace.Select(id);
+            FocusCanvasElement(id);
+        }
+        finally
+        {
+            _selectingFromSource = false;
+        }
     }
 
     private void OnInteractionChanged(object? sender, EventArgs e) =>
@@ -695,6 +754,7 @@ public partial class MainPage : ContentPage
         if (_hostDocumentLoaded)
         {
             _hostBridge.SendDocumentChanged(xaml);
+            RevealSelectionInSource();
         }
     }
 
@@ -731,6 +791,12 @@ public partial class MainPage : ContentPage
             if (command.Name is "selectElement" or "reparentElement")
             {
                 ExecuteHierarchyCommand(command);
+                return;
+            }
+
+            if (command.Name == HostCommands.SelectAt)
+            {
+                SelectSourceOffset(command.Offset);
                 return;
             }
 

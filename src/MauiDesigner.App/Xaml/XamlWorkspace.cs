@@ -15,6 +15,11 @@ public sealed class XamlWorkspace
     private string? _baselineXaml;
     private DesignerDocument? _baselineDocument;
 
+    // The source map for the baseline text and a document, cached until either changes.
+    private string? _sourceMapXaml;
+    private DesignerDocument? _sourceMapDocument;
+    private XamlSourceMap? _sourceMap;
+
     public XamlWorkspace(MauiDesigner.Core.Xaml.IXamlTypeResolver resolver)
     {
         _resolver = resolver;
@@ -53,5 +58,32 @@ public sealed class XamlWorkspace
         }
 
         return xaml;
+    }
+
+    /// <summary>
+    /// Where the elements of <paramref name="document"/> are in the last XAML text read or
+    /// written — the text the IDE host has. <c>null</c> until that text renders the document.
+    /// </summary>
+    public XamlSourceMap? SourceMap(DesignerDocument document)
+    {
+        string? baselineXaml;
+        lock (_baselineGate)
+        {
+            baselineXaml = _baselineXaml;
+            if (ReferenceEquals(_sourceMapXaml, baselineXaml) && ReferenceEquals(_sourceMapDocument, document))
+            {
+                return _sourceMap;
+            }
+        }
+
+        XamlSourceMap? map = baselineXaml is null ? null : XamlSourceMap.Create(baselineXaml, document, _resolver);
+        lock (_baselineGate)
+        {
+            _sourceMapXaml = baselineXaml;
+            _sourceMapDocument = document;
+            _sourceMap = map;
+        }
+
+        return map;
     }
 }

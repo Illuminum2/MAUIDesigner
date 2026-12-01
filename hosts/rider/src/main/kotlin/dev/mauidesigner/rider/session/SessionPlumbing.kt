@@ -35,6 +35,8 @@ interface SessionListener {
     fun selectionChanged(selection: SelectionSnapshot) {}
     fun hierarchyChanged(items: List<HierarchyItem>) {}
     fun designerError(message: String) {}
+    /** The user selected an element in the designer; show `[start, end)` of the document text. */
+    fun revealSource(start: Int, end: Int) {}
     fun processExited(exitCode: Int, stderrTail: List<String>) {}
 }
 

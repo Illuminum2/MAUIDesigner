@@ -123,6 +123,7 @@ class ProtocolTest {
             HostCommand("setProperty", elementId = "e1", propertyName = "Text", value = null),
             HostCommand("reparentElement", elementId = "e1", value = "e0"),
             HostCommand("zoomFit"),
+            HostCommand("selectAt", offset = 128),
             HostClose("0123abcd"),
             HostActivate,
             DesignerReady,
@@ -140,6 +141,7 @@ class ProtocolTest {
             DesignerClosed("0123abcd", "<ContentPage />"),
             DesignerClosed("0123abcd", null),
             DesignerError("Boom"),
+            RevealSource(96, 131),
         )
     }
 }

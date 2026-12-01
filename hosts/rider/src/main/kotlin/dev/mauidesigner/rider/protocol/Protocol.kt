@@ -28,6 +28,7 @@ object MessageTypes {
     const val HIERARCHY_CHANGED = "designer.hierarchyChanged"
     const val DESIGNER_CLOSED = "designer.closed"
     const val DESIGNER_ERROR = "designer.error"
+    const val REVEAL_SOURCE = "designer.revealSource"
 }
 
 sealed interface Message {
@@ -59,6 +60,7 @@ data class HostCommand(
     val elementId: String? = null,
     val propertyName: String? = null,
     val value: String? = null,
+    val offset: Int? = null,
 ) : Message {
     override val type get() = MessageTypes.HOST_COMMAND
 }
@@ -109,6 +111,11 @@ data class DesignerError(val message: String) : Message {
     override val type get() = MessageTypes.DESIGNER_ERROR
 }
 
+/** Show `[start, end)` of the document text: the user selected that element in the designer. */
+data class RevealSource(val start: Int, val end: Int) : Message {
+    override val type get() = MessageTypes.REVEAL_SOURCE
+}
+
 /** A well-formed message whose `type` this host does not know; callers ignore it. */
 data class UnknownMessage(override val type: String) : Message
 
@@ -118,6 +125,7 @@ object Commands {
     const val SET_PROPERTY = "setProperty"
     const val SELECT_ELEMENT = "selectElement"
     const val REPARENT_ELEMENT = "reparentElement"
+    const val SELECT_AT = "selectAt"
     const val SELECT_ALL = "selectAll"
     const val COPY = "copy"
     const val CUT = "cut"
@@ -168,6 +176,7 @@ object Protocol {
                 o.putIfNotNull("elementId", message.elementId)
                 o.putIfNotNull("propertyName", message.propertyName)
                 o.putIfNotNull("value", message.value)
+                message.offset?.let { o.addProperty("offset", it) }
             }
             is HostClose -> o.addProperty("requestId", message.requestId)
             HostActivate, DesignerReady, ManifestsRequest -> Unit
@@ -188,6 +197,10 @@ object Protocol {
                 o.putIfNotNull("xaml", message.xaml)
             }
             is DesignerError -> o.addProperty("message", message.message)
+            is RevealSource -> o.add("sourceRange", JsonObject().apply {
+                addProperty("start", message.start)
+                addProperty("end", message.end)
+            })
             is UnknownMessage -> Unit
         }
         return gson.toJson(o)
@@ -226,6 +239,7 @@ object Protocol {
             elementId = o.str("elementId"),
             propertyName = o.str("propertyName"),
             value = o.str("value"),
+            offset = o.long("offset")?.toInt(),
         )
         MessageTypes.HOST_CLOSE -> HostClose(o.str("requestId") ?: "")
         MessageTypes.HOST_ACTIVATE -> HostActivate
@@ -241,6 +255,10 @@ object Protocol {
         MessageTypes.HIERARCHY_CHANGED -> HierarchyChanged(o.objects("hierarchyItems").map(::decodeHierarchyItem))
         MessageTypes.DESIGNER_CLOSED -> DesignerClosed(o.str("requestId"), o.str("xaml"))
         MessageTypes.DESIGNER_ERROR -> DesignerError(o.str("message") ?: "Unknown designer error")
+        MessageTypes.REVEAL_SOURCE -> {
+            val range = o.get("sourceRange") as? JsonObject
+            if (range == null) UnknownMessage(type) else RevealSource(range.int("start"), range.int("end"))
+        }
         else -> UnknownMessage(type)
     }
 

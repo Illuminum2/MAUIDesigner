@@ -133,6 +133,13 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             Xaml = xaml
         });
 
+    public void SendRevealSource(int start, int end) =>
+        Enqueue(new DesignerMessage
+        {
+            Type = MessageTypes.DesignerRevealSource,
+            SourceRange = new DesignerSourceRange { Start = start, End = end }
+        });
+
     public void SendError(string message) =>
         Enqueue(new DesignerMessage { Type = MessageTypes.DesignerError, Message = message });
 
@@ -267,7 +274,8 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
                         message.ControlType,
                         message.ElementId,
                         message.PropertyName,
-                        message.Value));
+                        message.Value,
+                        message.Offset));
             }
             else if (message?.Type == MessageTypes.ManifestsPush)
             {

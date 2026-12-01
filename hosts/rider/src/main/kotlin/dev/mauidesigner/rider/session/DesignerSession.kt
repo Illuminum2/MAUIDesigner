@@ -21,6 +21,7 @@ import dev.mauidesigner.rider.protocol.ManifestsPush
 import dev.mauidesigner.rider.protocol.ManifestsRequest
 import dev.mauidesigner.rider.protocol.Message
 import dev.mauidesigner.rider.protocol.Protocol
+import dev.mauidesigner.rider.protocol.RevealSource
 import dev.mauidesigner.rider.protocol.SelectionChanged
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxChanged
@@ -45,6 +46,7 @@ class DesignerSession(
     private val listener: SessionListener,
     private val log: SessionLog = SessionLog.None,
     private val debounceMillis: Long = 250,
+    private val caretDebounceMillis: Long = 150,
 ) {
     val sync = DocumentSync(HOST_KIND, ::post)
 
@@ -76,6 +78,8 @@ class DesignerSession(
     @Volatile
     private var process: DesignerProcess? = null
     private var pendingFlush: Cancellable? = null
+    private var pendingCaret: Cancellable? = null
+    private var caretOffset: Int? = null
     private val queuedCommands = ArrayList<Message>()
     private val closeGate = Any()
     private var pendingClose: Pair<String, CompletableFuture<String?>>? = null
@@ -136,6 +140,31 @@ class DesignerSession(
 
     fun activateDesignerWindow() = post(HostActivate)
 
+    /**
+     * The user moved the caret in the XAML editor (on the UI thread). After a pause the
+     * designer selects the element there (`selectAt`); while a host edit is waiting to be
+     * sent, the offset goes out right after that `document.load` so it matches the
+     * designer's text. Not queued while disconnected: a stale caret position is useless.
+     */
+    fun onCaretMoved(offset: Int) {
+        if (closed) return
+        caretOffset = offset
+        pendingCaret?.cancel()
+        pendingCaret = scheduler.schedule(caretDebounceMillis) {
+            ui.execute {
+                pendingCaret = null
+                sendCaretOffset()
+            }
+        }
+    }
+
+    private fun sendCaretOffset() {
+        if (closed || pendingFlush != null) return
+        val offset = caretOffset ?: return
+        caretOffset = null
+        if (handshakeDone) connection?.send(Protocol.encode(HostCommand(Commands.SELECT_AT, offset = offset)))
+    }
+
     val designerPid: Long? get() = process?.pid
 
     /**
@@ -161,6 +190,7 @@ class DesignerSession(
             ui.execute {
                 pendingFlush = null
                 if (!closed) sync.flushHostEdit(document.text())
+                sendCaretOffset()
             }
         }
     }
@@ -229,6 +259,7 @@ class DesignerSession(
                 log.warn("MAUI Designer error: ${message.message}")
                 listener.designerError(message.message)
             }
+            is RevealSource -> listener.revealSource(message.start, message.end)
             else -> Unit
         }
     }
@@ -257,6 +288,8 @@ class DesignerSession(
         val hadPendingHostEdit = sync.beginClose()
         pendingFlush?.cancel()
         pendingFlush = null
+        pendingCaret?.cancel()
+        pendingCaret = null
         val finalXaml = if (handshakeDone && process?.isAlive != false) requestFinalXaml(timeoutMillis) else null
         closed = true
         try {

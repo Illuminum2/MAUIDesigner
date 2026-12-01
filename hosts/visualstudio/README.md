@@ -58,4 +58,6 @@ repository root cover them.
 This fork has not been built, installed or run in Visual Studio yet (no Windows machine
 was available). In particular untested: VSIX packaging, the published designer in
 `native/`, window embedding, the named-pipe session against the renamed designer, and the
-project-specific host build on Windows.
+project-specific host build on Windows, and source navigation (`Editor/SourceNavigation.cs`:
+designer selection moves the caret in XAML text views of the same buffer; their caret moves
+send `selectAt`).

@@ -62,6 +62,12 @@ shows its window, and keeps the XAML document and the designer in sync.
 The designer reconnects every second if the connection drops; the host replays the
 current document. Details: [`PROTOCOL.md`](PROTOCOL.md).
 
+Selection and the text caret are linked both ways (PROTOCOL.md section 6). The designer
+knows where each element sits in the text the host has (`XamlSourceMap`, built on the same
+source positions the formatting-preserving writer patches), sends `designer.revealSource`
+for selections the user makes in the designer, and answers the host's `selectAt` caret
+offsets by selecting the innermost element there.
+
 ## Windows: embedding. macOS: companion window
 
 - **Windows.** The host takes the designer's top-level window, removes its caption and

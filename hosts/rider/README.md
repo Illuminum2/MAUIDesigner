@@ -44,6 +44,8 @@ disabled so no IDE is started during the build.
 | dotnet | `DOTNET_ROOT`, `PATH`, `/usr/local/share/dotnet/dotnet`, `~/.dotnet/dotnet` (Windows: `C:\Program Files\dotnet\dotnet.exe`). |
 | Development root | Default: the checkout the plugin was built from (written into the plugin by the Gradle build). |
 | Bring the designer window to the front when its tab is selected | macOS only, default on. |
+| Show the element selected in the designer in the XAML editor | Default on. |
+| Select the element at the XAML caret in the designer | Default on. |
 
 Each path field shows what is currently resolved. A missing designer shows an error banner in the
 tab and a notification with an **Open settings** link. A missing CLI or `dotnet` is a warning: the
@@ -67,6 +69,11 @@ designer still starts, with the built-in controls only.
 - A designer edit is one undoable command **"MAUI Designer edit"** on the XAML document (only the
   changed range is replaced, so carets and folding in the text tab survive). Typing in the text tab
   updates the designer 250 ms after the last keystroke.
+- **Source navigation**: selecting an element in the designer (canvas, its hierarchy, or the
+  MAUI Hierarchy tool window) moves the XAML caret to that element and highlights its start tag;
+  on macOS the file switches from the designer tab to the XAML editor. Moving the caret in the
+  XAML selects the element under it in the designer (150 ms after the caret stops). Both can be
+  turned off under *Navigation* in the settings.
 
 ## Architecture
 

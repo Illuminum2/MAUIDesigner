@@ -27,6 +27,12 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
 
         /** macOS: bring the companion designer window to the front when its tab is selected. */
         var activateWindowOnSelect by property(true)
+
+        /** Selecting an element in the designer moves the XAML editor's caret to it. */
+        var revealSelectionInXaml by property(true)
+
+        /** Moving the XAML editor's caret selects the element under it in the designer. */
+        var selectElementAtCaret by property(true)
     }
 
     private val locator get() = ToolLocator()

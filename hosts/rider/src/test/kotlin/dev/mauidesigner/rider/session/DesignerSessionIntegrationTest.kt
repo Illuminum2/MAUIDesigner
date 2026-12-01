@@ -19,6 +19,7 @@ import dev.mauidesigner.rider.protocol.ManifestsPush
 import dev.mauidesigner.rider.protocol.ManifestsRequest
 import dev.mauidesigner.rider.protocol.Message
 import dev.mauidesigner.rider.protocol.Protocol
+import dev.mauidesigner.rider.protocol.RevealSource
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -47,6 +48,7 @@ class DesignerSessionIntegrationTest {
     private val timers = Executors.newSingleThreadScheduledExecutor()
     private val document = FakeDocument("<ContentPage>\n</ContentPage>")
     private val errors = LinkedBlockingQueue<String>()
+    private val reveals = LinkedBlockingQueue<IntRange>()
     private val session = DesignerSession(
         xamlPath = "/project/MainPage.xaml",
         document = document,
@@ -59,8 +61,13 @@ class DesignerSessionIntegrationTest {
             override fun designerError(message: String) {
                 errors += message
             }
+
+            override fun revealSource(start: Int, end: Int) {
+                reveals += start until end
+            }
         },
         debounceMillis = 50,
+        caretDebounceMillis = 30,
     ).apply {
         manifests = ManifestCli.emptyManifest("no project controls in tests")
     }
@@ -167,6 +174,34 @@ class DesignerSessionIntegrationTest {
             onUi { session.close(300) }
             assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 2500)
             assertEquals("<ContentPage>\n</ContentPage>", document.text)
+        }
+    }
+
+    @Test
+    fun `caret moves select in the designer after pending text, and reveals reach the listener`() {
+        val socket = session.startServer()
+        FakeDesigner(socket).use { designer ->
+            designer.send(DesignerReady)
+            designer.receive(); designer.receive()
+
+            // A burst of caret moves sends only the last offset.
+            onUi {
+                session.onCaretMoved(3)
+                session.onCaretMoved(9)
+            }
+            assertEquals(HostCommand("selectAt", offset = 9), designer.receive())
+
+            // Typing then moving the caret: the offset follows the document.load it refers to.
+            onUi {
+                document.userTypes("<ContentPage>\n  <Label />\n</ContentPage>")
+                session.onHostDocumentChanged()
+                session.onCaretMoved(17)
+            }
+            assertEquals(DocumentLoad("<ContentPage>\n  <Label />\n</ContentPage>", "/project/MainPage.xaml"), designer.receive())
+            assertEquals(HostCommand("selectAt", offset = 17), designer.receive())
+
+            designer.send(RevealSource(16, 26))
+            assertEquals(16 until 26, reveals.poll(5, TimeUnit.SECONDS))
         }
     }
 

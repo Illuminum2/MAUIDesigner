@@ -36,5 +36,8 @@ public interface IHostedDesignerBridge : IDisposable
 
     void SendClosed(string requestId, string? xaml);
 
+    /// <summary>Asks the host to show <c>[start, end)</c> of the document text (docs/PROTOCOL.md).</summary>
+    void SendRevealSource(int start, int end);
+
     void SendError(string message);
 }

@@ -53,6 +53,16 @@ class MauiDesignerConfigurable : BoundConfigurable("MAUI Designer") {
                         )
                 }
             }
+            group("Navigation") {
+                row {
+                    checkBox("Show the element selected in the designer in the XAML editor")
+                        .bindSelected({ options.revealSelectionInXaml }, { options.revealSelectionInXaml = it })
+                }
+                row {
+                    checkBox("Select the element at the XAML caret in the designer")
+                        .bindSelected({ options.selectElementAtCaret }, { options.selectElementAtCaret = it })
+                }
+            }
             group("macOS") {
                 row {
                     checkBox("Bring the designer window to the front when its editor tab is selected")
