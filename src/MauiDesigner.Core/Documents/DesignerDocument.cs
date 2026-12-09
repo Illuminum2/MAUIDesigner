@@ -16,6 +16,21 @@ public sealed record DesignerDocument(
 
     public DesignerNode? FindParent(ElementId id) => FindParent(Root, id);
 
+    /// <summary>
+    /// The sibling <paramref name="offset"/> places after the element (before it when
+    /// negative), or null past either end, for the root, and for an unknown element.
+    /// </summary>
+    public DesignerNode? FindSibling(ElementId id, int offset)
+    {
+        if (FindParent(id) is not DesignerNode parent)
+        {
+            return null;
+        }
+
+        int index = parent.Children.Select(child => child.Id).ToList().IndexOf(id) + offset;
+        return index >= 0 && index < parent.Children.Length ? parent.Children[index] : null;
+    }
+
     public void Validate()
     {
         ArgumentNullException.ThrowIfNull(Root);

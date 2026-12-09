@@ -118,11 +118,14 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             Selection = selection
         });
 
-    public void SendHierarchySnapshot(IReadOnlyList<DesignerHierarchyItem> items) =>
+    public void SendHierarchySnapshot(
+        IReadOnlyList<DesignerHierarchyItem> items,
+        IReadOnlyList<DesignerWrapContainer> wrapContainers) =>
         Enqueue(new DesignerMessage
         {
             Type = MessageTypes.DesignerHierarchyChanged,
-            HierarchyItems = [.. items]
+            HierarchyItems = [.. items],
+            WrapContainers = [.. wrapContainers]
         });
 
     public void SendClosed(string requestId, string? xaml) =>
@@ -140,8 +143,8 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             SourceRange = new DesignerSourceRange { Start = start, End = end }
         });
 
-    public void SendError(string message) =>
-        Enqueue(new DesignerMessage { Type = MessageTypes.DesignerError, Message = message });
+    public void SendError(string message, string? command = null) =>
+        Enqueue(new DesignerMessage { Type = MessageTypes.DesignerError, Message = message, Command = command });
 
     private static string? GetArgumentValue(IReadOnlyList<string> arguments, string name)
     {

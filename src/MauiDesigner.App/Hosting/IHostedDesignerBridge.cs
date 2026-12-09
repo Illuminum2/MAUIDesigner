@@ -32,12 +32,16 @@ public interface IHostedDesignerBridge : IDisposable
 
     void SendSelectionSnapshot(DesignerSelectionSnapshot selection);
 
-    void SendHierarchySnapshot(IReadOnlyList<DesignerHierarchyItem> items);
+    /// <summary>Sends the element tree, and the containers Wrap In offers for an item with <c>canWrap</c>.</summary>
+    void SendHierarchySnapshot(
+        IReadOnlyList<DesignerHierarchyItem> items,
+        IReadOnlyList<DesignerWrapContainer> wrapContainers);
 
     void SendClosed(string requestId, string? xaml);
 
     /// <summary>Asks the host to show <c>[start, end)</c> of the document text (docs/PROTOCOL.md).</summary>
     void SendRevealSource(int start, int end);
 
-    void SendError(string message);
+    /// <summary>Sends <c>designer.error</c>; <paramref name="command"/> names the command that failed, if one did.</summary>
+    void SendError(string message, string? command = null);
 }

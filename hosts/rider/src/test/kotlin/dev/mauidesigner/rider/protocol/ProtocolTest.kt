@@ -73,6 +73,45 @@ class ProtocolTest {
     }
 
     @Test
+    fun `a hierarchy snapshot without structure fields offers no structure commands`() {
+        val line = """{"type":"designer.hierarchyChanged","hierarchyItems":[{"elementId":"e3","displayName":"Button",""" +
+            """"depth":1,"childCount":0,"isSelected":false,"canDelete":true}]}"""
+        val message = Protocol.decode(line) as HierarchyChanged
+        val row = message.items.single()
+        assertNull(row.name)
+        assertFalse(row.canWrap || row.canUnwrap || row.canEditGridRows || row.canDeleteGridColumn)
+        assertEquals(emptyList<WrapContainer>(), message.wrapContainers)
+    }
+
+    @Test
+    fun `an unselected row's menu offers what applies to it, not to the previous selection`() {
+        val previous = selection.copy(
+            elementId = "border-1", canUnwrap = true, wrapContainers = containers,
+            canEditGridRows = true, canEditGridColumns = true, canDeleteGridRow = true,
+        )
+        val label = HierarchyItem("label-1", "grid-1", "Label", 1, 0, false, true, false, true, canWrap = true)
+
+        val commands = StructureCommands.forRow(label, previous, containers)
+
+        assertFalse(commands.canUnwrap || commands.canEditGridRows || commands.canDeleteGridRow)
+        assertEquals(containers, commands.wrapContainers)
+        assertEquals(emptyList<WrapContainer>(), StructureCommands.forRow(label.copy(canWrap = false), previous, containers).wrapContainers)
+    }
+
+    @Test
+    fun `a row of a multiple selection keeps it and offers the selection's commands`() {
+        val several = selection.copy(selectionCount = 2, elementId = null, wrapContainers = containers.take(1))
+        val row = HierarchyItem("label-1", "grid-1", "Label", 1, 0, true, true, false, true, canWrap = true, canUnwrap = true)
+
+        assertTrue(StructureCommands.keepsSelection(row, several))
+        assertFalse(StructureCommands.keepsSelection(row, selection))
+        val commands = StructureCommands.forRow(row, several, containers)
+        assertFalse(commands.canUnwrap)
+        assertEquals(containers.take(1), commands.wrapContainers)
+        assertTrue(StructureCommands.forRow(row, selection, containers).canUnwrap)
+    }
+
+    @Test
     fun `unknown types and malformed lines are ignored`() {
         assertEquals(UnknownMessage("designer.somethingNew"), Protocol.decode("""{"type":"designer.somethingNew","a":1}"""))
         assertNull(Protocol.decode(""))
@@ -112,6 +151,11 @@ class ProtocolTest {
                 PropertySnapshot("Id", null, "System.Guid", "Misc", true, null),
             ),
             canUndo = true, canRedo = false, canCopy = true, canCut = true, canPaste = false, canDuplicate = true, canDelete = true,
+        )
+
+        private val containers = listOf(
+            WrapContainer("Microsoft.Maui.Controls.Grid", "Grid"),
+            WrapContainer("Microsoft.Maui.Controls.Border", "Border"),
         )
 
         private val manifests = JsonObject().apply {
@@ -156,9 +200,19 @@ class ProtocolTest {
                 HierarchyItem("root", null, "ContentPage", 0, 1, false, false, false, false),
                 HierarchyItem("e1", "root", "Button", 1, 0, true, false, true, true),
             )),
+            HierarchyChanged(
+                listOf(HierarchyItem(
+                    "e2", "root", "Border", 1, 1, false, true, false, true, name = "Card",
+                    canWrap = true, canUnwrap = true, canEditGridRows = true, canEditGridColumns = true, canDeleteGridRow = true,
+                )),
+                listOf(WrapContainer("Microsoft.Maui.Controls.Grid", "Grid")),
+            ),
+            HostCommand(Commands.SELECT_PARENT),
+            HostCommand(Commands.BRING_TO_FRONT),
             DesignerClosed("0123abcd", "<ContentPage />"),
             DesignerClosed("0123abcd", null),
             DesignerError("Boom"),
+            DesignerError("Wrap in: no room", Commands.WRAP_IN),
             RevealSource(96, 131),
         )
     }

@@ -130,6 +130,11 @@
         <Setter Property="MinimumWidthRequest" Value="34" />
     </Style>
 
+    <!-- Icon and label buttons of the canvas toolbar, narrower so it fits one row beside the sidebars. -->
+    <Style x:Key="CanvasToolbarButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+        <Setter Property="Padding" Value="8,0" />
+    </Style>
+
     <Style x:Key="TabButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontFamily" Value="OpenSansSemibold" />

@@ -54,6 +54,18 @@ namespace MauiDesigner.Host.Protocol
         public const string InsertColumnAfter = "insertColumnAfter";
         public const string DeleteRow = "deleteRow";
         public const string DeleteColumn = "deleteColumn";
+
+        // Selection navigation, relative to the selected element (Scene Builder's Select
+        // Parent, Select Next and Select Previous, plus the first child).
+        public const string SelectParent = "selectParent";
+        public const string SelectFirstChild = "selectFirstChild";
+        public const string SelectNextSibling = "selectNextSibling";
+        public const string SelectPreviousSibling = "selectPreviousSibling";
+
+        // Drawing order: the selected element becomes the last (front) or first (back) child
+        // of its parent. Bring Forward and Send Backward are moveDown and moveUp.
+        public const string BringToFront = "bringToFront";
+        public const string SendToBack = "sendToBack";
     }
 
     /// <summary>A single message in either direction.</summary>
@@ -86,6 +98,10 @@ namespace MauiDesigner.Host.Protocol
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public long? Revision { get; set; }
 
+        /// <summary>
+        /// The <c>host.command</c> name. In <c>designer.error</c>, the command that failed,
+        /// so the host can show it as a notification rather than as a document problem.
+        /// </summary>
         [JsonPropertyName("command")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Command { get; set; }
@@ -129,6 +145,14 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("hierarchyItems")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<DesignerHierarchyItem>? HierarchyItems { get; set; }
+
+        /// <summary>
+        /// In <c>designer.hierarchyChanged</c>: the containers <c>wrapIn</c> accepts for a
+        /// single element, offered for every item with <see cref="DesignerHierarchyItem.CanWrap"/>.
+        /// </summary>
+        [JsonPropertyName("wrapContainers")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<DesignerWrapContainer>? WrapContainers { get; set; }
 
         [JsonPropertyName("controlType")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -387,6 +411,11 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("displayName")]
         public string DisplayName { get; set; } = string.Empty;
 
+        /// <summary>The element's <c>x:Name</c>, if it has one.</summary>
+        [JsonPropertyName("name")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Name { get; set; }
+
         [JsonPropertyName("depth")]
         public int Depth { get; set; }
 
@@ -404,6 +433,29 @@ namespace MauiDesigner.Host.Protocol
 
         [JsonPropertyName("canDelete")]
         public bool CanDelete { get; set; }
+
+        // The structure commands as they apply when this element alone is selected, so a
+        // host can build a row's context menu before the selection snapshot for it arrives.
+        // Designers before these fields existed do not send them; hosts read them as false.
+
+        /// <summary>Whether <c>wrapIn</c> accepts the element, with any container of the message's <c>wrapContainers</c>.</summary>
+        [JsonPropertyName("canWrap")]
+        public bool CanWrap { get; set; }
+
+        [JsonPropertyName("canUnwrap")]
+        public bool CanUnwrap { get; set; }
+
+        [JsonPropertyName("canEditGridRows")]
+        public bool CanEditGridRows { get; set; }
+
+        [JsonPropertyName("canEditGridColumns")]
+        public bool CanEditGridColumns { get; set; }
+
+        [JsonPropertyName("canDeleteGridRow")]
+        public bool CanDeleteGridRow { get; set; }
+
+        [JsonPropertyName("canDeleteGridColumn")]
+        public bool CanDeleteGridColumn { get; set; }
     }
 
     public sealed class DesignerPropertySnapshot

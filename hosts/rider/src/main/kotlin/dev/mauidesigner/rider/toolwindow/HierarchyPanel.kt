@@ -22,7 +22,7 @@ import com.intellij.util.ui.tree.TreeUtil
 import dev.mauidesigner.rider.editor.DesignerController
 import dev.mauidesigner.rider.protocol.Commands
 import dev.mauidesigner.rider.protocol.HierarchyItem
-import dev.mauidesigner.rider.protocol.SelectionSnapshot
+import dev.mauidesigner.rider.protocol.StructureCommands
 import java.awt.Component
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
@@ -46,6 +46,9 @@ class HierarchyPanel : DesignerStatePanel {
     private var items: List<HierarchyItem> = emptyList()
     private var updating = false
 
+    /** The structure commands of the row the open context menu was opened for. */
+    private var menuCommands: StructureCommands? = null
+
     override val component: JComponent
 
     init {
@@ -59,6 +62,8 @@ class HierarchyPanel : DesignerStatePanel {
                 val item = (value as? DefaultMutableTreeNode)?.userObject as? HierarchyItem ?: return
                 icon = AllIcons.Nodes.Tag
                 append(item.displayName, if (item.isSelected) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                // The x:Name, as Scene Builder shows the fx:id next to the type.
+                item.name?.let { append("  $it", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
                 toolTipText = "${item.displayName} (${item.childCount} children)"
             }
         }
@@ -82,15 +87,15 @@ class HierarchyPanel : DesignerStatePanel {
         installContextMenu(DefaultActionGroup(
             moveUp, moveDown, delete, Separator.getInstance(),
             WrapInGroup(),
-            SelectionAction("Unwrap", Commands.UNWRAP) { it.canUnwrap },
+            StructureAction("Unwrap", Commands.UNWRAP) { it.canUnwrap },
             DefaultActionGroup("Grid", true).apply {
-                add(SelectionAction("Insert Row Above", Commands.INSERT_ROW_ABOVE) { it.canEditGridRows })
-                add(SelectionAction("Insert Row Below", Commands.INSERT_ROW_BELOW) { it.canEditGridRows })
-                add(SelectionAction("Insert Column Before", Commands.INSERT_COLUMN_BEFORE) { it.canEditGridColumns })
-                add(SelectionAction("Insert Column After", Commands.INSERT_COLUMN_AFTER) { it.canEditGridColumns })
+                add(StructureAction("Insert Row Above", Commands.INSERT_ROW_ABOVE) { it.canEditGridRows })
+                add(StructureAction("Insert Row Below", Commands.INSERT_ROW_BELOW) { it.canEditGridRows })
+                add(StructureAction("Insert Column Before", Commands.INSERT_COLUMN_BEFORE) { it.canEditGridColumns })
+                add(StructureAction("Insert Column After", Commands.INSERT_COLUMN_AFTER) { it.canEditGridColumns })
                 addSeparator()
-                add(SelectionAction("Delete Row", Commands.DELETE_ROW) { it.canDeleteGridRow })
-                add(SelectionAction("Delete Column", Commands.DELETE_COLUMN) { it.canDeleteGridColumn })
+                add(StructureAction("Delete Row", Commands.DELETE_ROW) { it.canDeleteGridRow })
+                add(StructureAction("Delete Column", Commands.DELETE_COLUMN) { it.canDeleteGridColumn })
             },
         ))
         val toolbar = ActionManager.getInstance().createActionToolbar("MauiDesignerHierarchy", actions, true)
@@ -131,11 +136,26 @@ class HierarchyPanel : DesignerStatePanel {
     private fun selectedItem(): HierarchyItem? =
         (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? HierarchyItem
 
-    /** Right-click selects the element under the mouse, so the menu's commands apply to it. */
+    /**
+     * Right-click selects the element under the mouse, so the menu's commands apply to it,
+     * unless it is one of several selected elements: then the selection stays and the commands
+     * apply to all of it. The menu is enabled for that row ([StructureCommands.forRow]), not
+     * from the selection snapshot, which still describes the previous selection.
+     */
     private fun installContextMenu(group: ActionGroup) {
         tree.addMouseListener(object : PopupHandler() {
             override fun invokePopup(comp: Component, x: Int, y: Int) {
-                tree.getPathForLocation(x, y)?.takeIf { !tree.isPathSelected(it) }?.let { tree.selectionPath = it }
+                val selection = controller?.selection
+                val path = tree.getPathForLocation(x, y)
+                val clicked = (path?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? HierarchyItem
+                if (path != null && clicked != null && !tree.isPathSelected(path) &&
+                    !StructureCommands.keepsSelection(clicked, selection)
+                ) {
+                    tree.selectionPath = path
+                }
+                menuCommands = (clicked ?: selectedItem())?.let {
+                    StructureCommands.forRow(it, selection, controller?.hierarchyWrapContainers.orEmpty())
+                }
                 val menu = ActionManager.getInstance().createActionPopupMenu(CONTEXT_MENU_PLACE, group)
                 menu.setTargetComponent(tree)
                 menu.component.show(comp, x, y)
@@ -203,16 +223,16 @@ class HierarchyPanel : DesignerStatePanel {
         }
     }
 
-    /** A command on the designer selection, enabled by the selection snapshot (Unwrap, Grid rows and columns). */
-    private inner class SelectionAction(
+    /** A structure command on the designer selection (Unwrap, Grid rows and columns), enabled by [menuCommands]. */
+    private inner class StructureAction(
         text: String,
         private val command: String,
-        private val enabledFor: (SelectionSnapshot) -> Boolean,
+        private val enabledFor: (StructureCommands) -> Boolean,
     ) : DumbAwareAction(text) {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
 
         override fun update(e: AnActionEvent) {
-            e.presentation.isEnabled = controller?.isRunning == true && controller?.selection?.let(enabledFor) == true
+            e.presentation.isEnabled = controller?.isRunning == true && menuCommands?.let(enabledFor) == true
         }
 
         override fun actionPerformed(e: AnActionEvent) {
@@ -220,7 +240,7 @@ class HierarchyPanel : DesignerStatePanel {
         }
     }
 
-    /** The containers the designer accepts for the selection (`wrapContainers`). */
+    /** The containers the designer accepts for the menu's row ([menuCommands]). */
     private inner class WrapInGroup : ActionGroup(), DumbAware {
         init {
             templatePresentation.text = "Wrap In"
@@ -241,7 +261,7 @@ class HierarchyPanel : DesignerStatePanel {
             }
         }.toTypedArray()
 
-        private fun containers() = controller?.selection?.wrapContainers.orEmpty()
+        private fun containers() = menuCommands?.wrapContainers.orEmpty()
     }
 
     private companion object {

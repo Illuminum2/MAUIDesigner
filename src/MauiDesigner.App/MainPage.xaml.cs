@@ -184,7 +184,7 @@ public partial class MainPage : ContentPage
         }
         catch (InvalidOperationException exception)
         {
-            _status.Error(exception.Message);
+            _status.ReportCommandFailure("runPreview", exception.Message);
         }
         finally
         {
@@ -211,11 +211,20 @@ public partial class MainPage : ContentPage
         catch (Exception exception) when (
             exception is FileNotFoundException or BadImageFormatException or FileLoadException)
         {
-            _status.Error(exception.Message);
+            _status.ReportCommandFailure("loadControls", exception.Message);
         }
     }
 
-    /// <summary>Runs a command named in the protocol (docs/PROTOCOL.md) or the macOS menus.</summary>
+    /// <summary>
+    /// Whether the toolbar and sidebars are shown: always, except when the designer is
+    /// embedded in a Windows IDE tab, which shows only the canvas (ConfigureHostedLayout).
+    /// </summary>
+    private bool IsShellChromeVisible => ApplicationToolbar.IsVisible;
+
+    /// <summary>
+    /// Runs a command named in the protocol (docs/PROTOCOL.md), the macOS menus or the
+    /// keyboard shortcuts (MainPage.Keyboard.cs).
+    /// </summary>
     private void ExecuteDesignerCommand(string command, string? controlType = null)
     {
         try
@@ -224,6 +233,21 @@ public partial class MainPage : ContentPage
             {
                 case "selectAll":
                     _workspace.SelectAll();
+                    break;
+                case "selectNone":
+                    _workspace.Select(_workspace.Session.Current.Root.Id);
+                    break;
+                case "selectParent":
+                    _workspace.SelectStep(SelectionStep.Parent);
+                    break;
+                case "selectFirstChild":
+                    _workspace.SelectStep(SelectionStep.FirstChild);
+                    break;
+                case "selectNextSibling":
+                    _workspace.SelectStep(SelectionStep.NextSibling);
+                    break;
+                case "selectPreviousSibling":
+                    _workspace.SelectStep(SelectionStep.PreviousSibling);
                     break;
                 case "copy":
                     _workspace.CopySelection();
@@ -243,11 +267,19 @@ public partial class MainPage : ContentPage
                 case "redo":
                     _workspace.Session.Redo();
                     break;
-                case "moveUp":
+                // Children draw in order, so Scene Builder's Send Backward and Bring Forward
+                // are Move Up and Move Down.
+                case "moveUp" or "sendBackward":
                     _ = _workspace.MoveSelection(-1);
                     break;
-                case "moveDown":
+                case "moveDown" or "bringForward":
                     _ = _workspace.MoveSelection(1);
+                    break;
+                case "bringToFront":
+                    _ = _workspace.BringSelectionToFront();
+                    break;
+                case "sendToBack":
+                    _ = _workspace.SendSelectionToBack();
                     break;
                 case "delete":
                     _workspace.DeleteSelection();
@@ -307,11 +339,20 @@ public partial class MainPage : ContentPage
                 case "runPreview":
                     _ = RunPreviewAsync();
                     break;
+                case "toggleLeftPanel" when IsShellChromeVisible:
+                    ToggleSidebar(columnIndex: 0, ref _lastOpenLeftSidebarWidth);
+                    break;
+                case "toggleRightPanel" when IsShellChromeVisible:
+                    ToggleSidebar(columnIndex: 4, ref _lastOpenRightSidebarWidth);
+                    break;
+                case var nudge when NudgeOffsets.TryGetValue(nudge, out (double X, double Y) offset):
+                    _workspace.NudgeSelection(offset.X, offset.Y);
+                    break;
             }
         }
         catch (InvalidOperationException exception)
         {
-            _status.Error(exception.Message);
+            _status.ReportCommandFailure(command, exception.Message);
         }
 
         PublishSelectionSnapshot();
@@ -358,9 +399,8 @@ public partial class MainPage : ContentPage
     {
         var stopwatch = Stopwatch.StartNew();
         _canvas.Render();
-        _canvas.RefreshSelectionPath();
+        RefreshElementLabels();
         UpdateUndoRedo();
-        _hierarchy.Refresh();
         _inspector.Refresh();
         if (!_xaml.IsDirty && !suppressXamlWriteback)
         {
@@ -412,6 +452,12 @@ public partial class MainPage : ContentPage
                 {
                     RefreshSelection();
                 }
+                else if (pending.DocumentChanged)
+                {
+                    // A change applied to the live controls in place needs no re-render, but the
+                    // labels name elements by their properties (x:Name), so they follow every edit.
+                    RefreshElementLabels();
+                }
             }
             finally
             {
@@ -429,8 +475,7 @@ public partial class MainPage : ContentPage
         _canvas.RefreshSelectionChrome();
         stopwatch.Stop();
         DesignerPerformance.Report("selection-chrome", stopwatch.Elapsed, 5);
-        _canvas.RefreshSelectionPath();
-        _hierarchy.Refresh();
+        RefreshElementLabels();
         SetBusy(true, "Loading properties...");
         Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1), () =>
         {
@@ -443,6 +488,13 @@ public partial class MainPage : ContentPage
                 SetBusy(false);
             }
         });
+    }
+
+    /// <summary>Redraws what names elements: the hierarchy rows and the selection path.</summary>
+    private void RefreshElementLabels()
+    {
+        _canvas.RefreshSelectionPath();
+        _hierarchy.Refresh();
     }
 
     private void SetBusy(bool busy, string? message = null)

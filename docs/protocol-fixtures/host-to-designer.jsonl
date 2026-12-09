@@ -14,5 +14,7 @@
 {"type":"host.command","command":"unwrap"}
 {"type":"host.command","command":"insertRowBelow"}
 {"type":"host.command","command":"deleteColumn"}
+{"type":"host.command","command":"selectParent"}
+{"type":"host.command","command":"bringToFront"}
 {"type":"host.close","requestId":"5f0c2a7d9b1e4c3a8d6f0e2b4a6c8d0e"}
 {"type":"host.activate"}

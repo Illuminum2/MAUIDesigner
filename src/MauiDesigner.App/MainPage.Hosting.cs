@@ -27,6 +27,7 @@ public partial class MainPage
         _hostBridge.DocumentLoadRequested += (_, xaml) => Dispatcher.Dispatch(() => LoadHostedDocument(xaml));
         _hostBridge.CloseRequested += (_, requestId) => Dispatcher.Dispatch(() => CloseHostedDocument(requestId));
         _hostBridge.ErrorReported += (_, message) => Dispatcher.Dispatch(() => _status.Error(message));
+        _status.CommandFailed += (_, failure) => _hostBridge.SendError(failure.Message, failure.Command);
         _hostBridge.CommandRequested += (_, command) => Dispatcher.Dispatch(() => ExecuteHostedCommand(command));
         _hostBridge.ProjectControlsReceived += (_, controls) => Dispatcher.Dispatch(() => LoadProjectControls(controls));
         _hostBridge.ActivateRequested += (_, _) => Dispatcher.Dispatch(() =>
@@ -172,7 +173,7 @@ public partial class MainPage
         ControlDescriptor? descriptor = _catalog.Controls.FirstOrDefault(candidate => candidate.Id.FullName == controlType);
         if (descriptor is null)
         {
-            ReportHostedError($"The toolbox control '{controlType}' is unavailable.");
+            _status.ReportCommandFailure("insertControl", $"The toolbox control '{controlType}' is unavailable.");
             return;
         }
 
@@ -182,7 +183,7 @@ public partial class MainPage
         }
         catch (InvalidOperationException exception)
         {
-            _status.Error($"The Toolbox control could not be inserted: {exception.Message}");
+            _status.ReportCommandFailure("insertControl", $"The Toolbox control could not be inserted: {exception.Message}");
         }
     }
 
@@ -190,7 +191,7 @@ public partial class MainPage
     {
         if (string.IsNullOrWhiteSpace(command.ElementId) || string.IsNullOrWhiteSpace(command.PropertyName))
         {
-            ReportHostedError("The IDE sent an incomplete property update.");
+            _status.ReportCommandFailure(command.Name, "The IDE sent an incomplete property update.");
             return;
         }
 
@@ -200,7 +201,7 @@ public partial class MainPage
             !_catalog.TryGet(selected.ControlType, out ControlDescriptor? descriptor) ||
             descriptor is null)
         {
-            _status.Error($"Element '{command.ElementId}' is no longer available.");
+            _status.ReportCommandFailure(command.Name, $"Element '{command.ElementId}' is no longer available.");
             PublishSelectionSnapshot();
             return;
         }
@@ -210,7 +211,7 @@ public partial class MainPage
             .FirstOrDefault(candidate => candidate.Name == command.PropertyName && InspectorProperties.IsEditable(candidate));
         if (property is null)
         {
-            _status.Error($"Property '{command.PropertyName}' is not editable.");
+            _status.ReportCommandFailure(command.Name, $"Property '{command.PropertyName}' is not editable.");
             PublishSelectionSnapshot();
             return;
         }
@@ -222,14 +223,14 @@ public partial class MainPage
     {
         if (string.IsNullOrWhiteSpace(command.ElementId))
         {
-            ReportHostedError("The IDE sent an incomplete hierarchy command.");
+            _status.ReportCommandFailure(command.Name, "The IDE sent an incomplete hierarchy command.");
             return;
         }
 
         var elementId = new ElementId(command.ElementId);
         if (_workspace.Session.Current.Find(elementId) is null)
         {
-            _status.Error($"Element '{command.ElementId}' is no longer available.");
+            _status.ReportCommandFailure(command.Name, $"Element '{command.ElementId}' is no longer available.");
             PublishHierarchySnapshot();
             return;
         }
@@ -243,7 +244,7 @@ public partial class MainPage
 
         if (string.IsNullOrWhiteSpace(command.Value))
         {
-            ReportHostedError("The IDE did not specify the hierarchy destination.");
+            _status.ReportCommandFailure(command.Name, "The IDE did not specify the hierarchy destination.");
             return;
         }
 
@@ -253,7 +254,7 @@ public partial class MainPage
         }
         catch (InvalidOperationException exception)
         {
-            _status.Error(exception.Message);
+            _status.ReportCommandFailure(command.Name, exception.Message);
             PublishHierarchySnapshot();
         }
     }
@@ -390,8 +391,9 @@ public partial class MainPage
         List<DesignerPropertySnapshot> properties,
         bool canDelete)
     {
-        (bool canEditRows, bool canDeleteRow) = GridTrackCommands(GridAxis.Row);
-        (bool canEditColumns, bool canDeleteColumn) = GridTrackCommands(GridAxis.Column);
+        bool single = _workspace.SelectionCount == 1;
+        (bool canEditRows, bool canDeleteRow) = single ? GridTrackCommands(_workspace.SelectedId, GridAxis.Row) : default;
+        (bool canEditColumns, bool canDeleteColumn) = single ? GridTrackCommands(_workspace.SelectedId, GridAxis.Column) : default;
         return new()
         {
             SelectionCount = selectionCount,
@@ -408,11 +410,7 @@ public partial class MainPage
             CanUnwrap = _workspace.CanUnwrapSelection,
             WrapContainers = _workspace.WrapContainers
                 .Where(_workspace.CanWrapSelection)
-                .Select(container => new DesignerWrapContainer
-                {
-                    ControlType = container.Id.FullName,
-                    DisplayName = container.DisplayName
-                })
+                .Select(WrapContainer)
                 .ToList(),
             CanEditGridRows = canEditRows,
             CanEditGridColumns = canEditColumns,
@@ -421,9 +419,16 @@ public partial class MainPage
         };
     }
 
-    /// <summary>Whether rows or columns can be inserted around the selected element, and deleted.</summary>
-    private (bool CanInsert, bool CanDelete) GridTrackCommands(GridAxis axis) =>
-        _workspace.TryGetSelectedGridCell(axis, out DesignerNode? grid, out _)
+    private static DesignerWrapContainer WrapContainer(ControlDescriptor container) =>
+        new()
+        {
+            ControlType = container.Id.FullName,
+            DisplayName = container.DisplayName
+        };
+
+    /// <summary>Whether rows or columns can be inserted around an element, and deleted.</summary>
+    private (bool CanInsert, bool CanDelete) GridTrackCommands(ElementId id, GridAxis axis) =>
+        _workspace.TryGetGridCell(id, axis, out DesignerNode? grid, out _)
             ? (true, GridTracks.Count(grid!, axis) > 1)
             : (false, false);
 
@@ -442,6 +447,8 @@ public partial class MainPage
                 DesignerNode node = item.Node;
                 DesignerNode? parent = document.FindParent(node.Id);
                 int index = parent is null ? -1 : parent.Children.IndexOf(node);
+                (bool canEditRows, bool canDeleteRow) = GridTrackCommands(node.Id, GridAxis.Row);
+                (bool canEditColumns, bool canDeleteColumn) = GridTrackCommands(node.Id, GridAxis.Column);
                 return new DesignerHierarchyItem
                 {
                     ElementId = node.Id.Value,
@@ -449,15 +456,22 @@ public partial class MainPage
                     DisplayName = _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor)
                         ? descriptor?.DisplayName ?? node.ControlType.XamlName
                         : node.ControlType.XamlName,
+                    Name = node.Properties.GetValueOrDefault("x:Name")?.Text,
                     Depth = item.Depth,
                     ChildCount = node.Children.Length,
                     IsSelected = _workspace.SelectedIds.Contains(node.Id),
                     CanMoveUp = index > 0,
                     CanMoveDown = parent is not null && index >= 0 && index < parent.Children.Length - 1,
-                    CanDelete = parent is not null
+                    CanDelete = parent is not null,
+                    CanWrap = _workspace.CanWrap(node.Id),
+                    CanUnwrap = _workspace.CanUnwrap(node.Id),
+                    CanEditGridRows = canEditRows,
+                    CanEditGridColumns = canEditColumns,
+                    CanDeleteGridRow = canDeleteRow,
+                    CanDeleteGridColumn = canDeleteColumn
                 };
             })
             .ToArray();
-        _hostBridge.SendHierarchySnapshot(items);
+        _hostBridge.SendHierarchySnapshot(items, _workspace.WrapContainers.Select(WrapContainer).ToArray());
     }
 }

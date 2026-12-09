@@ -484,6 +484,50 @@ namespace MauiDesigner.Host.Tests
             Assert.Equal("Malformed XAML", reported);
         }
 
+        [Fact]
+        public void Only_errors_that_name_a_command_are_command_failures()
+        {
+            var session = CreateSession();
+            var reported = new List<string>();
+            var failed = new List<string>();
+            session.ErrorReported += (_, message) => reported.Add(message);
+            session.CommandFailed += (_, message) => failed.Add(message);
+
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerError, message: "Malformed XAML"));
+            session.HandleMessage(DesignerProtocol.Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.DesignerError,
+                Message = "Nothing to unwrap",
+                Command = HostCommands.Unwrap
+            }));
+
+            Assert.Equal(new[] { "Malformed XAML", "Nothing to unwrap" }, reported);
+            Assert.Equal(new[] { "Nothing to unwrap" }, failed);
+        }
+
+        [Fact]
+        public void Hierarchy_wrap_containers_follow_the_latest_snapshot()
+        {
+            var session = CreateSession();
+            var grid = new DesignerWrapContainer { ControlType = "Microsoft.Maui.Controls.Grid", DisplayName = "Grid" };
+
+            session.HandleMessage(DesignerProtocol.Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.DesignerHierarchyChanged,
+                HierarchyItems = new List<DesignerHierarchyItem>(),
+                WrapContainers = new List<DesignerWrapContainer> { grid }
+            }));
+            Assert.Equal("Grid", Assert.Single(session.HierarchyWrapContainers).DisplayName);
+
+            // An older designer sends none.
+            session.HandleMessage(DesignerProtocol.Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.DesignerHierarchyChanged,
+                HierarchyItems = new List<DesignerHierarchyItem>()
+            }));
+            Assert.Empty(session.HierarchyWrapContainers);
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("")]

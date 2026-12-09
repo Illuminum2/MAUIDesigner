@@ -14,16 +14,16 @@ License: GPL-3.0-only ([`LICENSE.md`](LICENSE.md)).
 
 | Path | What |
 |---|---|
-| `src/MauiDesigner.Core` | Document model, XAML reader and writers (net10.0) |
+| `src/MauiDesigner.Core` | Document model, XAML reader and writers, ViewModel reading and binding analysis (net10.0) |
 | `src/MauiDesigner.App` | The designer app, `MAUI Designer` (`net10.0-maccatalyst`; plus Windows when built on Windows) |
 | `src/MauiDesigner.Host` | Shared by hosts and designer: protocol, `project.assets.json` reading, control manifests, project-specific host builder (netstandard2.0) |
 | `src/MauiDesigner.Cli` | `MauiDesigner.Host` on the command line, used by the Rider plugin (net10.0) |
 | `hosts/rider` | Rider plugin (Kotlin, Gradle) |
 | `hosts/visualstudio` | Visual Studio extension (VSIX, net472, Windows only) |
 | `tests` | .NET tests, the VSIX compile check, fake MAUI assemblies |
-| `samples` | `SampleApp` (a MAUI app with third-party controls), fixture control packages, their local feed, a sample page |
+| `samples` | `SampleApp` (a MAUI app with third-party controls and a CommunityToolkit.Mvvm page), fixture control packages, their local feed, a sample page |
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests of the designer |
-| `docs` | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`PROTOCOL.md`](docs/PROTOCOL.md), [`designer.md`](docs/designer.md), [`cli.md`](docs/cli.md), [`MULTIPLATFORM.md`](docs/MULTIPLATFORM.md), [`protocol-fixtures/`](docs/protocol-fixtures) |
+| `docs` | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`PROTOCOL.md`](docs/PROTOCOL.md), [`designer.md`](docs/designer.md), [`cli.md`](docs/cli.md), [`MULTIPLATFORM.md`](docs/MULTIPLATFORM.md), [`mvvm.md`](docs/mvvm.md), [`protocol-fixtures/`](docs/protocol-fixtures) |
 
 ## Requirements
 
@@ -47,7 +47,7 @@ CLI, the fixture packages and the Visual Studio extension's compile check, and r
 
 | Test project | Covers | Runs on |
 |---|---|---|
-| `MauiDesigner.Core.Tests` | document model, XAML round trips, formatting-preserving writes | any OS |
+| `MauiDesigner.Core.Tests` | document model, XAML round trips, formatting-preserving writes, ViewModel reading (against the CommunityToolkit.Mvvm fixture app in `tests/Fakes`), binding markup and analysis | any OS |
 | `MauiDesigner.App.Hosting.Tests` | the designer's host bridge over named pipes and Unix sockets | any OS |
 | `MauiDesigner.Host.Tests` | protocol (incl. the golden fixtures), session, assets reader, manifest generator, CLI, project host builder | any OS |
 | `MauiDesigner.VisualStudio.Tests` | VSIX registration metadata, read from the compile check | any OS |

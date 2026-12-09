@@ -252,6 +252,15 @@ def check_structure_commands(connection, text):
     check("Microsoft.Maui.Controls.VerticalStackLayout" in containers,
           f"the snapshot offers wrapContainers ({len(containers)})")
     check(selection.get("canUnwrap"), "the snapshot allows unwrapping the Border")
+    hierarchies = [m for m in connection.drain(1.0) if m.get("type") == "designer.hierarchyChanged"]
+    check(hierarchies, "a hierarchy snapshot follows the selection")
+    row = next((item for item in hierarchies[-1]["hierarchyItems"] if item["isSelected"]), {})
+    check(row.get("displayName") == "Border" and row.get("canWrap") and row.get("canUnwrap")
+          and row.get("canEditGridRows") and row.get("canDeleteGridRow") and not row.get("canDeleteGridColumn"),
+          "the Border's hierarchy row has the structure flags of its selection snapshot")
+    check("Microsoft.Maui.Controls.VerticalStackLayout" in
+          [container["controlType"] for container in hierarchies[-1].get("wrapContainers") or []],
+          "the hierarchy snapshot lists the wrapContainers for a single element")
 
     connection.send({"type": "host.command", "command": "insertRowBelow"})
     inserted = expect_document_change(connection, "insertRowBelow added a row to the Grid",
@@ -286,6 +295,20 @@ def check_structure_commands(connection, text):
     unwrapped = expect_document_change(connection, "unwrap restored the original element tree",
                                        lambda xaml: same_xml(xaml, text))
     connection.send({"type": "document.applied", "revision": unwrapped["revision"]})
+
+    # Unwrapping selected the Border again; its parent is the Grid.
+    connection.send({"type": "host.command", "command": "selectParent"})
+    connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Grid",
+        "selectParent to select the Border's Grid")
+    check(True, "selectParent selected the Border's Grid")
+
+
+def check_command_errors(connection):
+    """A command that fails reaches the host as a designer.error that names it."""
+    connection.send({"type": "host.command", "command": "selectElement", "elementId": "no-such-element"})
+    error = connection.expect(of_type("designer.error"), "designer.error for selecting an unknown element")
+    check(error.get("command") == "selectElement", "the designer.error names the failed command")
 
 
 def same_xml(first, second):
@@ -421,6 +444,8 @@ def run(args):
 
         if "<Border" in undone["xaml"]:
             check_structure_commands(connection, undone["xaml"])
+
+        check_command_errors(connection)
 
         if args.fixture_dir:
             check_project_controls(connection, args.fixture_dir)

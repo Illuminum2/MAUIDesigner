@@ -260,7 +260,7 @@ public partial class CanvasPane : ContentView
                 0))));
 
     private void OnToolboxDropFailed(object? sender, CanvasToolboxDropFailedEventArgs e) =>
-        _status.Error($"The Toolbox item could not be dropped: {e.Message}");
+        _status.ReportCommandFailure("insertControl", $"The Toolbox item could not be dropped: {e.Message}");
 
     private void ZoomAtCenter(double zoom)
     {

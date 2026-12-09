@@ -217,7 +217,15 @@ public sealed class HostedDesignerBridgeTests
                 Depth = 2,
                 IsSelected = true,
                 CanMoveDown = true,
-                CanDelete = true
+                CanDelete = true,
+                CanWrap = true
+            }
+        ],
+        [
+            new DesignerWrapContainer
+            {
+                ControlType = "Microsoft.Maui.Controls.Grid",
+                DisplayName = "Grid"
             }
         ]);
         bridge.Start();
@@ -243,6 +251,12 @@ public sealed class HostedDesignerBridgeTests
             "layout-1",
             hierarchy.RootElement.GetProperty("hierarchyItems")[0]
                 .GetProperty("parentElementId")
+                .GetString());
+        Assert.True(hierarchy.RootElement.GetProperty("hierarchyItems")[0].GetProperty("canWrap").GetBoolean());
+        Assert.Equal(
+            "Microsoft.Maui.Controls.Grid",
+            hierarchy.RootElement.GetProperty("wrapContainers")[0]
+                .GetProperty("controlType")
                 .GetString());
 
         await writer.WriteLineAsync(
@@ -343,6 +357,11 @@ public sealed class HostedDesignerBridgeTests
             using JsonDocument error = JsonDocument.Parse(await ReadLineAsync(reader));
             Assert.Equal("designer.error", error.RootElement.GetProperty("type").GetString());
             Assert.Equal("Something failed", error.RootElement.GetProperty("message").GetString());
+            Assert.False(error.RootElement.TryGetProperty("command", out _));
+
+            bridge.SendError("Nothing to unwrap", "unwrap");
+            using JsonDocument commandError = JsonDocument.Parse(await ReadLineAsync(reader));
+            Assert.Equal("unwrap", commandError.RootElement.GetProperty("command").GetString());
         }
         finally
         {

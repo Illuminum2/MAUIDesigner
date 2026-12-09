@@ -58,11 +58,14 @@ designer still starts, with the built-in controls only.
   *Restart Designer*), an error banner (designer errors, process exit code with the last stderr
   lines, CLI problems; also in `idea.log`) and a status line with a busy indicator.
   Undo/redo/cut/copy/paste/duplicate/delete follow the designer's selection flags.
+  A designer command that fails (a `designer.error` that names the command) shows a balloon
+  notification instead of the banner.
 - **MAUI Toolbox** (left): grouped by category, searchable; double-click or Enter inserts.
-- **MAUI Hierarchy** (right): the element tree; selecting selects in the designer; Move Up/Down and
-  Delete buttons (and the Delete key); drag an element onto another to reparent it. Its context menu
-  adds **Wrap In** (the containers the designer accepts for the selection), **Unwrap** and a **Grid**
-  submenu (insert or delete rows and columns), enabled by the designer's selection snapshot.
+- **MAUI Hierarchy** (right): the element tree, each row with its `x:Name`; selecting selects in
+  the designer; Move Up/Down and Delete buttons (and the Delete key); drag an element onto another
+  to reparent it. Its context menu adds **Wrap In**, **Unwrap** and a **Grid** submenu (insert or
+  delete rows and columns), enabled for the right-clicked row from the hierarchy snapshot (or, for
+  a row of a multiple selection, which the right-click keeps, from the selection snapshot).
 - **MAUI Properties** (right, lower): grouped by category; edit the value cell to set it. Enums and
   booleans use a combo box, read-only properties are greyed and not editable. Clearing a value sends
   `null` (reset).
@@ -140,7 +143,7 @@ Text/Split/Design `TextEditorWithPreview`:
 |---|---|---|
 | Transport | AF_UNIX socket (Windows 10 1803+) | AF_UNIX socket |
 | Designer window | Embedded: the top-level window of the designer process (EnumWindows by PID, visible, unowned) loses its caption styles and is `SetParent`ed into a heavyweight AWT `Canvas` in the tab; resized with the tab; restored on close. | Companion window `MAUI Designer — <file>`. The tab shows status, toolbar and **Show Designer Window** (`host.activate`); selecting the tab brings the window to the front (setting). |
-| Shortcuts | A low-level keyboard hook maps the Visual Studio host's shortcuts (Ctrl+A/C/D/V/X/Y/Z, Alt+Up/Down, Delete) to commands while the embedded designer has focus, unless a designer text box is focused (`designer.focusChanged`). Auto-repeat is ignored. | Handled by the designer window itself. |
+| Shortcuts | A low-level keyboard hook maps the Visual Studio host's shortcuts (`ShortcutMap`: Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down, Delete) to commands while the embedded designer has focus, unless a designer text box is focused (`designer.focusChanged`). Auto-repeat is ignored. Other designer shortcuts, such as the arrow-key nudge, reach the designer window. | Handled by the designer window itself. |
 | Status | **Compiles only, untested** (no Windows machine). | Tested headlessly (unit and socket integration tests); live test pending. |
 
 ## Tests

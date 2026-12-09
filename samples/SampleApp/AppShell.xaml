@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:local="clr-namespace:SampleApp"
+    xmlns:views="clr-namespace:SampleApp.Views"
     Title="SampleApp">
 
     <ShellContent
@@ -15,5 +16,10 @@
         Title="Third-party controls"
         ContentTemplate="{DataTemplate local:ThirdPartyControlsPage}"
         Route="ThirdPartyControlsPage" />
+
+    <ShellContent
+        Title="Products (MVVM)"
+        ContentTemplate="{DataTemplate views:ProductsPage}"
+        Route="ProductsPage" />
 
 </Shell>

@@ -85,9 +85,9 @@ ignored.
 | `designer.focusChanged` | `textInputFocused` | A text box inside the designer has focus; the host must not steal shortcuts while true. |
 | `designer.toolboxChanged` | `toolboxItems: [{controlType, displayName, category}]` | Toolbox contents. |
 | `designer.selectionChanged` | `selection: {selectionCount, elementId?, displayName, properties:[{name, value?, valueType, category, isReadOnly, enumValues?}], canUndo, canRedo, canCopy, canCut, canPaste, canDuplicate, canDelete, canUnwrap, wrapContainers:[{controlType, displayName}], canEditGridRows, canEditGridColumns, canDeleteGridRow, canDeleteGridColumn}` | Current selection, its properties, and which commands apply to it (see the structure commands below). |
-| `designer.hierarchyChanged` | `hierarchyItems: [{elementId, parentElementId?, displayName, depth, childCount, isSelected, canMoveUp, canMoveDown, canDelete}]` | Flat, depth-ordered element tree. |
+| `designer.hierarchyChanged` | `hierarchyItems: [{elementId, parentElementId?, displayName, name?, depth, childCount, isSelected, canMoveUp, canMoveDown, canDelete, canWrap, canUnwrap, canEditGridRows, canEditGridColumns, canDeleteGridRow, canDeleteGridColumn}]`, `wrapContainers: [{controlType, displayName}]` | Flat, depth-ordered element tree. `name` is the element's `x:Name`. The `can*` structure fields say what the structure commands do when the element alone is selected (see below). Sent after every document change, so labels follow edits such as a new `x:Name`. |
 | `designer.closed` | `requestId`, `xaml?` | Reply to `host.close` with the final XAML. |
-| `designer.error` | `message` | Error to show in the host. |
+| `designer.error` | `message`, `command?` | Error to show in the host. With `command` (the name of the command, such as `wrapIn`; the `host.command` name where there is one), a command failed, whether the host or the designer's own UI ran it: show it where the user is working (Rider: a balloon; Visual Studio: the status bar). Without, it concerns the document or the session (XAML that cannot be loaded, project-control diagnostics). |
 | `designer.revealSource` | `sourceRange: {start, end}` | The user selected an element in the designer (canvas, designer hierarchy, or the host's `selectElement`). The host shows `[start, end)` of the document text: moves the caret to `start`, scrolls it into view and may highlight the range. Not sent for selections caused by `selectAt`, `document.load` or the designer's own XAML panel, so the caret never jumps while the user types. Sent once the text that contains the element has been sent (after the `document.changed` of an edit that created it). |
 
 ### `host.command` names
@@ -100,6 +100,13 @@ whose extent contains it, without a `designer.revealSource` back),
 `duplicate`, `undo`, `redo`, `moveUp`, `moveDown`, `delete`, `zoomOut`, `zoomIn`,
 `zoomFit`, `zoomReset`, `toggleSnap`, `toggleGrid`, `toggleRulers`, `loadControls`,
 `runPreview`.
+
+Selection and drawing order, relative to the selected element (the hosts send them for the
+designer's keyboard shortcuts while it is embedded; see `docs/designer.md`):
+`selectParent`, `selectFirstChild`, `selectNextSibling`, `selectPreviousSibling` (no-ops
+when there is no such element); `bringToFront` and `sendToBack` make the element the last
+or first child of its parent, which MAUI draws in front or behind (one step is `moveDown`
+or `moveUp`).
 
 Structure commands (Scene Builder style; like `copy` and `delete` they act on the current
 selection, so a host sends `selectElement` first when its view selects something else):
@@ -119,6 +126,15 @@ Grid, and the Grid's definitions are an attribute (not `<Grid.RowDefinitions>` e
 deleting needs more than one row or column. Designers older than these fields do not send
 them; hosts read a missing field as `false` or `[]`. A command that does not apply is
 ignored by the designer.
+
+Each `designer.hierarchyChanged` item carries the same flags for that element alone
+(`canWrap` stands for `wrapContainers` of the message, which lists the containers for a single
+element). A host builds a hierarchy row's context menu from them, because right-clicking a row
+first selects it (`selectElement`) and the selection snapshot still describes the previous
+selection until the designer answers. The exception is a row of a selection of several
+elements: the right-click keeps that selection, and the selection snapshot applies.
+`DesignerStructureCommands.ForRow` (.NET) and `StructureCommands.forRow` (Kotlin) implement
+this rule.
 
 ## 4. Project controls (manifests)
 

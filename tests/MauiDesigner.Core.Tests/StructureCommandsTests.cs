@@ -171,6 +171,20 @@ public sealed class StructureCommandsTests
         Assert.Equal("*,Auto", Find(edited, "Plain").Properties["ColumnDefinitions"].Text);
     }
 
+    [Theory]
+    [InlineData("MailLabel", 1, "MailEntry")]
+    [InlineData("MailLabel", -2, "NameLabel")]
+    [InlineData("NameLabel", -1, null)]
+    [InlineData("Side", 1, null)]
+    [InlineData("Form", 1, null)]
+    [InlineData("Missing", 1, null)]
+    public void FindSibling_steps_through_the_parents_children_and_stops_at_either_end(string id, int offset, string? expected)
+    {
+        DesignerDocument document = Read(Page);
+
+        Assert.Equal(expected, document.FindSibling(new ElementId(id), offset)?.Id.Value);
+    }
+
     private static int Row(DesignerDocument document, string id) => GridTracks.IndexOf(Find(document, id), GridAxis.Row);
 
     private static DesignerNode Find(DesignerDocument document, string id) => document.Find(new ElementId(id))!;

@@ -34,8 +34,21 @@ namespace MauiDesigner.Host.Protocol
         /// <summary>Raised on every designer edit the host has to apply to its buffer.</summary>
         public event EventHandler<DesignerDocumentChangedEventArgs>? DocumentChanged;
 
+        /// <summary>
+        /// The containers Wrap In offers for a hierarchy row with <c>canWrap</c>, from the
+        /// latest <c>designer.hierarchyChanged</c>.
+        /// </summary>
+        public IReadOnlyList<DesignerWrapContainer> HierarchyWrapContainers { get; private set; } =
+            new List<DesignerWrapContainer>();
+
         /// <summary>Raised when the designer reports a problem, for the output window.</summary>
         public event EventHandler<string>? ErrorReported;
+
+        /// <summary>
+        /// Raised after <see cref="ErrorReported"/> when the problem is a failed command (the
+        /// error names it), which the user should see where they are working.
+        /// </summary>
+        public event EventHandler<string>? CommandFailed;
 
         /// <summary>Raised when the designer asks for the project's control manifests.</summary>
         public event EventHandler? ManifestsRequested;
@@ -198,6 +211,7 @@ namespace MauiDesigner.Host.Protocol
                 case MessageTypes.DesignerHierarchyChanged:
                     if (message.HierarchyItems is not null)
                     {
+                        HierarchyWrapContainers = message.WrapContainers ?? new List<DesignerWrapContainer>();
                         HierarchyChanged?.Invoke(this, message.HierarchyItems);
                     }
 
@@ -212,7 +226,13 @@ namespace MauiDesigner.Host.Protocol
                     break;
 
                 case MessageTypes.DesignerError:
-                    ErrorReported?.Invoke(this, message.Message ?? "Unknown designer error");
+                    string error = message.Message ?? "Unknown designer error";
+                    ErrorReported?.Invoke(this, error);
+                    if (message.Command is not null)
+                    {
+                        CommandFailed?.Invoke(this, error);
+                    }
+
                     break;
             }
         }

@@ -25,6 +25,7 @@ import dev.mauidesigner.rider.project.MauiProjectDetector
 import dev.mauidesigner.rider.protocol.HierarchyItem
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxItem
+import dev.mauidesigner.rider.protocol.WrapContainer
 import dev.mauidesigner.rider.session.DesignerSession
 import dev.mauidesigner.rider.session.DocumentAccess
 import dev.mauidesigner.rider.session.ManifestCli
@@ -69,6 +70,8 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
     val selection: SelectionSnapshot? get() = session?.lastSelection
 
     val hierarchy: List<HierarchyItem> get() = session?.lastHierarchy.orEmpty()
+
+    val hierarchyWrapContainers: List<WrapContainer> get() = session?.lastHierarchyWrapContainers.orEmpty()
 
     val toolbox: List<ToolboxItem> get() = session?.lastToolbox.orEmpty()
 
@@ -327,6 +330,13 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
 
         override fun designerError(message: String) {
             view.showError(message, settingsLink = false)
+        }
+
+        override fun commandFailed(command: String, message: String) {
+            if (disposed) return
+            // A balloon, since the user is working in the designer (its own window on
+            // macOS) or a tool window, not looking at the tab's error panel.
+            MauiNotifications.notify(project, message, NotificationType.ERROR, withSettingsLink = false)
         }
 
         override fun revealSource(start: Int, end: Int) {

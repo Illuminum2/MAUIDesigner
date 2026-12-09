@@ -26,6 +26,7 @@ import dev.mauidesigner.rider.protocol.SelectionChanged
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxChanged
 import dev.mauidesigner.rider.protocol.ToolboxItem
+import dev.mauidesigner.rider.protocol.WrapContainer
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -72,6 +73,11 @@ class DesignerSession(
 
     @Volatile
     var lastHierarchy: List<HierarchyItem> = emptyList()
+        private set
+
+    /** The containers Wrap In offers for a [lastHierarchy] item with `canWrap`. */
+    @Volatile
+    var lastHierarchyWrapContainers: List<WrapContainer> = emptyList()
         private set
 
     private var connection: DesignerConnection? = null
@@ -254,12 +260,14 @@ class DesignerSession(
                 listener.selectionChanged(message.selection)
             }
             is HierarchyChanged -> {
+                lastHierarchyWrapContainers = message.wrapContainers
                 lastHierarchy = message.items
                 listener.hierarchyChanged(message.items)
             }
             is DesignerError -> {
                 log.warn("MAUI Designer error: ${message.message}")
-                listener.designerError(message.message)
+                val command = message.command
+                if (command == null) listener.designerError(message.message) else listener.commandFailed(command, message.message)
             }
             is RevealSource -> listener.revealSource(message.start, message.end)
             else -> Unit

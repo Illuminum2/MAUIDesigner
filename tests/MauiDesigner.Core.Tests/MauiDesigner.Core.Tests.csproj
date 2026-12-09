@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MauiDesigner.Core\MauiDesigner.Core.csproj" />
+    <!-- A compiled app assembly with CommunityToolkit.Mvvm ViewModels, read by the Mvvm tests. -->
+    <ProjectReference Include="..\Fakes\MauiDesigner.Fakes.ViewModels\MauiDesigner.Fakes.ViewModels.csproj" />
   </ItemGroup>
 
 </Project>

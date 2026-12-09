@@ -180,7 +180,7 @@ public partial class HierarchyPane : ContentView
             }
             catch (InvalidOperationException exception)
             {
-                _status.Error(exception.Message);
+                _status.ReportCommandFailure("reparentElement", exception.Message);
             }
             finally
             {

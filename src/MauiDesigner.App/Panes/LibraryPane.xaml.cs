@@ -155,7 +155,7 @@ public partial class LibraryPane : ContentView
             }
             catch (InvalidOperationException exception)
             {
-                _status.Error($"{descriptor.DisplayName} could not be added: {exception.Message}");
+                _status.ReportCommandFailure("insertControl", $"{descriptor.DisplayName} could not be added: {exception.Message}");
             }
         }
     }
