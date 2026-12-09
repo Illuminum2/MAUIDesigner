@@ -20,6 +20,7 @@ import dev.mauidesigner.rider.protocol.HostCommand
 import dev.mauidesigner.rider.protocol.ManifestsPush
 import dev.mauidesigner.rider.protocol.ManifestsRequest
 import dev.mauidesigner.rider.protocol.Message
+import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.Protocol
 import dev.mauidesigner.rider.protocol.RevealSource
 import dev.mauidesigner.rider.protocol.SelectionChanged
@@ -54,6 +55,10 @@ class DesignerSession(
     /** Sent as `manifests.push` whenever the designer asks for it. */
     @Volatile
     var manifests: JsonObject = ManifestCli.emptyManifest()
+
+    /** Sent as `project.info` after the document on every handshake, so the designer can read the ViewModels. */
+    @Volatile
+    var projectInfo: ProjectInfo? = null
 
     @Volatile
     var state: SessionState = SessionState.STARTING
@@ -234,6 +239,7 @@ class DesignerSession(
             DesignerReady -> {
                 handshakeDone = true
                 sync.onDesignerReady(document.text(), xamlPath)
+                projectInfo?.let(::post)
                 val queued = synchronized(queuedCommands) { queuedCommands.toList().also { queuedCommands.clear() } }
                 queued.forEach(::post)
                 setState(SessionState.CONNECTED, null)

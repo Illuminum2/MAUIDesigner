@@ -20,6 +20,7 @@ namespace MauiDesigner.Host.Protocol
         public const string HostCommand = "host.command";
         public const string DocumentApplied = "document.applied";
         public const string HostActivate = "host.activate";
+        public const string ProjectInfo = "project.info";
 
         // Designer -> host
         public const string DesignerReady = "designer.ready";
@@ -177,6 +178,42 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("sourceRange")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public DesignerSourceRange? SourceRange { get; set; }
+
+        /// <summary>In <c>project.info</c>: the project file (<c>.csproj</c>) the document belongs to.</summary>
+        [JsonPropertyName("projectFile")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ProjectFile { get; set; }
+
+        /// <summary>In <c>project.info</c>: the project's compiled assembly, if the host knows it.</summary>
+        [JsonPropertyName("assemblyPath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? AssemblyPath { get; set; }
+
+        /// <summary>In <c>project.info</c>: the target framework <see cref="AssemblyPath"/> was built for.</summary>
+        [JsonPropertyName("targetFramework")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? TargetFramework { get; set; }
+
+        /// <summary>In <c>project.info</c>: reference assemblies, or folders of them, the build used.</summary>
+        [JsonPropertyName("referencePaths")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? ReferencePaths { get; set; }
+    }
+
+    /// <summary>
+    /// Where the project of the open document is built (<c>project.info</c>), so the designer
+    /// can read its ViewModels. Everything but <see cref="ProjectFile"/> is optional: the
+    /// designer finds the assembly under the project's <c>obj/</c> folder itself.
+    /// </summary>
+    public sealed class DesignerProjectInfo
+    {
+        public string ProjectFile { get; set; } = string.Empty;
+
+        public string? AssemblyPath { get; set; }
+
+        public string? TargetFramework { get; set; }
+
+        public List<string>? ReferencePaths { get; set; }
     }
 
     /// <summary>
@@ -217,6 +254,16 @@ namespace MauiDesigner.Host.Protocol
                 Packages = projectControls.Packages,
                 StartupMethods = projectControls.StartupMethods,
                 Diagnostics = projectControls.Diagnostics
+            });
+
+        public static string ProjectInfo(DesignerProjectInfo project) =>
+            Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.ProjectInfo,
+                ProjectFile = project.ProjectFile,
+                AssemblyPath = project.AssemblyPath,
+                TargetFramework = project.TargetFramework,
+                ReferencePaths = project.ReferencePaths
             });
 
         public static string HostClose(string requestId) =>

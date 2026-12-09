@@ -123,6 +123,7 @@ namespace MauiDesigner.VisualStudio
                 var projectFile = ProjectManifestProvider.FindProjectFile(
                     _hierarchy,
                     _documentMoniker);
+                var projectInfo = ProjectManifestProvider.ProjectInfo(_hierarchy, projectFile);
                 await TaskScheduler.Default;
                 _projectControls = ProjectManifestProvider.ForProject(projectFile);
 
@@ -148,6 +149,11 @@ namespace MauiDesigner.VisualStudio
                 RegisterFrameNotifications();
                 SubscribeToBufferChanges();
                 _session.OpenDocument(ReadBuffer(), _documentMoniker);
+                if (projectInfo is not null)
+                {
+                    // The designer reads the project's ViewModels from its build and watches it for rebuilds.
+                    _session.SetProjectInfo(projectInfo);
+                }
             }).FileAndForget("vs/mauidesigner/initialize");
         }
 

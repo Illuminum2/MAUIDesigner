@@ -4,6 +4,7 @@ using System.Linq;
 
 using MauiDesigner.Host.Manifests;
 using MauiDesigner.Host.Projects;
+using MauiDesigner.Host.Protocol;
 
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Shell;
@@ -42,6 +43,35 @@ namespace MauiDesigner.VisualStudio.Projects
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// The <c>project.info</c> for the designer: the project file and, when Visual Studio
+        /// reports one that exists, the active configuration's output assembly. Multi-targeting
+        /// projects may report none; the designer then finds the build under <c>obj/</c>.
+        /// </summary>
+        public static DesignerProjectInfo? ProjectInfo(IVsHierarchy? hierarchy, string? projectFile)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+
+            if (projectFile is null)
+            {
+                return null;
+            }
+
+            string? targetPath = null;
+            if (hierarchy is IVsBuildPropertyStorage storage &&
+                ErrorHandler.Succeeded(storage.GetPropertyValue(
+                    "TargetPath",
+                    null,
+                    (uint)_PersistStorageType.PST_PROJECT_FILE,
+                    out var reported)) &&
+                File.Exists(reported))
+            {
+                targetPath = reported;
+            }
+
+            return new DesignerProjectInfo { ProjectFile = projectFile, AssemblyPath = targetPath };
         }
 
         /// <summary>

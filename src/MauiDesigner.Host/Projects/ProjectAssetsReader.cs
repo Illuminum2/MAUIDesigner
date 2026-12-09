@@ -202,9 +202,82 @@ namespace MauiDesigner.Host.Projects
             var selectedRuntimeIdentifier = slash >= 0
                 ? selected.Value.Name.Substring(slash + 1)
                 : runtimeIdentifiers[0];
+            return ReadTarget(root, selected.Value, selectedRuntimeIdentifier);
+        }
+
+        /// <summary>
+        /// Reads the restore target of <paramref name="targetFramework"/> as written in the
+        /// project (<c>net10.0-maccatalyst</c>), with <paramref name="runtimeIdentifier"/> when
+        /// that target was restored, else without one.
+        /// </summary>
+        public static ProjectAssetsSnapshot ReadFramework(
+            string assetsFilePath,
+            string targetFramework,
+            string? runtimeIdentifier = null)
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(assetsFilePath));
+            var root = document.RootElement;
+            if (!root.TryGetProperty("targets", out var targets) || targets.ValueKind != JsonValueKind.Object)
+            {
+                return new ProjectAssetsSnapshot(string.Empty, Array.Empty<PackageReferenceInfo>());
+            }
+
+            var candidates = targets.EnumerateObject()
+                .Where(candidate => string.Equals(
+                    FrameworkPart(candidate.Name),
+                    targetFramework,
+                    StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var selected = candidates
+                .OrderByDescending(candidate =>
+                    runtimeIdentifier is not null &&
+                    candidate.Name.EndsWith("/" + runtimeIdentifier, StringComparison.OrdinalIgnoreCase))
+                .ThenBy(candidate => candidate.Name.IndexOf('/') >= 0)
+                .Select(candidate => (JsonProperty?)candidate)
+                .FirstOrDefault();
+            return selected is null
+                ? new ProjectAssetsSnapshot(string.Empty, Array.Empty<PackageReferenceInfo>())
+                : ReadTarget(root, selected.Value, runtimeIdentifier ?? string.Empty);
+        }
+
+        /// <summary>
+        /// The project files of the project's project references (the <c>libraries</c> of type
+        /// <c>project</c>), relative to the project's folder as written there.
+        /// </summary>
+        public static IReadOnlyList<string> ReadProjectReferences(string assetsFilePath)
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(assetsFilePath));
+            if (!document.RootElement.TryGetProperty("libraries", out var libraries) ||
+                libraries.ValueKind != JsonValueKind.Object)
+            {
+                return Array.Empty<string>();
+            }
+
+            var references = new List<string>();
+            foreach (var library in libraries.EnumerateObject())
+            {
+                if (library.Value.ValueKind == JsonValueKind.Object &&
+                    library.Value.TryGetProperty("type", out var type) &&
+                    string.Equals(type.GetString(), "project", StringComparison.OrdinalIgnoreCase) &&
+                    (library.Value.TryGetProperty("msbuildProject", out var project) ||
+                     library.Value.TryGetProperty("path", out project)) &&
+                    project.GetString() is { Length: > 0 } path)
+                {
+                    references.Add(path.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar));
+                }
+            }
+
+            return references;
+        }
+
+        private static ProjectAssetsSnapshot ReadTarget(
+            JsonElement root,
+            JsonProperty selected,
+            string selectedRuntimeIdentifier)
+        {
             var roots = PackageFolders(root);
             var packages = new List<PackageReferenceInfo>();
-            foreach (var entry in selected.Value.Value.EnumerateObject())
+            foreach (var entry in selected.Value.EnumerateObject())
             {
                 var separator = entry.Name.LastIndexOf('/');
                 if (separator <= 0 ||
@@ -226,7 +299,7 @@ namespace MauiDesigner.Host.Projects
                     Dependencies(entry.Value)));
             }
 
-            return new ProjectAssetsSnapshot(selected.Value.Name, packages);
+            return new ProjectAssetsSnapshot(selected.Name, packages);
         }
 
         private static JsonProperty? SelectTarget(JsonElement targets, string? targetFramework)

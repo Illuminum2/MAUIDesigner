@@ -36,7 +36,8 @@ Change those first when the protocol changes.
   | `--designer-pipe <name>` | Connect to this Windows named pipe (Visual Studio). |
   | `--designer-startup-manifest <file>` | JSON file with project controls (section 4). |
   | `--designer-project-host` | Set when the executable is a project-specific host build. |
-  | `--designer-file <path>` | Informational: absolute path of the XAML file; used for the window title. |
+  | `--designer-file <path>` | Absolute path of the XAML file: the window title, and the project whose ViewModels the designer reads (the nearest `.csproj` above it) until `project.info` names one. |
+  | `--designer-project <csproj>` | The project the document belongs to, when it is not the nearest `.csproj` above the file. `project.info` overrides it. Also works without a host. |
 
 - On macOS the host starts the executable inside the bundle directly
   (`MAUI Designer.app/Contents/MacOS/MauiDesigner <args>`; .NET 10 names the bundle after
@@ -58,7 +59,8 @@ ignored.
 1. Designer connects, sends `{"type":"designer.ready"}` then `{"type":"manifests.request"}`.
 2. Host replies `{"type":"host.ready","host":"rider","fileName":"<abs path>"}` (`host` is
    `rider` or `visual-studio`), then
-   `{"type":"document.load","xaml":"<full text>","fileName":"<abs path>"}`, and answers
+   `{"type":"document.load","xaml":"<full text>","fileName":"<abs path>"}`, then
+   `project.info` if it knows the document's project (section 7), and answers
    each `manifests.request` with `manifests.push` (section 4). Hosts push only on request.
 3. On every reconnect the designer repeats step 1 and the host repeats step 2 with the
    *current* document text.
@@ -74,6 +76,7 @@ ignored.
 | `host.command` | `command`, `controlType?`, `elementId?`, `propertyName?`, `value?` | See command list below. |
 | `host.close` | `requestId` | Editor tab is closing. Designer answers `designer.closed` then may exit. |
 | `host.activate` | — | Bring the designer window to the front (macOS companion-window mode). |
+| `project.info` | `projectFile`, `assemblyPath?`, `targetFramework?`, `referencePaths?` | Where the document's project is built, so the designer can read its ViewModels (section 7). Sent after `document.load` and again whenever it changes. |
 
 ### Designer → host
 
@@ -241,3 +244,36 @@ A host should:
   `designer.revealSource`);
 - check that the range is still valid in its current text (inside the document and
   starting at `<`) before navigating, and skip it otherwise.
+
+## 7. Project info (`project.info`)
+
+The designer reads the project's compiled ViewModels to show and check bindings
+([`mvvm.md`](mvvm.md)). It reads them as metadata only, never loading or running user code,
+so any target framework will do.
+
+```json
+{"type":"project.info","projectFile":"/work/App/App.csproj",
+ "assemblyPath":"/work/App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/App.dll",
+ "targetFramework":"net10.0-maccatalyst",
+ "referencePaths":["/work/App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64"]}
+```
+
+| field | meaning |
+|---|---|
+| `projectFile` | Required. The project the document belongs to. |
+| `assemblyPath` | The project's output assembly for the active configuration, if the host knows it and it exists. |
+| `targetFramework` | The target framework `assemblyPath` was built for (`TargetFramework`, e.g. `net10.0-maccatalyst`). |
+| `referencePaths` | Reference assemblies, or folders of them, that the build used; searched first. |
+
+- Without `assemblyPath` (or when it does not exist) the designer uses the newest
+  `obj/<Configuration>/<TFM>[/<RID>]/<AssemblyName>.dll` of the project, preferring its own
+  platform's target framework (`ProjectAssemblyLocator` in `MauiDesigner.Host`). It adds the
+  matching `bin/` folder, the package folders and project references from
+  `obj/project.assets.json`, and the .NET reference pack, so hosts rarely need
+  `referencePaths`.
+- The designer watches the assemblies and the project's sources, so a host need not resend
+  `project.info` after a build; it may, and the designer then reloads.
+- Without any `project.info` the designer uses `--designer-project`, else the nearest
+  `.csproj` above `--designer-file`.
+- Rider sends `projectFile` only; Visual Studio adds `assemblyPath` when its project reports a
+  `TargetPath` that exists. Designers that do not know the message ignore it.

@@ -23,6 +23,7 @@ import dev.mauidesigner.rider.MauiNotifications
 import dev.mauidesigner.rider.embed.WindowsDesignerEmbedder
 import dev.mauidesigner.rider.project.MauiProjectDetector
 import dev.mauidesigner.rider.protocol.HierarchyItem
+import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxItem
 import dev.mauidesigner.rider.protocol.WrapContainer
@@ -137,9 +138,11 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
             private var result: ManifestCli.Result? = null
             private var manifest: Path? = null
             private var plan = LaunchPlan(designer.path, projectHost = false, hostFailure = null)
+            private var projectFile: Path? = null
 
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = true
+                projectFile = MauiProjectDetector.findProjectFile(Paths.get(file.path))
                 manifest = Files.createTempFile("mauid-manifest-", ".json")
                 val computed = computeManifest(indicator, manifest!!)
                 result = computed
@@ -152,7 +155,7 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
                     manifestPath?.let(Files::deleteIfExists)
                     return
                 }
-                launch(plan, doc, result ?: ManifestCli.Result(ManifestCli.emptyManifest(), null), manifestPath)
+                launch(plan, doc, result ?: ManifestCli.Result(ManifestCli.emptyManifest(), null), manifestPath, projectFile)
             }
 
             override fun onThrowable(error: Throwable) {
@@ -224,7 +227,7 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
         return result
     }
 
-    private fun launch(plan: LaunchPlan, doc: Document, manifest: ManifestCli.Result, manifestPath: Path?) {
+    private fun launch(plan: LaunchPlan, doc: Document, manifest: ManifestCli.Result, manifestPath: Path?, projectFile: Path? = null) {
         val executable = plan.executable
         manifestFile = manifestPath
         result(manifest)
@@ -251,6 +254,8 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
             log = log,
         )
         newSession.manifests = manifest.manifest
+        // The designer finds the project's build output (obj/) itself and watches it for rebuilds.
+        newSession.projectInfo = projectFile?.let { ProjectInfo(it.toString()) }
         session = newSession
 
         val disposable = Disposer.newDisposable(this, "MAUI Designer session")
