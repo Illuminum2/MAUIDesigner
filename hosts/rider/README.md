@@ -110,8 +110,9 @@ Session start (on first selection of the tab):
    `--designer-project-host`; on failure the plain designer starts and the banner says why.
 3. Open `<tmpdir>/mauid-<8 hex>.sock` (falls back to `/tmp` if the path is ≥ 100 bytes) and start
    the designer with `--designer-socket`, `--designer-startup-manifest`, `--designer-file`.
-4. On every `designer.ready`: `host.ready`, `document.load` with the current text, then queued user
-   commands. Each `manifests.request` gets a `manifests.push` with the CLI JSON passed through.
+4. On every `designer.ready`: `host.ready`, `document.load` with the current text, `project.info` with
+   the document's project file (the designer finds the build in its `obj/` folder and reads the
+   ViewModels from it, see `docs/mvvm.md`), then queued user commands. Each `manifests.request` gets a `manifests.push` with the CLI JSON passed through.
 
 Document sync (same rules as the Visual Studio host):
 

@@ -5,8 +5,8 @@ to it: find the page's ViewModel in the user's build, show and edit bindings in 
 inspector, offer the ViewModel's commands for `Command` properties, and flag bindings that
 cannot work. Phase 4 ("Generate form from ViewModel") reuses the same ViewModel model.
 
-Status: **M1 (the Core foundation) is implemented**, see [Status](#status). Everything else
-here is the plan.
+Status: **M1 (the Core foundation), M2 (project wiring, read-only UI) and M3 (editing) are
+implemented**, with the deferrals listed under [Status](#status). M4 is the plan.
 
 ## 1. How MAUI MVVM projects are wired
 
@@ -96,7 +96,7 @@ which metadata encodes without a reference, are looked up in the core library.
 
 | Source | How |
 |---|---|
-| IDE host | New host→designer message `project.info` (added, not changed, per the protocol rules): `{"type":"project.info","projectFile":"…csproj","assemblyPath":"…dll","targetFramework":"net10.0-maccatalyst","referencePaths":["…"]}`, sent after `document.load` and again after every build of that project. Visual Studio: `IVsBuildPropertyStorage`/DTE `TargetPath` and `IVsUpdateSolutionEvents` for builds. Rider: the project model's output path, or `dotnet msbuild -getProperty:TargetPath` through the CLI, and its build events. Designers that don't know the message ignore it, so old designers keep working. |
+| IDE host | New host→designer message `project.info` (added, not changed, per the protocol rules): `{"type":"project.info","projectFile":"…csproj","assemblyPath":"…dll","targetFramework":"net10.0-maccatalyst","referencePaths":["…"]}`, sent after `document.load` on every handshake (the designer watches the build output itself, so the hosts do not resend it after builds; see Status). Visual Studio: `IVsBuildPropertyStorage`/DTE `TargetPath` and `IVsUpdateSolutionEvents` for builds. Rider: the project model's output path, or `dotnet msbuild -getProperty:TargetPath` through the CLI, and its build events. Designers that don't know the message ignore it, so old designers keep working. |
 | Standalone / fallback | The nearest `.csproj` above the XAML file (the rule `MauiProjectDetector` uses), then `obj/<Configuration>/<TFM>[/<RID>]/<AssemblyName>.dll`, newest first, preferring the designer's own platform TFM. `obj/` holds the plain compiler output for every TFM, including Mac Catalyst where `bin/` is an app bundle. A new optional argument `--designer-project <csproj>` lets the host or the user name the project. |
 
 Reference directories, in order: the assembly's folder, the build output
@@ -327,8 +327,69 @@ binding resolved (the item template against `Product`, the swipe command against
 ViewModel) and no diagnostics. With the `obj/` assembly alone the ViewModel is found
 incomplete, its commands and collections are still classified, and nothing is reported.
 
-**Next (M2):** see the table. Apart from the markup preview, nothing in the App, Host or the
-IDE hosts uses the new Core types yet.
+**Done (M2)**:
+
+- Host: `project.info` (`MessageTypes.ProjectInfo`, `DesignerProjectInfo`,
+  `DesignerSession.SetProjectInfo`, which replays it after `document.load` on every
+  handshake), `Projects/ProjectAssemblyLocator` (host hints first, then
+  `obj/<Configuration>/<TFM>[/<RID>]/`, scored by TFM, platform and RID, newest first;
+  reference directories from the build output, `project.assets.json` and the reference
+  pack), `ProjectAssetsReader.ReadFramework`/`ReadProjectReferences`. Protocol fixtures and
+  `docs/PROTOCOL.md` section 7.
+- Rider sends `project.info` with the project file (the designer locates the build); Visual
+  Studio adds the project's `TargetPath` when the file exists. `--designer-project <csproj>`
+  names the project for standalone runs.
+- Core: `Mvvm/ProjectTypesService` (loads off the UI thread, serialises every
+  `ProjectTypes` access, watches the project folders: a rebuilt assembly reloads after a
+  500 ms debounce, a `.cs` newer than the build marks it stale; failures retry), and
+  `Mvvm/BindingsInspection` (`BindingSnapshot`, the per-element rows the inspector shows).
+- App: `Mvvm/CatalogBindingTargetTypes` (`IBindingTargetTypes` over the control catalog,
+  attached properties through their static getters), `Mvvm/DesignerBindings` (project
+  discovery, debounced analysis on every XAML change and reload, problems per element), the
+  inspector's **Bindings** section (`Panes/InspectorPane.Bindings.cs`), the hierarchy's
+  problem glyph (collapsed rows count their descendants) and the status bar's "N binding
+  problems" (click selects the first).
+
+**Done (M3)**:
+
+- Core: `Mvvm/BindingEditing` (`BindingMemberChoices`: members by compatibility, commands
+  for `ICommand` targets; `BindingEdit`: Mode, Converter, StringFormat and FallbackValue
+  applied to an existing binding so unknown arguments survive; `PageResources.ConverterKeys`),
+  `SetTemplateDataTypeCommand` (writes `x:DataType` on a `DataTemplate` inside a preserved
+  template fragment), and the formatting-preserving writer now patches attribute changes
+  inside preserved fragments instead of rewriting the element.
+- App: bind (the "Bind property…" picker), unbind (✕), the binding editor (member picker
+  filtered by compatibility, Mode, Converter from the page's resources, StringFormat,
+  FallbackValue), command pickers for every `ICommand` property, the data-context picker
+  (`SetDataTypeCommand`, "None" removes it), "Set x:DataType" quick fixes for
+  `MissingDataType` and `TemplateWithoutDataType`, and bound properties in the Properties
+  section shown read-only with "Edit binding". Every edit is an undoable document command
+  written through the formatting-preserving writer.
+- `tools/fake_host.py --project <csproj>` sends `project.info` and, on a page with a bound
+  `Entry` and a typed item template (`samples/SampleApp/Views/ProductsPage.xaml`), checks
+  through the DevFlow agent that the Bindings section resolves the binding with no problems,
+  that unbinding and undo write the expected text, and that the template quick fix writes
+  exactly the removed `x:DataType` back.
+
+**Deferred**, and why:
+
+- Severities by the project's MAUI version (section 4): the analyzer still uses MAUI 10's
+  rules. Needs the MAUI version from `ProjectTypes` and a second rule set; no MAUI 11
+  project to test against yet.
+- `CommandParameter` rows and a "Build to refresh" button (`designer.requestBuild`, open
+  decision 3): the stale note is informational.
+- Editing bindings inside templates (open decision 6): M4. Template bindings are validated,
+  and the template quick fix works without template nodes.
+- The data-context picker sets the page's `x:DataType` only; an element's own `x:DataType`
+  is shown but changed in the source. No "Other type…" entry: it lists the build's
+  ViewModels.
+- Hosts do not resend `project.info` after builds: the designer's watcher sees the new
+  assembly. Rider does not send `assemblyPath`; the designer's `obj/` search finds it.
+- Diagnostics stay in the designer (open decision 7).
+
+**Not verified**: the Windows UI of the new sections (it compiles, Windows compile check),
+Visual Studio's `TargetPath` at runtime, and the watcher inside a real IDE build (it is
+unit-tested with files written by the tests, and the e2e run used an existing build).
 
 ## Open decisions
 
