@@ -124,19 +124,6 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
-        public void Sources_in_bin_and_obj_do_not_count_as_newer_sources()
-        {
-            Write("App/ViewModels/MainViewModel.cs", "class A {}", minutesAgo: 20);
-            Write("App/obj/Debug/net10.0/App.g.cs", "class B {}", minutesAgo: 0);
-            Write("App/bin/Generated.cs", "class C {}", minutesAgo: 0);
-
-            DateTime? newest = ProjectAssemblyLocator.NewestSourceWriteTimeUtc(new[] { Path.Combine(_root, "App") });
-
-            Assert.Equal(File.GetLastWriteTimeUtc(Path.Combine(_root, "App", "ViewModels", "MainViewModel.cs")), newest);
-            Assert.Null(ProjectAssemblyLocator.NewestSourceWriteTimeUtc(new[] { Path.Combine(_root, "missing") }));
-        }
-
-        [Fact]
         public void The_target_of_a_framework_prefers_its_runtime_identifier()
         {
             string assets = Write("App/obj/project.assets.json", Assets(Path.Combine(_root, "packages")));

@@ -93,12 +93,25 @@ public sealed record BindingDiagnostic(
     XamlSourceRange Range,
     ClrTypeName? SuggestedDataType = null);
 
+/// <summary>The data type the bindings of one element bind to.</summary>
+/// <param name="ElementRange">The element's extent, as in <see cref="XamlSourceMap"/>.</param>
+/// <param name="DeclaresDataType">Whether the element's own <c>x:DataType</c> sets <see cref="Scope"/>.</param>
+public sealed record ElementScope(XamlSourceRange ElementRange, DataScope Scope, bool DeclaresDataType);
+
 /// <summary>The bindings of a XAML document, the page's ViewModel and the problems found.</summary>
+/// <param name="Scopes">The data scope of every element, the page's root first.</param>
 public sealed record BindingAnalysis(
     PageDataContext DataContext,
     ImmutableArray<BindingSite> Sites,
-    ImmutableArray<BindingDiagnostic> Diagnostics)
+    ImmutableArray<BindingDiagnostic> Diagnostics,
+    ImmutableArray<ElementScope> Scopes = default)
 {
+    public ImmutableArray<ElementScope> Scopes { get; init; } = Scopes.IsDefault ? [] : Scopes;
+
+    /// <summary>The data scope of the element with extent <paramref name="elementRange"/>, if it was analysed.</summary>
+    public ElementScope? ScopeOf(XamlSourceRange elementRange) =>
+        Scopes.FirstOrDefault(scope => scope.ElementRange == elementRange);
+
     /// <summary>The bindings of the element with extent <paramref name="elementRange"/>.</summary>
     public IEnumerable<BindingSite> SitesOf(XamlSourceRange elementRange) =>
         Sites.Where(site => site.ElementRange == elementRange);

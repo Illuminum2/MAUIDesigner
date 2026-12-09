@@ -51,7 +51,7 @@ public sealed class BindingAnalyzer
             : new DataScope(context.Type, DataScopeOrigin.PageContext);
         run.Visit(root, pageScope, itemType: null);
         run.ReportMissingDataType(root, context);
-        return new BindingAnalysis(context, run.Sites.ToImmutable(), run.Diagnostics.ToImmutable());
+        return new BindingAnalysis(context, run.Sites.ToImmutable(), run.Diagnostics.ToImmutable(), run.Scopes.ToImmutable());
     }
 
     /// <summary>The state of one analysis: the text's scanner and what was found so far.</summary>
@@ -60,6 +60,8 @@ public sealed class BindingAnalyzer
         public ImmutableArray<BindingSite>.Builder Sites { get; } = ImmutableArray.CreateBuilder<BindingSite>();
 
         public ImmutableArray<BindingDiagnostic>.Builder Diagnostics { get; } = ImmutableArray.CreateBuilder<BindingDiagnostic>();
+
+        public ImmutableArray<ElementScope>.Builder Scopes { get; } = ImmutableArray.CreateBuilder<ElementScope>();
 
         private ProjectTypes Types => analyzer._types;
 
@@ -83,6 +85,8 @@ public sealed class BindingAnalyzer
             {
                 scope = itemType is null ? DataScope.Unknown : new DataScope(itemType, DataScopeOrigin.ItemsSource);
             }
+
+            Scopes.Add(new ElementScope(elementRange, scope, element.Attribute(X + "DataType") is not null));
 
             if (element.Name.LocalName == BindingMarkup.ExtensionName &&
                 element.Ancestors().FirstOrDefault(IsPropertyElement) is { Parent: { } owner } propertyElement)

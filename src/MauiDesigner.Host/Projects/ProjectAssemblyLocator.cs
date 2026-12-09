@@ -65,8 +65,6 @@ namespace MauiDesigner.Host.Projects
             "^net(\\d|standard|coreapp)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-        private static readonly string[] IgnoredSourceFolders = { "bin", "obj", ".git", ".vs", ".idea", "node_modules" };
-
         /// <summary>The nearest <c>.csproj</c> above <paramref name="documentPath"/>; among several, one with <c>UseMaui</c> wins.</summary>
         public static string? FindProjectFile(string documentPath)
         {
@@ -231,39 +229,6 @@ namespace MauiDesigner.Host.Projects
 
                 return score;
             }
-        }
-
-        /// <summary>
-        /// The last time a C# source of <paramref name="projectDirectories"/> (outside <c>bin/</c> and
-        /// <c>obj/</c>) was written, or <c>null</c> when there is none. A source newer than the
-        /// assembly means the designer sees an older build.
-        /// </summary>
-        public static DateTime? NewestSourceWriteTimeUtc(IEnumerable<string> projectDirectories)
-        {
-            DateTime? newest = null;
-            var pending = new Stack<string>(projectDirectories.Where(Directory.Exists));
-            while (pending.Count > 0)
-            {
-                string directory = pending.Pop();
-                foreach (string file in SafeFiles(directory, "*.cs"))
-                {
-                    DateTime written = File.GetLastWriteTimeUtc(file);
-                    if (newest is null || written > newest)
-                    {
-                        newest = written;
-                    }
-                }
-
-                foreach (string child in SafeDirectories(directory))
-                {
-                    if (!IgnoredSourceFolders.Contains(Path.GetFileName(child), StringComparer.OrdinalIgnoreCase))
-                    {
-                        pending.Push(child);
-                    }
-                }
-            }
-
-            return newest;
         }
 
         /// <summary>The <c>&lt;AssemblyName&gt;</c> of the project file, or its file name when it sets none (or computes it).</summary>
