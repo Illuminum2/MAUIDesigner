@@ -39,6 +39,30 @@ public sealed record ClrTypeName
 
     public static ClrTypeName ArrayOf(ClrTypeName element) => new(element);
 
+    /// <summary>The name of a loaded type, such as a control property's type in the designer's own MAUI.</summary>
+    public static ClrTypeName Of(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        if (type.IsArray)
+        {
+            return ArrayOf(Of(type.GetElementType()!));
+        }
+
+        if (type.IsGenericParameter)
+        {
+            return TypeParameter(type.GenericParameterPosition);
+        }
+
+        if (type.IsConstructedGenericType)
+        {
+            return new ClrTypeName(
+                type.GetGenericTypeDefinition().FullName!,
+                type.GetGenericArguments().Select(Of).ToImmutableArray());
+        }
+
+        return new ClrTypeName(type.FullName ?? type.Name);
+    }
+
     /// <summary>The type parameter at <paramref name="position"/> of a generic type definition.</summary>
     public static ClrTypeName TypeParameter(int position) => new($"!{position}");
 

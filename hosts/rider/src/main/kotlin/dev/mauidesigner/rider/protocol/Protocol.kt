@@ -17,6 +17,7 @@ object MessageTypes {
     const val HOST_COMMAND = "host.command"
     const val HOST_CLOSE = "host.close"
     const val HOST_ACTIVATE = "host.activate"
+    const val PROJECT_INFO = "project.info"
 
     // Designer -> host
     const val DESIGNER_READY = "designer.ready"
@@ -71,6 +72,19 @@ data class HostClose(val requestId: String) : Message {
 
 data object HostActivate : Message {
     override val type get() = MessageTypes.HOST_ACTIVATE
+}
+
+/**
+ * Where the document's project is built, so the designer can read its ViewModels. Only
+ * [projectFile] is required: without [assemblyPath] the designer looks under the project's `obj/`.
+ */
+data class ProjectInfo(
+    val projectFile: String,
+    val assemblyPath: String? = null,
+    val targetFramework: String? = null,
+    val referencePaths: List<String>? = null,
+) : Message {
+    override val type get() = MessageTypes.PROJECT_INFO
 }
 
 // ---- Designer -> host -------------------------------------------------------
@@ -195,6 +209,12 @@ object Protocol {
                 message.offset?.let { o.addProperty("offset", it) }
             }
             is HostClose -> o.addProperty("requestId", message.requestId)
+            is ProjectInfo -> {
+                o.addProperty("projectFile", message.projectFile)
+                o.putIfNotNull("assemblyPath", message.assemblyPath)
+                o.putIfNotNull("targetFramework", message.targetFramework)
+                message.referencePaths?.let { paths -> o.add("referencePaths", JsonArray().apply { paths.forEach(::add) }) }
+            }
             HostActivate, DesignerReady, ManifestsRequest -> Unit
             is DocumentChanged -> {
                 o.putIfNotNull("xaml", message.xaml)
@@ -263,6 +283,12 @@ object Protocol {
         )
         MessageTypes.HOST_CLOSE -> HostClose(o.str("requestId") ?: "")
         MessageTypes.HOST_ACTIVATE -> HostActivate
+        MessageTypes.PROJECT_INFO -> ProjectInfo(
+            projectFile = o.str("projectFile") ?: "",
+            assemblyPath = o.str("assemblyPath"),
+            targetFramework = o.str("targetFramework"),
+            referencePaths = (o.get("referencePaths") as? JsonArray)?.mapNotNull { it.asStringOrNull() },
+        )
         MessageTypes.DESIGNER_READY -> DesignerReady
         MessageTypes.MANIFESTS_REQUEST -> ManifestsRequest
         MessageTypes.DOCUMENT_CHANGED -> DocumentChanged(o.str("xaml"), o.long("revision"))

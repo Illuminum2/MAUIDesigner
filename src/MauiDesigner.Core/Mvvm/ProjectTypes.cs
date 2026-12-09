@@ -128,6 +128,13 @@ public sealed class ProjectTypes
             IsAssignableTo(type, WellKnownTypes.INotifyPropertyChanged) == true);
     }
 
+    /// <summary>The simple name of the assembly that declares <paramref name="type"/>, or <c>null</c> when it cannot be read.</summary>
+    public string? AssemblyOf(ClrTypeName type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return Resolve(type.FullName)?.AssemblyName;
+    }
+
     /// <summary>The parameter types of each public constructor of <paramref name="type"/>.</summary>
     public ImmutableArray<ImmutableArray<ClrTypeName>> Constructors(ClrTypeName type) =>
         Resolve(type.FullName)?.Constructors ?? [];

@@ -16,6 +16,7 @@ namespace MauiDesigner.Host.Protocol
         private readonly string _hostKind;
         private bool _designerReady;
         private string? _pendingXaml;
+        private DesignerProjectInfo? _projectInfo;
 
         /// <param name="post">Sends a JSON payload to the designer.</param>
         /// <param name="hostKind">The <c>host</c> of <c>host.ready</c>, e.g. <c>visual-studio</c>.</param>
@@ -81,7 +82,20 @@ namespace MauiDesigner.Host.Protocol
             }
         }
 
-        /// <summary>Pushes control manifests generated from the project's NuGet packages.</summary>
+        /// <summary>
+        /// Tells the designer where the document's project is built (<c>project.info</c>): now
+        /// if it is ready, and after the document on every handshake. Call it again after a
+        /// build of the project.
+        /// </summary>
+        public void SetProjectInfo(DesignerProjectInfo projectInfo)
+        {
+            _projectInfo = projectInfo ?? throw new ArgumentNullException(nameof(projectInfo));
+            if (_designerReady)
+            {
+                _post(DesignerProtocol.ProjectInfo(projectInfo));
+            }
+        }
+
         /// <summary>
         /// Asks the designer to select the element at a caret offset in the document text.
         /// Ignored until the designer is ready: a stale caret position is not worth queueing.
@@ -94,6 +108,7 @@ namespace MauiDesigner.Host.Protocol
             }
         }
 
+        /// <summary>Pushes control manifests generated from the project's NuGet packages.</summary>
         public void PushManifests(ProjectControlManifest projectControls)
         {
             _post(DesignerProtocol.ManifestsPush(projectControls));
@@ -170,6 +185,12 @@ namespace MauiDesigner.Host.Protocol
                         _post(DesignerProtocol.DocumentLoad(_pendingXaml, FileName));
                         _pendingXaml = null;
                     }
+
+                    if (_projectInfo is not null)
+                    {
+                        _post(DesignerProtocol.ProjectInfo(_projectInfo));
+                    }
+
                     break;
 
                 case MessageTypes.ManifestsRequest:

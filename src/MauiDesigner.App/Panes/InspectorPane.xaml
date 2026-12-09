@@ -38,6 +38,11 @@
                     <VerticalStackLayout x:Name="LayoutHost" Padding="12,4,12,12" Spacing="8" />
                 </ScrollView>
             </controls:PaneSection>
+            <controls:PaneSection x:Name="BindingsSection" Title="Bindings" AutomationId="inspector-bindings" IsExpanded="False">
+                <ScrollView>
+                    <VerticalStackLayout x:Name="BindingsHost" Padding="12,4,12,12" Spacing="8" />
+                </ScrollView>
+            </controls:PaneSection>
         </controls:PaneStack>
     </Grid>
 </ContentView>

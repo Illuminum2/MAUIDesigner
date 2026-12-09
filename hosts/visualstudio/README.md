@@ -18,7 +18,7 @@ Derived from the Visual Studio extension of
 | `Editor/DesignerControl.cs` | Starts the designer (or its project-specific host), named-pipe transport, toolbar, close handshake. |
 | `Editor/NativeDesignerHost.cs` | Embeds the designer's window (`SetParent`) and forwards shortcuts. |
 | `Editor/NativeDesignerLocator.cs` | `MAUI_DESIGNER_NATIVE_PATH`, else the designer shipped in the VSIX's `native` folder. |
-| `Projects/ProjectManifestProvider.cs` | Finds the document's project; manifests come from `MauiDesigner.Host`. |
+| `Projects/ProjectManifestProvider.cs` | Finds the document's project; manifests come from `MauiDesigner.Host`. `ProjectInfo` reads the project's `TargetPath` for `project.info`, which the session sends after every `document.load` so the designer can read the ViewModels from the build (`docs/mvvm.md`). |
 | `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree, with each element's `x:Name`; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands, enabled for the right-clicked row (`DesignerStructureCommands`). |
 
 Everything that is not Visual Studio specific (protocol, `project.assets.json`, manifest

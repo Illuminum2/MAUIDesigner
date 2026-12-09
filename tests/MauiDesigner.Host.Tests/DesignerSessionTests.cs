@@ -546,6 +546,50 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
+        public void Project_info_follows_the_document_on_every_handshake()
+        {
+            var session = CreateSession();
+            session.OpenDocument("<Grid />", "/work/App/MainPage.xaml");
+            session.SetProjectInfo(new DesignerProjectInfo
+            {
+                ProjectFile = "/work/App/App.csproj",
+                AssemblyPath = "/work/App/bin/Debug/net10.0-maccatalyst/App.dll",
+                TargetFramework = "net10.0-maccatalyst"
+            });
+            Assert.Empty(_posted);
+
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+
+            Assert.Equal(
+                new[]
+                {
+                    MessageTypes.HostReady, MessageTypes.DocumentLoad, MessageTypes.ProjectInfo,
+                    MessageTypes.HostReady, MessageTypes.ProjectInfo
+                },
+                Posted().Select(message => message.Type));
+            DesignerMessage info = Posted().Last();
+            Assert.Equal("/work/App/App.csproj", info.ProjectFile);
+            Assert.Equal("/work/App/bin/Debug/net10.0-maccatalyst/App.dll", info.AssemblyPath);
+            Assert.Equal("net10.0-maccatalyst", info.TargetFramework);
+            Assert.Null(info.ReferencePaths);
+        }
+
+        [Fact]
+        public void Project_info_after_a_build_is_sent_at_once()
+        {
+            var session = CreateSession();
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+            _posted.Clear();
+
+            session.SetProjectInfo(new DesignerProjectInfo { ProjectFile = "C:\\work\\App\\App.csproj" });
+
+            DesignerMessage info = Assert.Single(Posted());
+            Assert.Equal(MessageTypes.ProjectInfo, info.Type);
+            Assert.Equal("{\"type\":\"project.info\",\"projectFile\":\"C:\\\\work\\\\App\\\\App.csproj\"}", Assert.Single(_posted));
+        }
+
+        [Fact]
         public void A_session_needs_a_transport()
         {
             Assert.Throws<ArgumentNullException>(() => new DesignerSession(null!, "visual-studio"));

@@ -19,6 +19,7 @@ import dev.mauidesigner.rider.protocol.HostReady
 import dev.mauidesigner.rider.protocol.ManifestsPush
 import dev.mauidesigner.rider.protocol.ManifestsRequest
 import dev.mauidesigner.rider.protocol.Message
+import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.Protocol
 import dev.mauidesigner.rider.protocol.RevealSource
 import dev.mauidesigner.rider.protocol.WrapContainer
@@ -147,6 +148,21 @@ class DesignerSessionIntegrationTest {
             assertEquals(SessionState.CLOSED, session.state)
         }
         assertFalse(Files.exists(socket), "socket file is deleted on close")
+    }
+
+    @Test
+    fun `project info follows the document on every handshake`() {
+        session.projectInfo = ProjectInfo("/project/App.csproj")
+        val socket = session.startServer()
+        repeat(2) {
+            FakeDesigner(socket).use { designer ->
+                designer.send(DesignerReady)
+                assertTrue(designer.receive() is HostReady)
+                assertTrue(designer.receive() is DocumentLoad)
+                assertEquals(ProjectInfo("/project/App.csproj"), designer.receive())
+            }
+            waitFor { session.state == SessionState.RECONNECTING }
+        }
     }
 
     @Test

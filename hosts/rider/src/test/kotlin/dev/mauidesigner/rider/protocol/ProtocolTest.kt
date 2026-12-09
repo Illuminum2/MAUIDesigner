@@ -183,6 +183,13 @@ class ProtocolTest {
             HostCommand(Commands.INSERT_ROW_BELOW),
             HostClose("0123abcd"),
             HostActivate,
+            ProjectInfo("/work/App/App.csproj"),
+            ProjectInfo(
+                "/work/App/App.csproj",
+                assemblyPath = "/work/App/obj/Debug/net10.0-maccatalyst/App.dll",
+                targetFramework = "net10.0-maccatalyst",
+                referencePaths = listOf("/work/App/bin/Debug/net10.0-maccatalyst"),
+            ),
             DesignerReady,
             ManifestsRequest,
             DocumentChanged("<ContentPage />", 3),
