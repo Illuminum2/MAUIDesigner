@@ -177,13 +177,26 @@
             BackgroundColor="{StaticResource SurfaceMuted}"
             Stroke="{StaticResource Border}"
             StrokeThickness="1">
-            <Label
-                x:Name="StatusLabel"
-                AutomationId="status-message"
-                VerticalOptions="Center"
-                FontSize="11"
-                LineBreakMode="TailTruncation"
-                TextColor="{StaticResource TextSecondary}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Label
+                    x:Name="StatusLabel"
+                    AutomationId="status-message"
+                    VerticalOptions="Center"
+                    FontSize="11"
+                    LineBreakMode="TailTruncation"
+                    TextColor="{StaticResource TextSecondary}" />
+                <Label
+                    x:Name="BindingProblemsLabel"
+                    Grid.Column="1"
+                    AutomationId="status-binding-problems"
+                    VerticalOptions="Center"
+                    FontSize="11"
+                    IsVisible="False">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnBindingProblemsTapped" />
+                    </Label.GestureRecognizers>
+                </Label>
+            </Grid>
         </Border>
 
         <Grid

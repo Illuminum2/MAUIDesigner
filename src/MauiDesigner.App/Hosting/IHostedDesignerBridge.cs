@@ -10,6 +10,9 @@ public interface IHostedDesignerBridge : IDisposable
     /// <summary>The XAML file the host opened (<c>--designer-file</c>), if any.</summary>
     string? DocumentPath { get; }
 
+    /// <summary>The project the document belongs to (<c>--designer-project</c>), if given.</summary>
+    string? ProjectPath { get; }
+
     event EventHandler<string>? DocumentLoadRequested;
 
     event EventHandler<string>? CloseRequested;
@@ -21,6 +24,9 @@ public interface IHostedDesignerBridge : IDisposable
     event EventHandler<ProjectControlManifest>? ProjectControlsReceived;
 
     event EventHandler? ActivateRequested;
+
+    /// <summary>The host said where the document's project is built (<c>project.info</c>).</summary>
+    event EventHandler<DesignerProjectInfo>? ProjectInfoReceived;
 
     void Start();
 

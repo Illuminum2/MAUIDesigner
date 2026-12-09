@@ -36,6 +36,10 @@ MAX_SOCKET_PATH = 100
 # Hosted designers start it only when MAUI_DESIGNER_DEVFLOW_PORT is set.
 DEVFLOW_PORT = 9323
 DEVFLOW_SCREENSHOT_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/screenshot"
+DEVFLOW_TREE_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/tree"
+DEVFLOW_TAP_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/actions/tap"
+DEVFLOW_LEASE_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/agent/lease"
+DEVFLOW_WRITER = "fake_host"
 
 
 class CheckFailed(Exception):
@@ -148,7 +152,7 @@ def check(condition, description):
     print(f"  ok: {description}", flush=True)
 
 
-def handshake(server, xaml, file_name, timeout):
+def handshake(server, xaml, file_name, timeout, project=None):
     server.settimeout(timeout)
     try:
         sock, _ = server.accept()
@@ -160,6 +164,8 @@ def handshake(server, xaml, file_name, timeout):
     connection.expect(of_type("manifests.request"), "manifests.request", timeout)
     connection.send({"type": "host.ready", "host": "fake-host", "fileName": file_name})
     connection.send({"type": "document.load", "xaml": xaml, "fileName": file_name})
+    if project:
+        connection.send({"type": "project.info", "projectFile": project})
     connection.send({
         "type": "manifests.push",
         "target": "net10.0-maccatalyst",
@@ -227,12 +233,13 @@ def check_source_navigation(connection, text):
           "selectAt does not reveal the source back to the host")
 
     hierarchy = [m for m in after if m.get("type") == "designer.hierarchyChanged"][-1]["hierarchyItems"]
-    target = next(item for item in hierarchy if item["displayName"] == "Label" and not item["isSelected"])
+    target = next(item for item in hierarchy if item["displayName"] in ("Label", "Button") and not item["isSelected"])
+    tag = "<" + target["displayName"]
     connection.send({"type": "host.command", "command": "selectElement", "elementId": target["elementId"]})
     reveal = connection.expect(of_type("designer.revealSource"), "selectElement to reveal the source")
     start, end = reveal["sourceRange"]["start"], reveal["sourceRange"]["end"]
-    check(text.startswith("<Label", start) and text[end - 1] == ">" and text.count("<", start, end) >= 1,
-          f"revealSource points at a <Label> element ({start}..{end})")
+    check(text.startswith(tag, start) and text[end - 1] == ">" and text.count("<", start, end) >= 1,
+          f"revealSource points at a {tag}> element ({start}..{end})")
 
 
 def check_structure_commands(connection, text):
@@ -302,6 +309,165 @@ def check_structure_commands(connection, text):
         lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Grid",
         "selectParent to select the Border's Grid")
     check(True, "selectParent selected the Border's Grid")
+
+
+def devflow_tree():
+    """The designer's MAUI visual tree from the Debug-only DevFlow agent."""
+    with urllib.request.urlopen(DEVFLOW_TREE_URL, timeout=20) as response:
+        return json.load(response)
+
+
+def find_element(elements, automation_id):
+    for element in elements or []:
+        if element.get("automationId") == automation_id:
+            return element
+        found = find_element(element.get("children"), automation_id)
+        if found:
+            return found
+    return None
+
+
+def texts(element):
+    """The texts of the labels and buttons in an element, in tree order."""
+    found = [element["text"]] if element.get("text") else []
+    for child in element.get("children") or []:
+        found += texts(child)
+    return found
+
+
+def wait_for_tree(predicate, description, timeout=DEFAULT_TIMEOUT):
+    """Polls the visual tree until predicate(tree) returns something truthy."""
+    deadline = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            result = predicate(devflow_tree())
+            if result:
+                return result
+        except (OSError, urllib.error.URLError, ValueError) as error:
+            last_error = error
+        time.sleep(0.5)
+    raise CheckFailed(f"timed out waiting for {description}" + (f" ({last_error})" if last_error else ""))
+
+
+def devflow_post(url, body):
+    """Posts as the writer "fake_host"; the agent only lets the holder of its mutation lease act."""
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json", "X-DevFlow-Writer": DEVFLOW_WRITER})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read() or b"{}")
+
+
+def devflow_lease(action):
+    """Claims (or renews, or releases) the agent's mutation lease; claiming never takes it from another session."""
+    try:
+        return devflow_post(DEVFLOW_LEASE_URL, {"action": action}).get("youHold", False)
+    except urllib.error.HTTPError:
+        return False
+
+
+def devflow_tap(automation_id):
+    """Taps an element. The agent refuses (409) while its last tree capture is stale, so this
+    recaptures and retries; returns False when another DevFlow session holds the mutation lease."""
+    for attempt in range(10):
+        try:
+            devflow_tree()
+        except OSError:
+            time.sleep(0.5)
+            continue
+        if not devflow_lease("claim"):
+            return False
+        try:
+            devflow_post(DEVFLOW_TAP_URL, {"elementId": automation_id})
+            return True
+        except urllib.error.HTTPError as error:
+            body = error.read().decode("utf-8", "replace")
+            if error.code == 409 and '"reason":"lease"' in body:
+                return False
+            if error.code != 409 or attempt == 9:
+                raise CheckFailed(f"tapping {automation_id} failed: {error.code} {body[:300]}")
+            time.sleep(0.5)
+    raise CheckFailed(f"tapping {automation_id} failed: the DevFlow agent did not answer")
+
+
+def bindings_texts(tree):
+    section = find_element(tree, "inspector-bindings")
+    return texts(section) if section else []
+
+
+def check_bindings(connection, text, file_name):
+    """Bindings against the project's build (docs/mvvm.md): the inspector resolves them,
+    unbinding writes a text edit, and the template quick fix sets x:DataType. Needs a page
+    with an <Entry Text="{Binding ...}"> and an item template with x:DataType, such as
+    samples/SampleApp/Views/ProductsPage.xaml, and the Debug-only DevFlow agent. The edits
+    are skipped when another DevFlow session holds the app's mutation lease."""
+    connection.drain(1.0)
+    entry = text.find("<Entry")
+    binding = re.search(r'\n\s*Text="(\{Binding [^"]*\})"', text[entry:])
+    template = re.search(r'<DataTemplate( x:DataType="[^"]+")>', text)
+    check(entry >= 0 and binding and template, "the page has a bound <Entry> and a typed item template")
+    connection.send({"type": "host.command", "command": "selectAt", "offset": entry + 3})
+    connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Entry",
+        "selectAt to select the Entry")
+    shown = wait_for_tree(
+        lambda tree: (lambda found: found if binding.group(1) in found and any("(observable)" in t for t in found)
+                      else None)(bindings_texts(tree)),
+        "the Bindings section to resolve the Entry's binding against the build", 60)
+    check(True, f"the Bindings section resolves the Entry's Text binding ({' | '.join(shown[:8])})")
+    tree = devflow_tree()
+    check(not any(t in ("⚠", "ⓘ") for t in bindings_texts(tree)), "the Entry has no binding problems")
+    problems = find_element(tree, "status-binding-problems")
+    check(problems is not None and not problems.get("isVisible"), "the status bar reports no binding problems")
+
+    try:
+        check_binding_edits(connection, text, file_name, entry, binding, template)
+    finally:
+        devflow_lease("release")
+
+
+def check_binding_edits(connection, text, file_name, entry, binding, template):
+    taps = devflow_tap("bindings-unbind-Text")
+    if taps:
+        unbound_text = text[:entry] + text[entry:].replace(binding.group(0), "", 1)
+        unbound = expect_document_change(connection, "unbinding Text removed only its attribute",
+                                         lambda xaml: xaml == unbound_text)
+        connection.send({"type": "document.applied", "revision": unbound["revision"]})
+        connection.send({"type": "host.command", "command": "undo"})
+        # The writer appends a re-added attribute after the element's others, so compare the attributes.
+        rebound = expect_document_change(
+            connection, "undo restored the binding",
+            lambda xaml: binding.group(1) in xaml and sorted(xaml.replace(" />", "\n").split("\n"))
+            == sorted(text.replace(" />", "\n").split("\n")))
+        connection.send({"type": "document.applied", "revision": rebound["revision"]})
+    else:
+        print("  skip: another DevFlow session holds the mutation lease, so the binding edits are not tapped")
+
+    # Without the template's x:DataType the compiler binds the template to the ViewModel.
+    untyped = text.replace(template.group(0), "<DataTemplate>", 1)
+    connection.send({"type": "document.load", "xaml": untyped, "fileName": file_name})
+    wait_for_tree(
+        lambda tree: (find_element(tree, "status-binding-problems") or {}).get("isVisible"),
+        "the status bar to report the template without x:DataType")
+    check(True, "the status bar reports the template without x:DataType")
+    connection.send({"type": "host.command", "command": "selectAt", "offset": untyped.find("<CollectionView") + 3})
+    connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Collection View",
+        "selectAt to select the CollectionView")
+    wait_for_tree(lambda tree: find_element(tree, "bindings-fix-TemplateWithoutDataType"),
+                  "the quick fix for the template")
+    check(True, "the CollectionView offers the quick fix for its item template")
+    if taps and devflow_tap("bindings-fix-TemplateWithoutDataType"):
+        fixed = expect_document_change(connection, "the quick fix wrote the template's x:DataType back into the text",
+                                       lambda xaml: xaml == text)
+        connection.send({"type": "document.applied", "revision": fixed["revision"]})
+    else:
+        connection.send({"type": "document.load", "xaml": text, "fileName": file_name})
+    wait_for_tree(
+        lambda tree: not (find_element(tree, "status-binding-problems") or {}).get("isVisible", True),
+        "the binding problem to go away")
+    check(True, "the binding problem is gone once the template has its x:DataType again")
 
 
 def check_command_errors(connection):
@@ -393,7 +559,8 @@ def run(args):
     print(f"launched designer pid {process.pid}", flush=True)
     connection = None
     try:
-        connection = handshake(server, xaml, xaml_path, args.startup_timeout)
+        project = os.path.abspath(args.project) if args.project else None
+        connection = handshake(server, xaml, xaml_path, args.startup_timeout, project)
         settled = connection.drain(args.settle)
         hierarchies = [m for m in settled if m.get("type") == "designer.hierarchyChanged"]
         check(hierarchies and len(hierarchies[-1]["hierarchyItems"]) > 3,
@@ -447,12 +614,15 @@ def run(args):
 
         check_command_errors(connection)
 
+        if args.project:
+            check_bindings(connection, undone["xaml"], xaml_path)
+
         if args.fixture_dir:
             check_project_controls(connection, args.fixture_dir)
 
         if args.reconnect:
             connection.close()
-            connection = handshake(server, xaml, xaml_path, args.startup_timeout)
+            connection = handshake(server, xaml, xaml_path, args.startup_timeout, project)
             check(True, "designer reconnected and repeated the handshake")
             replayed = connection.drain(args.settle)
             check(any(m.get("type") == "designer.toolboxChanged" for m in replayed),
@@ -518,6 +688,8 @@ def main():
     parser.add_argument("--startup-manifest", metavar="FIXTURE_DIR",
                         help="pass the fixture controls in FIXTURE_DIR via --designer-startup-manifest")
     parser.add_argument("--project-host", action="store_true", help="also pass --designer-project-host")
+    parser.add_argument("--project", metavar="CSPROJ",
+                        help="send project.info naming this project after document.load (its build is read for bindings)")
     parser.add_argument("--activate-other", metavar="APP",
                         help="bring this app (e.g. Finder) to the front before sending host.activate")
     parser.add_argument("--require-activation", action="store_true",

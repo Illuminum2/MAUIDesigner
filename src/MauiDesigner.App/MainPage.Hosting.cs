@@ -30,6 +30,7 @@ public partial class MainPage
         _status.CommandFailed += (_, failure) => _hostBridge.SendError(failure.Message, failure.Command);
         _hostBridge.CommandRequested += (_, command) => Dispatcher.Dispatch(() => ExecuteHostedCommand(command));
         _hostBridge.ProjectControlsReceived += (_, controls) => Dispatcher.Dispatch(() => LoadProjectControls(controls));
+        _hostBridge.ProjectInfoReceived += (_, project) => Dispatcher.Dispatch(() => _bindings.UseHostProject(project));
         _hostBridge.ActivateRequested += (_, _) => Dispatcher.Dispatch(() =>
         {
 #if MACCATALYST

@@ -25,6 +25,21 @@ public sealed class XamlWorkspace
         _resolver = resolver;
     }
 
+    /// <summary>Raised, on the thread that read or wrote it, when <see cref="Text"/> changes.</summary>
+    public event EventHandler? TextChanged;
+
+    /// <summary>The last XAML text read or written: the text the IDE host has.</summary>
+    public string? Text
+    {
+        get
+        {
+            lock (_baselineGate)
+            {
+                return _baselineXaml;
+            }
+        }
+    }
+
     public XamlReadResult Parse(string xaml)
     {
         XamlReadResult result = _reader.Read(xaml, _resolver);
@@ -35,6 +50,8 @@ public sealed class XamlWorkspace
                 _baselineXaml = xaml;
                 _baselineDocument = result.Document;
             }
+
+            TextChanged?.Invoke(this, EventArgs.Empty);
         }
 
         return result;
@@ -51,10 +68,17 @@ public sealed class XamlWorkspace
         }
 
         string xaml = _writer.Write(document, baselineXaml, baselineDocument, _resolver);
+        bool changed;
         lock (_baselineGate)
         {
+            changed = !string.Equals(_baselineXaml, xaml, StringComparison.Ordinal);
             _baselineXaml = xaml;
             _baselineDocument = document;
+        }
+
+        if (changed)
+        {
+            TextChanged?.Invoke(this, EventArgs.Empty);
         }
 
         return xaml;

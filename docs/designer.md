@@ -99,18 +99,25 @@ For the fixture options, first build the fixture package with
 
 The script is the socket server. It starts the designer, then:
 
-1. Runs the handshake: `host.ready`, `document.load` and `manifests.push`.
+1. Runs the handshake: `host.ready`, `document.load` (and `project.info` with `--project`)
+   and `manifests.push`.
 2. Checks the toolbox and hierarchy snapshots.
 3. Sends `insertControl` and checks that `document.changed` arrives, is resent until
    acked, and stops after `document.applied`.
 4. Sends `undo` and checks the result. Depending on the page, it then checks source
    navigation and the structure commands (including the hierarchy rows' structure flags and
    `selectParent`), and that a failed command's `designer.error` names the command.
-5. Optionally loads project controls: a Windows-targeted manifest must produce
+5. With `--project` (for example `samples/SampleApp/SampleApp.csproj` on
+   `samples/SampleApp/Views/ProductsPage.xaml`, after building SampleApp for Mac Catalyst):
+   checks through the DevFlow agent that the Bindings section resolves the `Entry`'s binding
+   with no problems, taps unbind and checks the text, undoes, and checks the template
+   quick fix. The taps claim the agent's mutation lease as writer `fake_host`; if another
+   DevFlow session holds it, the edits are skipped.
+6. Optionally loads project controls: a Windows-targeted manifest must produce
    `designer.error`; the Mac one must add `FixtureControl`, which it then inserts.
-6. Drops the connection and checks the reconnect.
-7. Sends `host.activate`.
-8. Sends `host.close` and expects `designer.closed`.
+7. Drops the connection and checks the reconnect.
+8. Sends `host.activate`.
+9. Sends `host.close` and expects `designer.closed`.
 
 It prints every message, exits non-zero on any failure, and always kills the designer.
 

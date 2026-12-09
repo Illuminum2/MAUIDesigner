@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Controls;
 using MauiDesigner.App.Hosting;
+using MauiDesigner.App.Mvvm;
 using MauiDesigner.App.Panes;
 using MauiDesigner.App.Preview;
 using MauiDesigner.App.PropertyEditing;
@@ -10,6 +12,7 @@ using MauiDesigner.App.Viewport;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.App.Xaml;
 using MauiDesigner.Core.Documents;
+using MauiDesigner.Core.Mvvm;
 
 namespace MauiDesigner.App;
 
@@ -41,6 +44,7 @@ public partial class MainPage : ContentPage
     private readonly InspectorPane _inspector;
     private readonly CanvasPane _canvas;
     private readonly XamlPane _xaml;
+    private readonly DesignerBindings _bindings;
     private readonly PendingXamlRenderBatch _pendingRender = new();
     private bool _renderScheduled;
     private int _busyOperations;
@@ -63,7 +67,8 @@ public partial class MainPage : ContentPage
         HierarchyPane hierarchy,
         InspectorPane inspector,
         CanvasPane canvas,
-        XamlPane xaml)
+        XamlPane xaml,
+        DesignerBindings bindings)
     {
         InitializeComponent();
         _catalog = catalog;
@@ -79,6 +84,7 @@ public partial class MainPage : ContentPage
         _inspector = inspector;
         _canvas = canvas;
         _xaml = xaml;
+        _bindings = bindings;
         LibrarySlot.Content = library;
         HierarchySlot.Content = hierarchy;
         CanvasSlot.Content = canvas;
@@ -99,6 +105,7 @@ public partial class MainPage : ContentPage
         _workspace.SelectionChanged += OnSelectionChanged;
         _workspace.InteractionChanged += (_, _) => MainThread.BeginInvokeOnMainThread(_canvas.RefreshSelectionChrome);
         _catalog.Changed += OnCatalogChanged;
+        _bindings.Changed += OnBindingsChanged;
         AttachHostBridge();
         RebuildDesigner();
         _xaml.Refresh();
@@ -106,6 +113,7 @@ public partial class MainPage : ContentPage
         PublishSelectionSnapshot();
         PublishHierarchySnapshot();
         _hostBridge.Start();
+        _bindings.Start();
         if (_extensionLoader.Diagnostics.Count > 0)
         {
             ReportHostedError(string.Join(Environment.NewLine, _extensionLoader.Diagnostics));
@@ -142,6 +150,44 @@ public partial class MainPage : ContentPage
     {
         StatusLabel.Text = message.Text;
         StatusLabel.TextColor = StatusColors[message.Kind];
+    }
+
+    /// <summary>A new binding analysis or project state: the glyphs, the summary and the Bindings section follow.</summary>
+    private void OnBindingsChanged(object? sender, EventArgs e)
+    {
+        BindingDiagnostic[] problems = _bindings.Problems(_workspace.Session.Current).Values.SelectMany(found => found).ToArray();
+        BindingProblemsLabel.IsVisible = problems.Length > 0;
+        if (problems.Length > 0)
+        {
+            BindingDiagnosticSeverity worst = problems.Max(problem => problem.Severity);
+            BindingProblemsLabel.Text = problems.Length == 1 ? "1 binding problem" : $"{problems.Length} binding problems";
+            BindingProblemsLabel.TextColor = worst switch
+            {
+                BindingDiagnosticSeverity.Error => StatusColors[DesignerStatusKind.Error],
+                BindingDiagnosticSeverity.Warning => Color.FromArgb("#B45309"),
+                _ => StatusColors[DesignerStatusKind.Info]
+            };
+        }
+
+        _hierarchy.Refresh();
+        _inspector.RefreshBindings();
+    }
+
+    /// <summary>Selects the element with the first binding problem and shows its bindings.</summary>
+    private void OnBindingProblemsTapped(object? sender, TappedEventArgs e)
+    {
+        DesignerDocument document = _workspace.Session.Current;
+        IReadOnlyDictionary<ElementId, ImmutableArray<BindingDiagnostic>> problems = _bindings.Problems(document);
+        ElementId? first = problems
+            .OrderBy(pair => pair.Value.Min(problem => problem.ElementRange.Start))
+            .Select(pair => (ElementId?)pair.Key)
+            .FirstOrDefault();
+        if (first is { } id && document.Find(id) is not null)
+        {
+            _workspace.Select(id);
+            _canvas.FocusElement(id);
+            _inspector.ShowBindings();
+        }
     }
 
     private void OnUndoClicked(object? sender, EventArgs e) => _workspace.Session.Undo();

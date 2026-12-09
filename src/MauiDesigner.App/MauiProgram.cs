@@ -2,6 +2,7 @@
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Controls;
 using MauiDesigner.App.Hosting;
+using MauiDesigner.App.Mvvm;
 using MauiDesigner.App.Panes;
 using MauiDesigner.App.PropertyEditing;
 using MauiDesigner.App.Preview;
@@ -84,6 +85,8 @@ public static class MauiProgram
 		builder.Services.AddSingleton<IHostedDesignerBridge>(_ =>
 			HostedDesignerBridge.FromCommandLine(Environment.GetCommandLineArgs()));
 		builder.Services.AddSingleton<DesignerStatus>();
+		builder.Services.AddSingleton<CatalogBindingTargetTypes>();
+		builder.Services.AddSingleton<DesignerBindings>();
 		builder.Services.AddSingleton<PropertyCommitter>();
 		builder.Services.AddSingleton<ElementContextMenu>();
 		builder.Services.AddSingleton<LibraryPane>();
