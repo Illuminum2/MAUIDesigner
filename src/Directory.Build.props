@@ -1,0 +1,14 @@
+<Project>
+
+  <!--
+    One version for everything (docs/RELEASES.md): the release workflow passes the tag's
+    version as -p:Version; builds without it are 0.0.0-dev. The assembly informational
+    version is exactly that string (no "+<commit>" suffix), so the designer and the CLI
+    can read their own version at runtime.
+  -->
+  <PropertyGroup>
+    <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+</Project>
