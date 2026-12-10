@@ -1,8 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net10.0-maccatalyst</TargetFrameworks>
-		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+		<!--
+			Mac Catalyst only builds on a Mac. Leaving it out on Windows also keeps a
+			`-r win-x64` restore (the VSIX publish) from asking for a Mac Catalyst runtime pack
+			for win-x64, which does not exist.
+		-->
+		<TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('windows'))">net10.0-maccatalyst</TargetFrameworks>
+		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">net10.0-windows10.0.19041.0</TargetFrameworks>
 		<!--
 			Windows compile check on macOS or Linux: `dotnet build tests/MauiDesigner.App.Tests
 			-p:DesignerWindowsCompileCheck=true` compiles the WinUI code paths and the app tests
@@ -20,6 +25,11 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<!--
+			CsWinRT1032: collection expressions for interface types produce collections WinRT
+			cannot marshal. The designer never passes these collections to WinRT APIs.
+		-->
+		<NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
 
 		<!-- Display name -->
 		<ApplicationTitle>MAUI Designer</ApplicationTitle>
