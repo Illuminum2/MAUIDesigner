@@ -383,6 +383,8 @@ object Protocol {
         addProperty("category", p.category)
         addProperty("isReadOnly", p.isReadOnly)
         p.enumValues?.let { values -> add("enumValues", JsonArray().apply { values.forEach(::add) }) }
+        p.isSet?.let { addProperty("isSet", it) }
+        putIfNotNull("defaultValue", p.defaultValue)
     }
 
     private fun decodeProperty(o: JsonObject) = PropertySnapshot(
@@ -392,6 +394,8 @@ object Protocol {
         category = o.str("category") ?: "",
         isReadOnly = o.bool("isReadOnly"),
         enumValues = (o.get("enumValues") as? JsonArray)?.mapNotNull { it.asStringOrNull() },
+        isSet = if (o.has("isSet") && !o.get("isSet").isJsonNull) o.bool("isSet") else null,
+        defaultValue = o.str("defaultValue"),
     )
 
     private fun encodeHierarchyItem(h: HierarchyItem) = JsonObject().apply {

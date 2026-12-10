@@ -91,8 +91,10 @@ designer still starts, with the built-in controls only.
   delete rows and columns), enabled for the right-clicked row from the hierarchy snapshot (or, for
   a row of a multiple selection, which the right-click keeps, from the selection snapshot).
 - **MAUI Properties** (right, lower): grouped by category; edit the value cell to set it. Enums and
-  booleans use a combo box, read-only properties are greyed and not editable. Clearing a value sends
-  `null` (reset).
+  booleans use a combo box, read-only properties are greyed and not editable. Properties the XAML
+  sets have a bold name; unset ones show their default, greyed. Leaving the shown value unchanged
+  sends nothing. Clearing a value, or **Reset to Default** in the context menu, sends `null`
+  (removes the attribute).
 - The tool windows follow the designer tab that was selected last and open when the first designer
   reports its toolbox.
 - A designer edit is one undoable command **"MAUI Designer edit"** on the XAML document (only the

@@ -5,7 +5,9 @@ import dev.mauidesigner.rider.protocol.HierarchyItem
 import dev.mauidesigner.rider.protocol.PropertySnapshot
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ToolWindowModelTest {
@@ -40,5 +42,24 @@ class ToolWindowModelTest {
         assertEquals(listOf("Start", "End"), PropertyRows.choices(p("H", "", enums = listOf("Start", "End"))))
         assertNull(PropertyRows.choices(p("Text", "")))
         assertEquals(emptyList<PropertyRow>(), PropertyRows.build(selection.copy(selectionCount = 0)))
+    }
+
+    @Test
+    fun `unset properties show their default and only set ones can be reset`() {
+        val unset = PropertySnapshot("IsVisible", null, "System.Boolean", isSet = false, defaultValue = "True")
+        val set = PropertySnapshot("IsVisible", "False", "System.Boolean", isSet = true, defaultValue = "True")
+        assertEquals("True", unset.displayValue)
+        assertEquals("False", set.displayValue)
+        assertFalse(PropertyRows.canReset(unset))
+        assertTrue(PropertyRows.canReset(set))
+        assertFalse(PropertyRows.canReset(set.copy(isReadOnly = true)))
+    }
+
+    @Test
+    fun `without isSet a property with a value counts as set`() {
+        val legacyGridRow = PropertySnapshot("Grid.Row", "0", "System.Int32")
+        assertTrue(legacyGridRow.isSetOrLegacy)
+        assertEquals("0", legacyGridRow.displayValue)
+        assertFalse(PropertySnapshot("Text", null).isSetOrLegacy)
     }
 }

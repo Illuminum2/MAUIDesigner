@@ -13,6 +13,7 @@ the overall picture in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 | `src/MauiDesigner.Host` | Protocol messages and manifest types, shared with the hosts (netstandard2.0) |
 | `tests/MauiDesigner.Core.Tests` | Core tests (net10.0, any OS) |
 | `tests/MauiDesigner.App.Hosting.Tests` | Host bridge tests (net10.0, any OS; compiles `src/MauiDesigner.App/Hosting/*.cs` directly) |
+| `tests/MauiDesigner.App.PropertyEditing.Tests` | Property editors and default values (net10.0, any OS; compiles files of `src/MauiDesigner.App/PropertyEditing` against the plain net10.0 MAUI controls) |
 | `tests/MauiDesigner.App.Tests` | App tests that need MAUI controls (WinUI, Windows only) |
 | `samples/Pages`, `samples/TestPackages` | A sample page and the fixture control package |
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests (python3 stdlib) |
@@ -56,6 +57,7 @@ starts, so it shows no window or Dock icon.
 ```sh
 dotnet test tests/MauiDesigner.Core.Tests         # 49 tests
 dotnet test tests/MauiDesigner.App.Hosting.Tests  # 9 tests: named pipe + Unix socket
+dotnet test tests/MauiDesigner.App.PropertyEditing.Tests
 ```
 
 `tests/MauiDesigner.App.Tests` targets `net10.0-windows10.0.19041.0` and only runs on
@@ -109,6 +111,11 @@ The script is the socket server. It starts the designer, then:
 4. Sends `undo` and checks the result. Depending on the page, it then checks source
    navigation and the structure commands (including the hierarchy rows' structure flags and
    `selectParent`), and that a failed command's `designer.error` names the command.
+   It also selects the page's first Grid and checks the property snapshot (unset `IsVisible`
+   and `IsEnabled` with their default `True`, nothing written by selecting); through the
+   DevFlow agent it checks the inspector (the switches show on, dimmed) and taps Padding's
+   **Reset**, then resets RowSpacing with `setProperty` without a value. Each removes the
+   attribute and is undone.
 5. With `--project` (for example `samples/SampleApp/SampleApp.csproj` on
    `samples/SampleApp/Views/ProductsPage.xaml`, after building SampleApp for Mac Catalyst):
    checks through the DevFlow agent that the Bindings section resolves the `Entry`'s binding
@@ -122,6 +129,10 @@ The script is the socket server. It starts the designer, then:
 9. Sends `host.close` and expects `designer.closed`.
 
 It prints every message, exits non-zero on any failure, and always kills the designer.
+The designer's DevFlow agent listens on port 9323, or on `FAKE_HOST_DEVFLOW_PORT` when set
+(use a free port when several designers run at once). Taps through the agent need a mutation
+lease; the script claims one (`POST /api/v1/agent/lease` with `"action":"claim"`) and sends it
+as `X-DevFlow-Lease`.
 
 `screencapture` needs the Screen Recording permission. Without it, the script takes the
 screenshot from the Debug-only DevFlow agent (`/api/v1/ui/screenshot`), which renders
@@ -183,6 +194,14 @@ On macOS they are in the menu bar: Edit (the selection commands), Design (Duplic
 
 Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would otherwise reach the IDE first and send them as `host.command`s (Visual Studio `NativeDesignerHost.ResolveShortcut`, Rider `ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
 
+The inspector shows every property with the value it really has. One the XAML does not set
+shows its default, dimmed: a switch or picker at half opacity, a text field with the default as
+its placeholder. One the XAML sets has a bold name and a **Reset** button, which removes the
+attribute (undoable). Opening the inspector or re-rendering writes nothing; only an edit does,
+and an edit that picks the default still writes it. Clearing a text field also removes the
+attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
+[`PROTOCOL.md`](PROTOCOL.md)).
+
 | Code | Role |
 |---|---|
 | `MainPage.xaml(.cs)` | The shell: places the panes and keeps them in step with the document and selection (render batching, busy overlay). It also runs the toolbar commands and resizes the sidebars. |
@@ -192,7 +211,8 @@ Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would othe
 | `Panes/` | `LibraryPane`, `HierarchyPane`, `InspectorPane`, `CanvasPane` and `XamlPane`, each a XAML `ContentView` created by dependency injection |
 | `Controls/PaneSection`, `PaneStack` | Collapsible titled sections, and the stack (or accordion) that shares the height among them |
 | `PropertyEditing/InspectorProperties` | Which properties are editable, plus their order, group and section. Used by the inspector and the IDE property snapshots alike |
-| `PropertyEditing/PropertyCommitter` | Validates a property value and applies it as one undoable change |
+| `PropertyEditing/PropertyCommitter` | Validates a property value and applies it as one undoable change; a null value removes the attribute |
+| `PropertyEditing/PropertyDefaultValues`, `PropertyValueText` | The default an unset property shows, read from a fresh instance of the control (not the canvas, whose controls carry design-time values) or the `BindableProperty` default, as XAML text |
 | `Common/DesignerStatus` | The status bar message that any pane can set |
 
 ## Standalone mode
@@ -392,5 +412,8 @@ re-verified with `fake_host.py` (see the top-level README).
   methods do not render as they would in a project host. Building one and relaunching with
   `--designer-project-host` is not done yet. Loaded controls stay loaded when another
   project's file is opened.
+- **Undoing an attribute removal** (Reset, a cleared field) writes the attribute back after the
+  element's other attributes, not where it was: the formatting-preserving writer patches the
+  last text it wrote and does not remember removed positions.
 - **Not Mac-specific: the canvas device size.** It comes from the designer's presets (default
   Desktop 1024×720).

@@ -40,6 +40,7 @@ public partial class MainPage : ContentPage
     private readonly IHostedDesignerBridge _hostBridge;
     private readonly DesignerStatus _status;
     private readonly PropertyCommitter _committer;
+    private readonly PropertyDefaultValues _defaults;
     private readonly HierarchyPane _hierarchy;
     private readonly InspectorPane _inspector;
     private readonly CanvasPane _canvas;
@@ -63,6 +64,7 @@ public partial class MainPage : ContentPage
         IHostedDesignerBridge hostBridge,
         DesignerStatus status,
         PropertyCommitter committer,
+        PropertyDefaultValues defaults,
         LibraryPane library,
         HierarchyPane hierarchy,
         InspectorPane inspector,
@@ -80,6 +82,7 @@ public partial class MainPage : ContentPage
         _hostBridge = hostBridge;
         _status = status;
         _committer = committer;
+        _defaults = defaults;
         _hierarchy = hierarchy;
         _inspector = inspector;
         _canvas = canvas;

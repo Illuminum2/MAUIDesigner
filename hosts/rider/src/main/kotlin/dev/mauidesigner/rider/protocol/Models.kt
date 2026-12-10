@@ -15,7 +15,17 @@ data class PropertySnapshot(
     val category: String = "",
     val isReadOnly: Boolean = false,
     val enumValues: List<String>? = null,
-)
+    // Whether the XAML sets the property; null from designers that predate the field.
+    val isSet: Boolean? = null,
+    // The value an unset property has, if known.
+    val defaultValue: String? = null,
+) {
+    /** Designers without [isSet] sent a value only for set properties (and Grid.* defaults). */
+    val isSetOrLegacy: Boolean get() = isSet ?: (value != null)
+
+    /** What a properties view shows: the XAML value, or the default when unset. */
+    val displayValue: String? get() = if (isSetOrLegacy) value else defaultValue ?: value
+}
 
 data class SelectionSnapshot(
     val selectionCount: Int,

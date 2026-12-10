@@ -87,7 +87,7 @@ ignored.
 | `document.changed` | `xaml`, `revision` | The designer edited the document. Host replaces the editor text in one undoable command, then sends `document.applied`. The designer resends the latest unacknowledged change every second. Revisions increase monotonically per process. |
 | `designer.focusChanged` | `textInputFocused` | A text box inside the designer has focus; the host must not steal shortcuts while true. |
 | `designer.toolboxChanged` | `toolboxItems: [{controlType, displayName, category}]` | Toolbox contents. |
-| `designer.selectionChanged` | `selection: {selectionCount, elementId?, displayName, properties:[{name, value?, valueType, category, isReadOnly, enumValues?}], canUndo, canRedo, canCopy, canCut, canPaste, canDuplicate, canDelete, canUnwrap, wrapContainers:[{controlType, displayName}], canEditGridRows, canEditGridColumns, canDeleteGridRow, canDeleteGridColumn}` | Current selection, its properties, and which commands apply to it (see the structure commands below). |
+| `designer.selectionChanged` | `selection: {selectionCount, elementId?, displayName, properties:[{name, value?, valueType, category, isReadOnly, enumValues?, isSet?, defaultValue?}], canUndo, canRedo, canCopy, canCut, canPaste, canDuplicate, canDelete, canUnwrap, wrapContainers:[{controlType, displayName}], canEditGridRows, canEditGridColumns, canDeleteGridRow, canDeleteGridColumn}` | Current selection, its properties, and which commands apply to it (see the structure commands below). |
 | `designer.hierarchyChanged` | `hierarchyItems: [{elementId, parentElementId?, displayName, name?, depth, childCount, isSelected, canMoveUp, canMoveDown, canDelete, canWrap, canUnwrap, canEditGridRows, canEditGridColumns, canDeleteGridRow, canDeleteGridColumn}]`, `wrapContainers: [{controlType, displayName}]` | Flat, depth-ordered element tree. `name` is the element's `x:Name`. The `can*` structure fields say what the structure commands do when the element alone is selected (see below). Sent after every document change, so labels follow edits such as a new `x:Name`. |
 | `designer.closed` | `requestId`, `xaml?` | Reply to `host.close` with the final XAML. |
 | `designer.error` | `message`, `command?` | Error to show in the host. With `command` (the name of the command, such as `wrapIn`; the `host.command` name where there is one), a command failed, whether the host or the designer's own UI ran it: show it where the user is working (Rider: a balloon; Visual Studio: the status bar). Without, it concerns the document or the session (XAML that cannot be loaded, project-control diagnostics). |
@@ -95,7 +95,8 @@ ignored.
 
 ### `host.command` names
 
-`insertControl` (`controlType`), `setProperty` (`elementId`, `propertyName`, `value`),
+`insertControl` (`controlType`), `setProperty` (`elementId`, `propertyName`, `value`; without
+`value` it removes the attribute, so the property takes its default again),
 `selectElement` (`elementId`), `reparentElement` (`elementId`, `value` = new parent id),
 `selectAt` (`offset`: the caret offset in the document text; selects the innermost element
 whose extent contains it, without a `designer.revealSource` back),
@@ -138,6 +139,19 @@ selection until the designer answers. The exception is a row of a selection of s
 elements: the right-click keeps that selection, and the selection snapshot applies.
 `DesignerStructureCommands.ForRow` (.NET) and `StructureCommands.forRow` (Kotlin) implement
 this rule.
+
+### Property values
+
+In a selection snapshot, `value` is the property's XAML text, or absent when the XAML does not
+set it (for `Grid.Row`, `Grid.Column`, `Grid.RowSpan` and `Grid.ColumnSpan` it is then their
+default, as before `isSet` existed). `isSet` says whether the XAML sets the property;
+`defaultValue` is the value it has when unset (the control's own default, as XAML text), absent
+when unknown or not expressible as a short attribute value. Hosts show `value` when `isSet`, and
+otherwise `defaultValue`, marked as a default (Rider greys it; Rider and Visual Studio show
+set properties in bold), and offer a reset (`setProperty` without `value`) only for set
+properties. Designers older than these fields do not send them; hosts read a missing `isSet` as
+`value != null`. Showing a property never writes it: hosts send `setProperty` only when the user
+changes the shown value.
 
 ## 4. Project controls (manifests)
 

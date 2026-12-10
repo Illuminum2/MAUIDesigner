@@ -3,9 +3,15 @@
 // (DesignerSelectionProxy.cs).
 package dev.mauidesigner.rider.toolwindow
 
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.ui.ColoredTableCellRenderer
+import com.intellij.ui.PopupHandler
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.components.JBLabel
@@ -16,6 +22,8 @@ import com.intellij.util.ui.UIUtil
 import dev.mauidesigner.rider.editor.DesignerController
 import dev.mauidesigner.rider.protocol.PropertySnapshot
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
+import java.awt.Component
+import java.awt.Point
 import javax.swing.DefaultCellEditor
 import javax.swing.DefaultComboBoxModel
 import javax.swing.JComponent
@@ -41,6 +49,9 @@ object PropertyRows {
             }
     }
 
+    /** Whether "Reset to Default" applies: the XAML sets the property. */
+    fun canReset(property: PropertySnapshot): Boolean = property.isSetOrLegacy && !property.isReadOnly
+
     /** Choices for the combo editor, or null for a text field. */
     fun choices(property: PropertySnapshot): List<String>? = when {
         !property.enumValues.isNullOrEmpty() -> property.enumValues
@@ -58,7 +69,7 @@ class PropertiesPanel : DesignerStatePanel {
             val choices = property?.let(PropertyRows::choices)
             if (choices != null) {
                 val combo = ComboBox(DefaultComboBoxModel(choices.toTypedArray()))
-                combo.selectedItem = property.value
+                combo.selectedItem = property.displayValue
                 return DefaultCellEditor(combo).apply { clickCountToStart = 1 }
             }
             return DefaultCellEditor(JBTextField()).apply { clickCountToStart = 1 }
@@ -84,14 +95,25 @@ class PropertiesPanel : DesignerStatePanel {
                         if (!selected) background = UIUtil.getPanelBackground()
                     }
                     is PropertyRow.Property -> {
-                        val text = (if (column == 0) r.property.name else r.property.value).orEmpty()
-                        append(text, if (r.property.isReadOnly) SimpleTextAttributes.GRAYED_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                        toolTipText = "${r.property.name}: ${r.property.valueType}" + if (r.property.isReadOnly) " (read-only)" else ""
+                        // Set properties have a bold name; unset ones show their default, greyed.
+                        val property = r.property
+                        val attributes = when {
+                            column == 0 && property.isSetOrLegacy -> SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES
+                            property.isReadOnly || (column == 1 && !property.isSetOrLegacy) -> SimpleTextAttributes.GRAYED_ATTRIBUTES
+                            else -> SimpleTextAttributes.REGULAR_ATTRIBUTES
+                        }
+                        append((if (column == 0) property.name else property.displayValue).orEmpty(), attributes)
+                        toolTipText = "${property.name}: ${property.valueType}" + when {
+                            property.isReadOnly -> " (read-only)"
+                            !property.isSetOrLegacy -> " (default)"
+                            else -> ""
+                        }
                     }
                     null -> Unit
                 }
             }
         })
+        installContextMenu()
         val panel = SimpleToolWindowPanel(true, true)
         panel.toolbar = header
         panel.setContent(ScrollPaneFactory.createScrollPane(table))
@@ -109,6 +131,40 @@ class PropertiesPanel : DesignerStatePanel {
         tableModel.rows = PropertyRows.build(newSelection)
         tableModel.fireTableDataChanged()
         updateHeader()
+    }
+
+    /** Right-click selects the row under the mouse and offers "Reset to Default". */
+    private fun installContextMenu() {
+        val group = DefaultActionGroup(ResetAction())
+        table.addMouseListener(object : PopupHandler() {
+            override fun invokePopup(comp: Component, x: Int, y: Int) {
+                val row = table.rowAtPoint(Point(x, y)).takeIf { it >= 0 } ?: return
+                table.setRowSelectionInterval(row, row)
+                val menu = ActionManager.getInstance().createActionPopupMenu(CONTEXT_MENU_PLACE, group)
+                menu.setTargetComponent(table)
+                menu.component.show(comp, x, y)
+            }
+        })
+    }
+
+    private fun selectedProperty(): PropertySnapshot? =
+        (tableModel.rows.getOrNull(table.selectedRow) as? PropertyRow.Property)?.property
+
+    /** Removes the attribute: setProperty without a value. */
+    private inner class ResetAction : DumbAwareAction("Reset to Default", "Remove the attribute from the XAML", null) {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = controller?.isRunning == true && selection?.elementId != null &&
+                selectedProperty()?.let(PropertyRows::canReset) == true
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            val elementId = selection?.elementId ?: return
+            val property = selectedProperty() ?: return
+            if (table.isEditing) table.cellEditor?.cancelCellEditing()
+            controller?.session?.setProperty(elementId, property.name, null)
+        }
     }
 
     private fun updateHeader() {
@@ -135,7 +191,7 @@ class PropertiesPanel : DesignerStatePanel {
 
         override fun getValueAt(row: Int, column: Int): Any? = when (val r = rows[row]) {
             is PropertyRow.Category -> if (column == 0) r.name else ""
-            is PropertyRow.Property -> if (column == 0) r.property.name else r.property.value
+            is PropertyRow.Property -> if (column == 0) r.property.name else r.property.displayValue
         }
 
         override fun isCellEditable(row: Int, column: Int): Boolean {
@@ -147,10 +203,17 @@ class PropertiesPanel : DesignerStatePanel {
             val r = rows.getOrNull(row) as? PropertyRow.Property ?: return
             val elementId = selection?.elementId ?: return
             val text = (value as? String)?.takeIf { it.isNotEmpty() }
-            if (text == r.property.value) return
-            rows = rows.toMutableList().also { it[row] = PropertyRow.Property(r.property.copy(value = text)) }
+            // Leaving the shown value (an unset property's default included) unchanged writes nothing;
+            // clearing a set value removes the attribute.
+            if (text == r.property.displayValue) return
+            val edited = r.property.copy(value = text, isSet = text != null)
+            rows = rows.toMutableList().also { it[row] = PropertyRow.Property(edited) }
             fireTableRowsUpdated(row, row)
             controller?.session?.setProperty(elementId, r.property.name, text)
         }
+    }
+
+    private companion object {
+        const val CONTEXT_MENU_PLACE = "MauiDesignerPropertiesPopup"
     }
 }

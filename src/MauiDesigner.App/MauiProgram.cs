@@ -88,6 +88,7 @@ public static class MauiProgram
 		builder.Services.AddSingleton<CatalogBindingTargetTypes>();
 		builder.Services.AddSingleton<DesignerBindings>();
 		builder.Services.AddSingleton<PropertyCommitter>();
+		builder.Services.AddSingleton<PropertyDefaultValues>();
 		builder.Services.AddSingleton<ElementContextMenu>();
 		builder.Services.AddSingleton<LibraryPane>();
 		builder.Services.AddSingleton<HierarchyPane>();

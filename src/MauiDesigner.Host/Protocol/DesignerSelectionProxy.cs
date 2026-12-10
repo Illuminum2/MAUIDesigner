@@ -112,6 +112,8 @@ namespace MauiDesigner.Host.Protocol
     /// System.ComponentModel property grid (the Visual Studio Properties
     /// window); edits are reported through <c>propertyChanged</c>. Here rather than in the
     /// extension so it is unit tested on every OS.
+    /// A property the XAML sets is shown in bold and can be reset, which reports a null
+    /// value (the designer then removes the attribute); an unset one shows its default.
     /// </summary>
     public class DesignerSelectionProxy : ICustomTypeDescriptor
     {
@@ -192,6 +194,15 @@ namespace MauiDesigner.Host.Protocol
             }
         }
 
+        // Found by name by the property grid's reflected descriptors (also for subclasses).
+        protected bool ShouldSerializeRowDefinitions() => _rowDefinitions != null;
+
+        protected void ResetRowDefinitions() => RowDefinitions = new DesignerGridDefinitionValue(null);
+
+        protected bool ShouldSerializeColumnDefinitions() => _columnDefinitions != null;
+
+        protected void ResetColumnDefinitions() => ColumnDefinitions = new DesignerGridDefinitionValue(null);
+
         public AttributeCollection GetAttributes() => AttributeCollection.Empty;
 
         public string GetClassName() => Snapshot.DisplayName;
@@ -236,7 +247,9 @@ namespace MauiDesigner.Host.Protocol
             private readonly Action<string, string?> _propertyChanged;
             private readonly Type? _editorType;
             private readonly TypeConverter? _converter;
+            private readonly string? _defaultValue;
             private string? _value;
+            private bool _isSet;
 
             public DesignerRemotePropertyDescriptor(
                 DesignerPropertySnapshot property,
@@ -254,6 +267,8 @@ namespace MauiDesigner.Host.Protocol
                     ? new DesignerEnumValueConverter(property.EnumValues)
                     : null;
                 _value = property.Value;
+                _isSet = property.IsSetOrLegacy;
+                _defaultValue = property.DefaultValue;
                 PropertyType = _editorType is not null
                     ? typeof(DesignerGridDefinitionValue)
                     : _converter is not null
@@ -285,7 +300,7 @@ namespace MauiDesigner.Host.Protocol
                 return base.GetEditor(editorBaseType);
             }
 
-            public override bool CanResetValue(object component) => !IsReadOnly && _value is not null;
+            public override bool CanResetValue(object component) => !IsReadOnly && _isSet;
 
             public override object? GetValue(object? component)
             {
@@ -294,20 +309,21 @@ namespace MauiDesigner.Host.Protocol
                     return new DesignerGridDefinitionValue(_value);
                 }
 
+                string? shown = _isSet ? _value : _defaultValue ?? _value;
                 if (PropertyType == typeof(DesignerEnumValue))
                 {
-                    return new DesignerEnumValue(_value);
+                    return new DesignerEnumValue(shown);
                 }
 
-                if (_value is null || PropertyType == typeof(string))
+                if (shown is null || PropertyType == typeof(string))
                 {
-                    return _value;
+                    return shown;
                 }
 
                 try
                 {
                     return TypeDescriptor.GetConverter(PropertyType)
-                        .ConvertFromInvariantString(_value);
+                        .ConvertFromInvariantString(shown);
                 }
                 catch (Exception exception) when (
                     exception is FormatException or NotSupportedException)
@@ -341,11 +357,13 @@ namespace MauiDesigner.Host.Protocol
                         .ConvertToInvariantString(value)
                 };
                 _value = serialized;
+                _isSet = serialized is not null;
                 _propertyChanged(Name, serialized);
                 OnValueChanged(component, EventArgs.Empty);
             }
 
-            public override bool ShouldSerializeValue(object component) => false;
+            // The property grid shows serializable values in bold.
+            public override bool ShouldSerializeValue(object component) => _isSet;
 
             private static Attribute[] CreateAttributes(
                 DesignerPropertySnapshot property,

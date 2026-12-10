@@ -57,8 +57,22 @@ class ProtocolTest {
         assertEquals("e1", message.selection.elementId)
         assertNull(message.selection.properties.single().value)
         assertNull(message.selection.properties.single().enumValues)
+        assertNull(message.selection.properties.single().isSet)
+        assertNull(message.selection.properties.single().defaultValue)
         assertTrue(message.selection.canUndo)
         assertFalse(message.selection.canPaste)
+    }
+
+    @Test
+    fun `decodes whether a property is set and its default`() {
+        val line = """{"type":"designer.selectionChanged","selection":{"selectionCount":1,"elementId":"e1",""" +
+            """"displayName":"Grid","properties":[{"name":"IsVisible","valueType":"System.Boolean",""" +
+            """"isSet":false,"defaultValue":"True"},{"name":"Padding","value":"24","isSet":true}]}}"""
+        val (visible, padding) = (Protocol.decode(line) as SelectionChanged).selection.properties
+        assertEquals(false, visible.isSet)
+        assertEquals("True", visible.defaultValue)
+        assertEquals(true, padding.isSet)
+        assertNull(padding.defaultValue)
     }
 
     @Test
