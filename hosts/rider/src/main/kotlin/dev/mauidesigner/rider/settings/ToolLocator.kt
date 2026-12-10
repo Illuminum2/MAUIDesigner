@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.mauidesigner.rider.settings
 
+import dev.mauidesigner.rider.updates.DesignerStore
+import dev.mauidesigner.rider.updates.SemVer
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,21 +19,26 @@ import kotlin.io.path.nameWithoutExtension
 /**
  * A resolved tool and where it came from (for the settings page and error messages).
  * [bundledArchive]: [path] is the plugin's designer archive, see [ToolLocator.designerExecutable].
+ * [version]: the designer's version, where known (bundled and downloaded designers).
  */
-data class LocatedTool(val path: Path, val source: String, val bundledArchive: Boolean = false)
+data class LocatedTool(val path: Path, val source: String, val bundledArchive: Boolean = false, val version: String? = null)
 
 /**
  * Finds the designer executable, the manifest CLI and `dotnet`. Pure apart from file
  * system reads, so it is unit-tested.
  *
- * Designer order: explicit setting, `MAUI_DESIGNER_NATIVE_PATH`, the designer the plugin
- * ships ([bundled]), then the development root. CLI order: setting, bundled, development root.
+ * Designer order: explicit setting, `MAUI_DESIGNER_NATIVE_PATH`, the newer of the designer the
+ * plugin ships ([bundled], which has [pluginVersion]) and the newest one downloaded from a
+ * release ([downloads]), then the development root. CLI order: setting, bundled, development root.
+ * Downloads are ignored in development builds of the plugin (no [pluginVersion] or `0.0.0-dev`).
  */
 class ToolLocator(
     private val env: Map<String, String> = System.getenv(),
     private val isWindows: Boolean = System.getProperty("os.name").startsWith("Windows", ignoreCase = true),
     private val isArm64: Boolean = System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" },
     private val bundled: BundledNative? = null,
+    private val downloads: DesignerStore? = null,
+    private val pluginVersion: SemVer? = null,
 ) {
     fun designerExecutable(configured: String?, developmentRoot: String?): LocatedTool? {
         configured.toPathOrNull()?.let { path ->
@@ -40,7 +47,12 @@ class ToolLocator(
         env[ENV_DESIGNER].toPathOrNull()?.let { path ->
             return resolveExecutable(path)?.let { LocatedTool(it, ENV_DESIGNER) }
         }
-        bundled?.designerArchive()?.let { return LocatedTool(it, BUNDLED, bundledArchive = true) }
+        val archive = bundled?.designerArchive()
+        val downloaded = downloads?.newest()?.takeIf { pluginVersion != null && !pluginVersion.isDevelopmentBuild }
+        if (downloaded != null && (archive == null || downloaded.version > pluginVersion!!)) {
+            return LocatedTool(downloaded.executable, DOWNLOADED, version = downloaded.version.toString())
+        }
+        archive?.let { return LocatedTool(it, BUNDLED, bundledArchive = true, version = pluginVersion?.toString()) }
         val root = developmentRoot.toPathOrNull() ?: return null
         val bin = root.resolve("src/MauiDesigner.App/bin")
         val candidates = if (isWindows) {
@@ -169,12 +181,17 @@ class ToolLocator(
         const val WINDOWS_EXECUTABLE = "MauiDesigner.exe"
         const val CLI_ASSEMBLY = "MauiDesigner.Cli.dll"
         const val BUNDLED = "bundled with the plugin"
+        const val DOWNLOADED = "downloaded from GitHub releases"
 
-        /** The checkout the plugin was built from (written by the Gradle build), or empty. */
-        val DEFAULT_DEVELOPMENT_ROOT: String =
-            ToolLocator::class.java.getResourceAsStream("/maui-designer-build.properties")
-                ?.use { stream -> Properties().apply { load(stream) }.getProperty("developmentRoot") }
-                .orEmpty()
+        /** Written by the Gradle build (`writeBuildInfo`). */
+        private val BUILD_INFO: Properties =
+            Properties().apply { ToolLocator::class.java.getResourceAsStream("/maui-designer-build.properties")?.use(::load) }
+
+        /** The checkout the plugin was built from, or empty. */
+        val DEFAULT_DEVELOPMENT_ROOT: String = BUILD_INFO.getProperty("developmentRoot").orEmpty()
+
+        /** The plugin's version (Gradle `pluginVersion`); the designers it bundles have the same version. */
+        val PLUGIN_VERSION: SemVer? = SemVer.parse(BUILD_INFO.getProperty("version"))
 
         private val BUNDLE_EXECUTABLE = Regex("<key>CFBundleExecutable</key>\\s*<string>([^<]+)</string>")
     }

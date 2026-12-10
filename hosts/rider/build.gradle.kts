@@ -70,15 +70,22 @@ intellijPlatform {
 
 // The repository checkout this plugin is built from. The settings offer it as the default
 // development root, where the designer and CLI build outputs are looked up.
+// The plugin version: the designers bundled with -PnativeDist have it, and the designer
+// updater compares releases with it (ToolLocator.PLUGIN_VERSION).
 val buildInfoDirectory = layout.buildDirectory.dir("generated/buildInfo")
 val writeBuildInfo by tasks.registering {
     val developmentRoot = rootProject.projectDir.resolve("../..").canonicalPath
+    val pluginVersion = project.version.toString()
     inputs.property("developmentRoot", developmentRoot)
+    inputs.property("version", pluginVersion)
     outputs.dir(buildInfoDirectory)
     doLast {
         val file = buildInfoDirectory.get().file("maui-designer-build.properties").asFile
         file.writer().use { writer ->
-            Properties().apply { setProperty("developmentRoot", developmentRoot) }.store(writer, null)
+            Properties().apply {
+                setProperty("developmentRoot", developmentRoot)
+                setProperty("version", pluginVersion)
+            }.store(writer, null)
         }
     }
 }
