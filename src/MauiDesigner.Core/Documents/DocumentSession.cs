@@ -53,6 +53,17 @@ public sealed class DocumentSession
         return true;
     }
 
+    /// <summary>Starts over with <paramref name="document"/> and no undo or redo history (another file was opened).</summary>
+    public void Reset(DesignerDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        document.Validate();
+        _undo.Clear();
+        _redo.Clear();
+        Current = document;
+        Changed?.Invoke(this, new DocumentChangedEventArgs(document, "Open"));
+    }
+
     public bool Redo()
     {
         if (!_redo.TryPop(out DesignerDocument? document))
