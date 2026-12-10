@@ -87,7 +87,7 @@ never required to use the designer.
 |---|---|---|
 | Standalone designer app (macOS, Windows) | Checks on start (at most daily), shows "Update available" in the status bar; on confirmation downloads, verifies, replaces itself and relaunches. Never when started by an IDE host (`--designer-socket`/`--designer-pipe`): the host owns the designer it starts. Setting to turn checks off. | `src/MauiDesigner.Core/Updates` (logic, tests), `src/MauiDesigner.App/Updates` |
 | Rider plugin | Rider's own plugin updater, through a custom plugin repository: users add the `updatePlugins.xml` URL under *Settings / Plugins / ⚙ / Manage Plugin Repositories*. | `release.yml`, `hosts/rider/README.md` |
-| Designer inside Rider | The plugin checks the latest release (at most daily); if its designer is newer than the bundled one, it downloads the platform's designer zip into the IDE system folder (`maui-designer/designer/<version>`), verifies it and uses it from the next designer start. Setting to turn it off. | `hosts/rider` (`settings/BundledNative.kt` and a new updater) |
+| Designer inside Rider | The plugin checks the latest release (at most daily); if its designer is newer than the bundled one, it downloads the platform's designer zip into the IDE system folder (`maui-designer/designer/<version>`), verifies it and uses it from the next designer start. Setting to turn it off. | `hosts/rider` (`updates/`, `settings/ToolLocator.kt`; see `hosts/rider/README.md`, "Updates") |
 | Visual Studio extension | A private extension gallery: the VSIX registers the `vs-gallery.atom` feed (pkgdef `ExtensionManager\Repositories`), so Visual Studio's Extensions > Updates offers new versions. | `hosts/visualstudio`, `release.yml` |
 
 ## Signing
