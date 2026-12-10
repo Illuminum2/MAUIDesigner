@@ -1,0 +1,7 @@
+; Registers the MAUI Designer private extension gallery, so that Extensions > Updates
+; offers new releases (docs/RELEASES.md). The feed always describes the latest release.
+[$RootKey$\ExtensionManager\Repositories\{61945020-994c-4fb7-8bc1-53792734c4c5}]
+@="https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/vs-gallery.atom"
+"Priority"=dword:00000064
+"Protocol"="Atom Feed"
+"DisplayName"="MAUI Designer"

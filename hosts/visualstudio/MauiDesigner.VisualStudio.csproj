@@ -85,6 +85,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Registers the release feed as a private gallery (docs/RELEASES.md). -->
+    <Content Include="ExtensionGallery.pkgdef">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
     <None Include="source.extension.vsixmanifest">
       <SubType>Designer</SubType>
     </None>
