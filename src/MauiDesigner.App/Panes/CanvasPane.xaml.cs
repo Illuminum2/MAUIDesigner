@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Controls;
 using MauiDesigner.App.Rendering;
@@ -6,6 +7,7 @@ using MauiDesigner.App.Viewport;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.Core.Documents;
 using MauiDesigner.Core.Geometry;
+using MauiDesigner.Core.Xaml;
 
 namespace MauiDesigner.App.Panes;
 
@@ -86,6 +88,31 @@ public partial class CanvasPane : ContentView
             _status.Error($"The canvas could not be rendered: {exception.Message}");
         }
     }
+
+    /// <summary>
+    /// Covers the canvas with the reason the document's XAML could not be loaded, so that a
+    /// designer embedded without its status bar (an IDE tab on Windows) shows it too. The
+    /// next successful load hides it (<see cref="HideLoadError"/>).
+    /// </summary>
+    public void ShowLoadError(XamlDiagnostic diagnostic)
+    {
+        // XmlException messages end with "Line 7, position 10.", which the badge shows.
+        LoadErrorMessage.Text = diagnostic.Line is null
+            ? diagnostic.Message
+            : XmlPositionSuffix().Replace(diagnostic.Message, string.Empty);
+        LoadErrorLocation.Text = diagnostic.Line is int line
+            ? diagnostic.Column is int column ? $"Line {line}, column {column}" : $"Line {line}"
+            : string.Empty;
+        LoadErrorLocationBadge.IsVisible = diagnostic.Line is not null;
+        LoadErrorPanel.IsVisible = true;
+    }
+
+    public void HideLoadError() => LoadErrorPanel.IsVisible = false;
+
+    public bool IsShowingLoadError => LoadErrorPanel.IsVisible;
+
+    [GeneratedRegex(@"\s*Line \d+, position \d+\.\s*$")]
+    private static partial Regex XmlPositionSuffix();
 
     /// <summary>Centres the canvas on an element and refreshes its selection chrome.</summary>
     public void FocusElement(ElementId elementId)
@@ -340,10 +367,11 @@ public partial class CanvasPane : ContentView
         return crumb;
     }
 
+    // Active toggles are tinted with the accent; inactive ones stay flat like the other buttons.
     private static void UpdateToggleButton(Button button, bool active)
     {
-        button.BackgroundColor = active ? Color.FromArgb("#EDE9FE") : Colors.White;
-        button.TextColor = active ? Color.FromArgb("#493A9D") : Color.FromArgb("#475569");
-        button.BorderColor = active ? Color.FromArgb("#A99BE8") : Color.FromArgb("#D8E0EA");
+        button.BackgroundColor = active ? DesignerPalette.Get("AccentSoft") : Colors.Transparent;
+        button.TextColor = DesignerPalette.Get(active ? "PrimaryPressed" : "TextPrimary");
+        button.BorderColor = active ? DesignerPalette.Get("AccentBorder") : Colors.Transparent;
     }
 }

@@ -192,6 +192,7 @@ public partial class MainPage
         {
             _workspace.OpenDocument(result.Document);
             _hostDocumentLoaded = true;
+            ClearLoadError();
             _xaml.ShowLoaded(file.Text, "Opened");
         }
         finally

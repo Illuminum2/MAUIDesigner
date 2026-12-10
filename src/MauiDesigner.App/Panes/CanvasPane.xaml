@@ -22,14 +22,14 @@
                         AutomationId="canvas-device"
                         WidthRequest="140"
                         SelectedIndexChanged="OnDeviceChanged" />
-                    <BoxView Margin="2,8" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                    <BoxView Style="{StaticResource ToolbarSeparator}" />
                     <Button
                         AutomationId="canvas-zoom-out"
                         ImageSource="canvas_zoom_out.png"
                         Clicked="OnZoomOutClicked"
                         SemanticProperties.Description="Zoom out"
                         ToolTipProperties.Text="Zoom out"
-                        Style="{StaticResource CompactToolbarButton}" />
+                        Style="{StaticResource CanvasToolbarButton}" />
                     <Label
                         x:Name="ZoomLabel"
                         AutomationId="canvas-zoom-value"
@@ -45,7 +45,7 @@
                         Clicked="OnZoomInClicked"
                         SemanticProperties.Description="Zoom in"
                         ToolTipProperties.Text="Zoom in"
-                        Style="{StaticResource CompactToolbarButton}" />
+                        Style="{StaticResource CanvasToolbarButton}" />
                     <Button
                         AutomationId="canvas-zoom-fit"
                         ContentLayout="Left,6"
@@ -60,8 +60,8 @@
                         Clicked="OnZoomResetClicked"
                         SemanticProperties.Description="Reset zoom to one hundred percent"
                         ToolTipProperties.Text="Actual size (100%)"
-                        Style="{StaticResource CompactToolbarButton}" />
-                    <BoxView Margin="2,8" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                        Style="{StaticResource CanvasToolbarButton}" />
+                    <BoxView Style="{StaticResource ToolbarSeparator}" />
                     <Button
                         x:Name="SnapButton"
                         AutomationId="canvas-snap"
@@ -135,8 +135,8 @@
                     VerticalOptions="Start"
                     BackgroundColor="White"
                     Stroke="{StaticResource BorderStrong}"
-                    StrokeShape="RoundRectangle 12"
-                    Shadow="{Shadow Brush=#475569, Opacity=0.22, Radius=24, Offset='0,10'}">
+                    StrokeShape="RoundRectangle 4"
+                    Shadow="{Shadow Brush=#1E1F22, Opacity=0.14, Radius=16, Offset='0,4'}">
                     <Grid>
                         <GraphicsView x:Name="GridOverlay" InputTransparent="True" />
                         <ContentView x:Name="DesignHost" AutomationId="designer-canvas" />
@@ -149,27 +149,91 @@
                 VerticalOptions="Start"
                 IsVisible="False"
                 InputTransparent="True"
-                BackgroundColor="#1F7C5CFF"
-                Stroke="#7C5CFF"
+                BackgroundColor="{StaticResource SelectionFill}"
+                Stroke="{StaticResource SelectionChrome}"
                 StrokeDashArray="4,3"
-                StrokeThickness="1.5" />
+                StrokeThickness="1" />
             <GraphicsView x:Name="RulerOverlay" InputTransparent="True" />
-            <!-- Selection handles, unzoomed and above the rulers (ControlMaterializer.AttachSelectionHandleLayer). -->
+            <Border
+                Margin="12"
+                Padding="8,4"
+                HorizontalOptions="Start"
+                VerticalOptions="End"
+                InputTransparent="True"
+                BackgroundColor="#F2FFFFFF"
+                Stroke="{StaticResource Border}"
+                StrokeShape="RoundRectangle 4">
+                <Label FontSize="9" Text="{OnPlatform Default='Middle-drag or Space+drag to pan  •  Ctrl+wheel to zoom', MacCatalyst='Scroll, Space+drag or Option+drag to pan  •  Pinch or ⌘+scroll to zoom'}" TextColor="{StaticResource TextSecondary}" />
+            </Border>
+            <!--
+                Selection handles, unzoomed and above the rulers and the hint
+                (ControlMaterializer.AttachSelectionHandleLayer); they are kept clear of the rulers.
+            -->
             <AbsoluteLayout
                 x:Name="SelectionHandleLayer"
                 AutomationId="selection-handles"
                 CascadeInputTransparent="False"
                 InputTransparent="True" />
-            <Border
-                Margin="14"
-                Padding="10,6"
-                HorizontalOptions="Start"
-                VerticalOptions="End"
-                BackgroundColor="#F2FFFFFF"
-                Stroke="{StaticResource BorderStrong}"
-                StrokeShape="RoundRectangle 7">
-                <Label FontSize="9" Text="{OnPlatform Default='Middle-drag or Space+drag to pan  •  Ctrl+wheel to zoom', MacCatalyst='Scroll, Space+drag or Option+drag to pan  •  Pinch or ⌘+scroll to zoom'}" TextColor="{StaticResource TextSecondary}" />
-            </Border>
+            <!-- Covers the canvas while the document's XAML cannot be loaded (ShowLoadError). -->
+            <Grid
+                x:Name="LoadErrorPanel"
+                Padding="24"
+                AutomationId="canvas-load-error"
+                BackgroundColor="{StaticResource CanvasBackdrop}"
+                InputTransparent="False"
+                IsVisible="False">
+                <Border
+                    Padding="0"
+                    HorizontalOptions="Center"
+                    VerticalOptions="Center"
+                    MaximumWidthRequest="560"
+                    BackgroundColor="{StaticResource Surface}"
+                    Stroke="{StaticResource DangerBorder}"
+                    StrokeShape="RoundRectangle 6"
+                    Shadow="{Shadow Brush=#1E1F22, Opacity=0.12, Radius=16, Offset='0,4'}">
+                    <Grid ColumnDefinitions="4,*">
+                        <BoxView Color="{StaticResource Danger}" />
+                        <VerticalStackLayout Grid.Column="1" Padding="18,16,20,18" Spacing="10">
+                            <HorizontalStackLayout Spacing="8">
+                                <Label
+                                    VerticalOptions="Center"
+                                    FontSize="15"
+                                    Text="⚠"
+                                    TextColor="{StaticResource Danger}" />
+                                <Label
+                                    VerticalOptions="Center"
+                                    FontFamily="OpenSansSemibold"
+                                    FontSize="14"
+                                    Text="The XAML could not be loaded"
+                                    SemanticProperties.HeadingLevel="Level2" />
+                            </HorizontalStackLayout>
+                            <Label
+                                x:Name="LoadErrorMessage"
+                                AutomationId="canvas-load-error-message"
+                                FontSize="12"
+                                LineBreakMode="WordWrap" />
+                            <Border
+                                x:Name="LoadErrorLocationBadge"
+                                Padding="6,2"
+                                HorizontalOptions="Start"
+                                BackgroundColor="{StaticResource DangerSoft}"
+                                Stroke="{StaticResource DangerBorder}"
+                                StrokeShape="RoundRectangle 3">
+                                <Label
+                                    x:Name="LoadErrorLocation"
+                                    AutomationId="canvas-load-error-location"
+                                    FontFamily="{OnPlatform Default=Consolas, MacCatalyst=Menlo}"
+                                    FontSize="11"
+                                    TextColor="{StaticResource Danger}" />
+                            </Border>
+                            <Label
+                                FontSize="11"
+                                Text="Fix the XAML in the editor. The canvas shows the page again as soon as it loads."
+                                TextColor="{StaticResource TextSecondary}" />
+                        </VerticalStackLayout>
+                    </Grid>
+                </Border>
+            </Grid>
         </controls:CanvasViewportView>
         <Border
             x:Name="SelectionBar"

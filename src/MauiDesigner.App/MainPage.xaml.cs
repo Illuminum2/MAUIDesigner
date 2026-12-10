@@ -463,7 +463,8 @@ public partial class MainPage : ContentPage
 
         stopwatch.Stop();
         DesignerPerformance.Report("structural-rematerialization", stopwatch.Elapsed, 50);
-        if (stopwatch.ElapsedMilliseconds >= 100)
+        // A load error stays in the status bar until the XAML loads.
+        if (stopwatch.ElapsedMilliseconds >= 100 && !_canvas.IsShowingLoadError)
         {
             _status.Info($"Rendered in {stopwatch.ElapsedMilliseconds} ms");
         }
