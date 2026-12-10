@@ -16,7 +16,7 @@ Requirements: Gradle wrapper (included), a JDK to run Gradle (21 works), and a *
 ```sh
 cd hosts/rider
 export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
-./gradlew test buildPlugin          # -> build/distributions/maui-designer-rider-0.1.0.zip
+./gradlew test buildPlugin          # -> build/distributions/maui-designer-rider-0.0.0-dev.zip
 ./gradlew verifyPlugin              # Plugin Verifier against the local Rider
 ```
 
@@ -44,11 +44,29 @@ The build compiles against the local Rider at `/Applications/Rider.app`. Overrid
 `riderVersion` (default `2026.2.1`, see `gradle.properties`). `buildSearchableOptions` is
 disabled so no IDE is started during the build.
 
+The version is `pluginVersion` in `gradle.properties` (`0.0.0-dev`); release builds pass the
+tag's version with `-PpluginVersion=<version>`, which also goes into `plugin.xml`.
+
+## Install a release
+
+Download `maui-designer-rider-<version>.zip` from the
+[Releases](https://github.com/Illuminum2/MAUIDesigner/releases) page (the designers for macOS
+and Windows are bundled) and install it as below. For updates, add the custom plugin repository
+under **Settings | Plugins | ⚙ | Manage Plugin Repositories…**:
+
+```
+https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/updatePlugins.xml
+```
+
+That feed always describes the latest release (not pre-releases); Rider then offers new versions
+like Marketplace updates. `release.yml` generates it from the built plugin's `plugin.xml`
+(`since-build`/`until-build`), see [`docs/RELEASES.md`](../../docs/RELEASES.md).
+
 ## Install from disk
 
 1. `./gradlew buildPlugin`
 2. Rider: **Settings | Plugins | ⚙ | Install Plugin from Disk…** and pick
-   `hosts/rider/build/distributions/maui-designer-rider-0.1.0.zip`, then restart Rider.
+   `hosts/rider/build/distributions/maui-designer-rider-0.0.0-dev.zip`, then restart Rider.
 3. Unless the plugin was built with `-PnativeDist`: build the designer (`src/MauiDesigner.App`)
    and the manifest CLI (`src/MauiDesigner.Cli`), or point the settings at them (see the
    top-level README).
@@ -59,7 +77,7 @@ disabled so no IDE is started during the build.
 
 | Setting | Empty means |
 |---|---|
-| Designer executable | `MAUI_DESIGNER_NATIVE_PATH`, then the designer bundled with the plugin, then the development root: `src/MauiDesigner.App/bin/<cfg>/net10.0-maccatalyst/<rid>/MAUI Designer.app` (Windows: `net10.0-windows*/win-*/MauiDesigner.exe`). Debug and the machine's architecture win, then the newest build. A `.app` bundle is resolved to `Contents/MacOS/<CFBundleExecutable>`. |
+| Designer executable | `MAUI_DESIGNER_NATIVE_PATH`, then the newer of the designer bundled with the plugin and the newest one downloaded from GitHub releases (see [Updates](#updates)), then the development root: `src/MauiDesigner.App/bin/<cfg>/net10.0-maccatalyst/<rid>/MAUI Designer.app` (Windows: `net10.0-windows*/win-*/MauiDesigner.exe`). Debug and the machine's architecture win, then the newest build. A `.app` bundle is resolved to `Contents/MacOS/<CFBundleExecutable>`. |
 | Manifest CLI (.dll) | The CLI bundled with the plugin, then `src/MauiDesigner.Cli/bin/<cfg>/net10.0/MauiDesigner.Cli.dll` under the development root (Debug first). |
 | dotnet | `DOTNET_ROOT`, `PATH`, `/usr/local/share/dotnet/dotnet`, `~/.dotnet/dotnet` (Windows: `C:\Program Files\dotnet\dotnet.exe`). |
 | Development root | Default: the checkout the plugin was built from (written into the plugin by the Gradle build). Only needed without a bundled designer, or to work on the designer itself. |
@@ -67,10 +85,50 @@ disabled so no IDE is started during the build.
 | Show the element selected in the designer in the XAML editor | Default on. |
 | Select the element at the XAML caret in the designer | Default on. |
 | Show the designer's binding problems in the XAML editor | Default off: Rider checks MAUI XAML itself. |
+| Update the designer from GitHub releases | Default on. See [Updates](#updates). Off: downloaded designers are not used either. |
 
 Each path field shows what is currently resolved. A missing designer shows an error banner in the
 tab and a notification with an **Open settings** link. A missing CLI or `dotnet` is a warning: the
 designer still starts, with the built-in controls only.
+
+## Updates
+
+The release contract (versions, assets, `release-manifest.json`) is in
+[`docs/RELEASES.md`](../../docs/RELEASES.md).
+
+**The plugin** updates through Rider's own plugin updater. Add the release repository once:
+*Settings | Plugins | ⚙ | Manage Plugin Repositories… | +* and enter
+
+```
+https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/updatePlugins.xml
+```
+
+Rider then offers new versions of the plugin like any other plugin update (it describes the
+latest full release; pre-releases are not offered). The first time a designer starts, a
+notification with a **Copy URL** action points at this, unless the repository is set up already.
+
+**The designer** the plugin starts is kept up to date by the plugin itself (`updates/`), so a
+designer fix does not need a plugin update:
+
+- At most once a day (first check a minute after a project opens, then hourly whether a day
+  has passed; **Check now** in the settings checks at once), a background task asks
+  `https://api.github.com/repos/Illuminum2/MAUIDesigner/releases/latest` (with the last
+  `ETag`, so an unchanged release costs a `304`), reads the release's `release-manifest.json` and
+  compares its version (SemVer, pre-releases lower than their release) with the plugin's own
+  version (the bundled designers have it) and the newest downloaded designer.
+- A newer designer zip for this system (`macos-universal` on macOS, `win-x64` on Windows; none on
+  Linux) is downloaded, checked against the manifest's size and SHA-256, and extracted (macOS with
+  `ditto`, which keeps the bundle's signature and symlinks) into a temporary folder that becomes
+  `<IDE system>/maui-designer/designer/<version>/` in one rename. Nothing that fails verification
+  is kept; failures (offline, rate limit) are a line in `idea.log` and the settings page.
+- The new designer is used from the next designer start. Running designers are never replaced:
+  a balloon offers **Restart designers**. The previous download stays until the new one has
+  started; folders a running designer uses stay until it exits; older ones and downloads the
+  plugin's own designer outranks (after a plugin update) are removed.
+- An explicit *Designer executable* or `MAUI_DESIGNER_NATIVE_PATH` always wins. Plugin builds
+  without a release version (`0.0.0-dev`) neither check nor use downloads.
+- For trying it against another server: `-DmauiDesigner.updates.latestReleaseUrl=<url>` (in
+  *Help | Edit Custom VM Options*) replaces the GitHub API URL.
 
 ## Using it
 
@@ -146,7 +204,10 @@ session/ManifestCli                 `dotnet <dll> --project … --out …` and `
 protocol/Protocol                   Gson encode/decode of every PROTOCOL.md message
 toolwindow/*                        Toolbox, Hierarchy, Properties
 embed/WindowsDesignerEmbedder       JNA port of NativeDesignerHost.cs (Windows only)
-settings/*                          application settings + ToolLocator
+settings/*                          application settings + ToolLocator, BundledNative (the designers the plugin ships)
+updates/DesignerUpdater             IDE-free release check: releases/latest + ETag, manifest, download, size/SHA-256
+updates/DesignerStore               downloaded designers: atomic install into <system>/maui-designer/designer/<version>, pruning
+updates/DesignerUpdateService       daily background check, settings state, balloons, which designers are running
 ```
 
 Session start (on first selection of the tab):
@@ -215,5 +276,11 @@ Text/Split/Design `TextEditorWithPreview`:
   across files, names in comments and strings.
 - `BindingProblems`: problems are shown only for the text both sides agree on and the designer
   analysed, in range.
+- Designer updates: `SemVerTest` (SemVer 2.0 ordering), `ReleaseManifestTest` (the manifest of
+  `docs/RELEASES.md`, asset per platform, newer schema refused), `DesignerStoreTest` (install and
+  pruning with real zips; on macOS through `ditto`), `DesignerLocatorPrecedenceTest` (setting,
+  environment, newer of bundled and downloaded, development root), `DesignerUpdaterHttpTest` (a
+  local `HttpServer` playing GitHub: `ETag`/`304`, redirects, full download, wrong size or
+  SHA-256, rate limit; nothing reaches the network).
 - `ManifestCliTest`, `ToolLocatorTest`, `MauiProjectDetectorTest`, `SocketPathsTest`,
   `ShortcutMapTest`, `ToolWindowModelTest`.

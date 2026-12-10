@@ -24,6 +24,7 @@ Derived from the Visual Studio extension of
 | `Editor/BindingProblemList.cs` | With the option on, the designer's binding problems (`designer.diagnostics`) in the Error List; double-click selects the range in the XAML text. Shown only while the buffer has the text the designer last saw (line endings aside, `DesignerTextLines`); cleared on edits until the designer catches up, and when the tab closes. |
 | `Projects/ProjectManifestProvider.cs` | Finds the document's project; manifests come from `MauiDesigner.Host`. `ProjectInfo` reads the project's `TargetPath` for `project.info`, which the session sends after every `document.load` so the designer can read the ViewModels from the build (`docs/mvvm.md`). |
 | `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree, with each element's `x:Name`; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands, enabled for the right-clicked row (`DesignerStructureCommands`). |
+| `ExtensionGallery.pkgdef` | Registers the release feed `https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/vs-gallery.atom` as a private extension gallery (`ExtensionManager\Repositories`), so *Extensions / Manage Extensions / Updates* offers new releases. Packed as a `VsPackage` asset. |
 
 Everything that is not Visual Studio specific (protocol, `project.assets.json`, manifest
 generation, the project-specific host build) is in `src/MauiDesigner.Host`, shared with
@@ -46,12 +47,23 @@ project's `.xaml` file with *Open With… › MAUI Designer*.
 
 `dotnet build` cannot build this project: the VSSDK targets ship with Visual Studio.
 
+## Versions and releases
+
+The checked-in version is `0.0.0.0` (manifest `Identity Version` and `AssemblyVersion`).
+`release.yml` (through `ci.yml`'s `vsix` job) writes `<MAJOR>.<MINOR>.<PATCH>.<run number>`
+into both with `tools/release.py stamp-vsix` and builds with
+`/p:MauiDesignerVersion=<version> /p:MauiDesignerBuildNumber=<run number>`, which stamp the
+designer published into `native/`. Releases attach the VSIX as
+`MauiDesigner.VisualStudio-<version>.vsix` and the gallery feed `vs-gallery.atom` that
+`ExtensionGallery.pkgdef` points at ([`docs/RELEASES.md`](../../docs/RELEASES.md)).
+
 ## Checks that run on any OS
 
 | Check | Project |
 |---|---|
 | The sources compile against the real Visual Studio SDK reference assemblies, with the `VSTHRD`/`VSSDK` threading analyzers as errors | `tests/MauiDesigner.VisualStudio.CompileCheck` (net472; builds on macOS and Linux) |
 | Registration attributes (editor factory GUID, `.xaml` extension, priority, tool window, options page and its default, async package), the resource IDs they use, manifest version ranges and files, manifest and assembly version agree | `tests/MauiDesigner.VisualStudio.Tests` (reads the compile-check assembly with `MetadataLoadContext`) |
+| The gallery pkgdef: declared as a manifest asset, packed (`IncludeInVSIX`), its key, feed URL, protocol and a GUID of its own | `tests/MauiDesigner.VisualStudio.Tests` (`ExtensionGalleryTests`) |
 | Protocol, manifests, project-host builder | `tests/MauiDesigner.Host.Tests` |
 
 Both projects are part of `MauiDesigner.slnx`, so `dotnet build` and `dotnet test` at the
@@ -60,7 +72,9 @@ repository root cover them.
 ## Not verified
 
 This fork has not been built, installed or run in Visual Studio yet (no Windows machine
-was available). In particular untested: VSIX packaging, the published designer in
+was available). In particular untested: VSIX packaging (including that the VSSDK packs
+`ExtensionGallery.pkgdef` and Visual Studio lists the gallery and offers its updates, and
+the stamped version), the published designer in
 `native/`, window embedding, the named-pipe session against the renamed designer, and the
 project-specific host build on Windows, and source navigation (`Editor/SourceNavigation.cs`:
 designer selection moves the caret in XAML text views of the same buffer; their caret moves

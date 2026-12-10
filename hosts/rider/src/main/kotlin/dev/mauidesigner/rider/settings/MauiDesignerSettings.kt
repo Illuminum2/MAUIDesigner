@@ -11,6 +11,7 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.util.messages.Topic
 import com.intellij.util.system.CpuArch
+import dev.mauidesigner.rider.updates.DesignerStore
 import java.nio.file.Path
 
 @Service(Service.Level.APP)
@@ -44,6 +45,9 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
          * Off by default: Rider checks MAUI XAML itself.
          */
         var showBindingProblems by property(false)
+
+        /** Download newer designers from GitHub releases and use them (`updates/DesignerUpdateService`). */
+        var updateDesigner by property(true)
     }
 
     /** Settings | Tools | MAUI Designer was applied ([CHANGED], application message bus). */
@@ -51,7 +55,12 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
         fun settingsChanged()
     }
 
-    private val locator get() = ToolLocator(bundled = bundledNative())
+    private val locator
+        get() = ToolLocator(
+            bundled = bundledNative(),
+            downloads = if (state.updateDesigner) downloadedDesigners() else null,
+            pluginVersion = ToolLocator.PLUGIN_VERSION,
+        )
 
     fun designer(): LocatedTool? = locator.designerExecutable(state.designerPath, state.developmentRoot)
 
@@ -75,10 +84,15 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
                 ?.let { Path.of(it).parent?.parent }
             return BundledNative(
                 nativeDir = pluginPath?.resolve("native"),
-                cacheRoot = PathManager.getSystemDir().resolve("maui-designer").resolve("designer"),
+                cacheRoot = designerCacheRoot(),
                 isWindows = SystemInfo.isWindows,
                 isArm64 = CpuArch.isArm64(),
             )
         }
+
+        /** Designers downloaded from GitHub releases, beside the extracted bundled ones. */
+        fun downloadedDesigners(): DesignerStore = DesignerStore(designerCacheRoot(), SystemInfo.isWindows)
+
+        private fun designerCacheRoot(): Path = PathManager.getSystemDir().resolve("maui-designer").resolve("designer")
     }
 }

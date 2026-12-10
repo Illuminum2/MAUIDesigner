@@ -34,6 +34,8 @@
 
         <notificationGroup id="MAUI Designer" displayType="BALLOON"/>
 
+        <postStartupActivity implementation="dev.mauidesigner.rider.updates.DesignerUpdateStartup"/>
+
         <toolWindow id="MAUI Toolbox" anchor="left" secondary="true"
                     icon="AllIcons.Toolwindows.ToolWindowPalette"
                     factoryClass="dev.mauidesigner.rider.toolwindow.ToolboxToolWindowFactory"/>

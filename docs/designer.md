@@ -305,7 +305,7 @@ disk). Everything below applies only without a host.
 A standalone designer updates itself from GitHub Releases, following the contract in
 [`RELEASES.md`](RELEASES.md). It never does when an IDE host started it (the host owns that
 designer), and never in a build without a release version: a build without `-p:Version` is
-`0.0.0-dev` (on Mac Catalyst the SDK makes it `1.0`, which is not a SemVer version either).
+`0.0.0-dev` (`0.0.0` on Mac Catalyst, see [`RELEASES.md`](RELEASES.md)); any `0.0.0` counts.
 
 - **Check.** On start, in the background, at most once per 24 hours (the anonymous GitHub API
   allows 60 requests an hour). It asks `releases/latest` with the last ETag (a 304 reuses the
@@ -358,7 +358,7 @@ made with `ditto -c -k --keepParent` as `release.yml` does. It prints each reque
 ```sh
 # Two Debug designers (DevFlow is Debug only), stamped 0.1.0 and 0.2.0.
 for v in 0.1.0 0.2.0; do
-  dotnet build src/MauiDesigner.App -f net10.0-maccatalyst -p:Version=$v -p:ApplicationDisplayVersion=$v
+  dotnet build src/MauiDesigner.App -f net10.0-maccatalyst -p:Version=$v
   ditto "src/MauiDesigner.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app" "/tmp/upd/$v/MAUI Designer.app"
 done
 ditto "/tmp/upd/0.1.0/MAUI Designer.app" "/tmp/upd/install/MAUI Designer.app"

@@ -3,7 +3,8 @@
 # Tests every part, then packs what a user installs:
 #   rider-plugin   the Rider plugin with the designer for macOS (arm64, x64) and Windows (x64) bundled
 #   vsix           the Visual Studio extension, with the Windows designer inside
-# See docs/MULTIPLATFORM.md (CI) for the plan this follows.
+# See docs/MULTIPLATFORM.md (CI) for the plan this follows. release.yml calls this workflow
+# with the tag's version, so a release is tested and built by exactly these jobs.
 name: CI
 
 on:
@@ -11,9 +12,17 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to stamp into everything built (docs/RELEASES.md)
+        type: string
+        default: 0.0.0-dev
 
+# When release.yml calls this, github.workflow is "Release", so a release never shares a
+# group with (and is never cancelled by) a CI run of the same ref.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -23,6 +32,9 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_VERSION: 10.0.x
+  # Read by tools/build-native.sh; the Rider and VSIX jobs pass them on.
+  MAUI_DESIGNER_VERSION: ${{ inputs.version || '0.0.0-dev' }}
+  MAUI_DESIGNER_BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
   dotnet-core:
@@ -42,6 +54,8 @@ jobs:
           done
       - name: Visual Studio compile check
         run: dotnet build tests/MauiDesigner.VisualStudio.CompileCheck -c Release
+      - name: Release tool tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -143,9 +157,15 @@ jobs:
       - name: Install the MAUI workload
         run: dotnet workload install maui-windows
       - uses: microsoft/setup-msbuild@v2
+      - name: Stamp the VSIX version
+        if: env.MAUI_DESIGNER_VERSION != '0.0.0-dev'
+        shell: bash
+        run: python tools/release.py stamp-vsix --version "$MAUI_DESIGNER_VERSION" --build "$MAUI_DESIGNER_BUILD_NUMBER"
       # The VSSDK targets ship with Visual Studio, so this is msbuild, not dotnet build.
       - name: Build the VSIX
-        run: msbuild hosts/visualstudio/MauiDesigner.VisualStudio.slnx /restore /p:Configuration=Release /v:minimal
+        run: >-
+          msbuild hosts/visualstudio/MauiDesigner.VisualStudio.slnx /restore /p:Configuration=Release /v:minimal
+          /p:MauiDesignerVersion=${{ env.MAUI_DESIGNER_VERSION }} /p:MauiDesignerBuildNumber=${{ env.MAUI_DESIGNER_BUILD_NUMBER }}
       - name: Check the VSIX has the designer
         shell: pwsh
         run: |
@@ -153,7 +173,9 @@ jobs:
           if (-not $vsix) { throw "No .vsix was built" }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $entries = [IO.Compression.ZipFile]::OpenRead($vsix.FullName).Entries.FullName
-          if (-not ($entries -contains 'native/MauiDesigner.exe')) { throw "native/MauiDesigner.exe is missing from $($vsix.Name)" }
+          foreach ($wanted in 'native/MauiDesigner.exe', 'ExtensionGallery.pkgdef') {
+            if (-not ($entries -contains $wanted)) { throw "$wanted is missing from $($vsix.Name)" }
+          }
           "$($vsix.Name): $([math]::Round($vsix.Length / 1MB)) MB, $($entries.Count) files"
       - uses: actions/upload-artifact@v4
         with:
@@ -182,7 +204,9 @@ jobs:
           path: dist/native
       - name: Build the plugin
         working-directory: hosts/rider
-        run: ./gradlew buildPlugin -PriderLocalPath=/nonexistent -PnativeDist=../../dist/native --console=plain
+        run: >-
+          ./gradlew buildPlugin -PriderLocalPath=/nonexistent -PnativeDist=../../dist/native
+          "-PpluginVersion=$MAUI_DESIGNER_VERSION" --console=plain
       - uses: actions/upload-artifact@v4
         with:
           name: rider-plugin
