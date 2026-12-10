@@ -61,6 +61,54 @@ public sealed class ProjectTypesServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task An_unexpected_error_while_locating_fails_without_throwing()
+    {
+        string project = Write("App/App.csproj", "<Project />");
+
+        await LoadAsync(project, () => throw new NotSupportedException("unexpected"), ProjectTypesState.Failed);
+
+        Assert.Equal("unexpected", _service.Status.Message);
+    }
+
+    [Fact]
+    public async Task A_slow_load_of_a_replaced_project_never_publishes()
+    {
+        (string project, ProjectTypesSource source) = BuiltProject();
+        string other = Write("Other/Other.csproj", "<Project />");
+        using var slowStarted = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var published = new List<string?>();
+        _service.Changed += (_, _) =>
+        {
+            lock (published)
+            {
+                published.Add($"{_service.Status.State} {Path.GetFileName(_service.Status.ProjectFile)}");
+            }
+        };
+
+        _service.Load(project, () =>
+        {
+            slowStarted.Set();
+            release.Wait(Timeout);
+            return source;
+        });
+        Assert.True(slowStarted.Wait(Timeout));
+        // The other project's load waits for the slow one, which then must not publish.
+        Task otherLoaded = WaitForAsync(() => _service.Status is { State: ProjectTypesState.NotBuilt } status && status.ProjectFile == other);
+        _service.Load(other, () => null);
+        release.Set();
+        await otherLoaded.WaitAsync(Timeout);
+        await Task.Delay(200);
+
+        Assert.Equal(ProjectTypesState.NotBuilt, _service.Status.State);
+        Assert.Equal(other, _service.Status.ProjectFile);
+        lock (published)
+        {
+            Assert.DoesNotContain("Ready App.csproj", published);
+        }
+    }
+
+    [Fact]
     public async Task A_build_that_rewrites_the_assembly_reloads_the_types()
     {
         (string project, ProjectTypesSource source) = BuiltProject();

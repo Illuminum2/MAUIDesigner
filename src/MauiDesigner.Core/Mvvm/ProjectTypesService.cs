@@ -51,12 +51,16 @@ public sealed class ProjectTypesService : IDisposable
     private const int MaxRetries = 3;
 
     private readonly object _gate = new();
+    // One load at a time (Load's task and reload timer callbacks can overlap), so the load that
+    // starts last, which read the newest assembly, also publishes last.
+    private readonly object _loadGate = new();
     private readonly SemaphoreSlim _access = new(1, 1);
     private readonly TimeSpan _debounce;
     private readonly List<FileSystemWatcher> _watchers = [];
     private ProjectTypes? _types;
     private ProjectTypesSource? _source;
     private Func<ProjectTypesSource?>? _locate;
+    private string? _projectFile;
     private Timer? _reloadTimer;
     private Timer? _staleTimer;
     private int _generation;
@@ -90,6 +94,7 @@ public sealed class ProjectTypesService : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _locate = projectFile is null ? null : locate;
+            _projectFile = projectFile;
             _retries = 0;
             request = ++_request;
             Watch(projectFile is null ? [] : [Path.GetDirectoryName(Path.GetFullPath(projectFile))!]);
@@ -102,7 +107,7 @@ public sealed class ProjectTypesService : IDisposable
         }
 
         SetStatus(new ProjectTypesStatus(ProjectTypesState.Loading, projectFile));
-        Task.Run(() => LoadNow(projectFile));
+        Task.Run(() => LoadNow(projectFile, locate, request));
     }
 
     /// <summary>
@@ -176,21 +181,28 @@ public sealed class ProjectTypesService : IDisposable
         return newest;
     }
 
-    private void LoadNow(string projectFile)
+    /// <summary>Loads for the <see cref="Load"/> call numbered <paramref name="request"/>.</summary>
+    private void LoadNow(string projectFile, Func<ProjectTypesSource?> locate, int request)
     {
-        Func<ProjectTypesSource?>? locate;
-        int request;
+        lock (_loadGate)
+        {
+            if (IsCurrent(request))
+            {
+                LoadLocked(projectFile, locate, request);
+            }
+        }
+    }
+
+    private bool IsCurrent(int request)
+    {
         lock (_gate)
         {
-            locate = _locate;
-            request = _request;
+            return !_disposed && request == _request;
         }
+    }
 
-        if (locate is null)
-        {
-            return;
-        }
-
+    private void LoadLocked(string projectFile, Func<ProjectTypesSource?> locate, int request)
+    {
         try
         {
             ProjectTypesSource? source = locate();
@@ -205,6 +217,11 @@ public sealed class ProjectTypesService : IDisposable
             DateTime built = File.GetLastWriteTimeUtc(source.AssemblyPaths[0]);
             lock (_gate)
             {
+                if (_disposed || request != _request)
+                {
+                    return;
+                }
+
                 _retries = 0;
                 Watch(source.ProjectDirectories.Prepend(Path.GetDirectoryName(Path.GetFullPath(projectFile))!));
             }
@@ -227,6 +244,11 @@ public sealed class ProjectTypesService : IDisposable
             {
                 ScheduleReload(TimeSpan.FromTicks(_debounce.Ticks * 4));
             }
+        }
+        catch (Exception exception)
+        {
+            // Reloads run on timer threads, where any exception would end the designer.
+            Publish(request, null, new ProjectTypesStatus(ProjectTypesState.Failed, projectFile, Message: exception.Message));
         }
     }
 
@@ -346,10 +368,19 @@ public sealed class ProjectTypesService : IDisposable
 
     private void Reload()
     {
-        string? projectFile = Status.ProjectFile;
-        if (projectFile is not null)
+        string? projectFile;
+        Func<ProjectTypesSource?>? locate;
+        int request;
+        lock (_gate)
         {
-            LoadNow(projectFile);
+            projectFile = _projectFile;
+            locate = _locate;
+            request = _request;
+        }
+
+        if (projectFile is not null && locate is not null)
+        {
+            LoadNow(projectFile, locate, request);
         }
     }
 

@@ -160,10 +160,13 @@ namespace MauiDesigner.Host.Projects
                 directories.Where(Directory.Exists).Distinct(PathComparer).ToList());
         }
 
+        /// <summary>How far apart the assemblies of one build (one per target framework) may be written.</summary>
+        private static readonly TimeSpan SameBuildWindow = TimeSpan.FromMinutes(5);
+
         /// <summary>
         /// The newest <c>obj/&lt;Configuration&gt;/&lt;TFM&gt;[/&lt;RID&gt;]/&lt;AssemblyName&gt;.dll</c> of the project:
-        /// for <paramref name="targetFramework"/> if given, else preferring <paramref name="platform"/>'s
-        /// target frameworks and runtime identifiers.
+        /// for <paramref name="targetFramework"/> if given; among assemblies of the latest build,
+        /// preferring <paramref name="platform"/>'s target frameworks and runtime identifiers.
         /// </summary>
         public static string? FindBuiltAssembly(string projectFile, DesignerPlatform platform, string? targetFramework = null)
         {
@@ -196,26 +199,48 @@ namespace MauiDesigner.Host.Projects
             }
 
             IReadOnlyList<string> runtimeIdentifiers = platform.PreferredRuntimeIdentifiers(null);
-            return candidates
+            var built = candidates
                 .Where(candidate => File.Exists(candidate.Path))
-                .OrderByDescending(candidate => Score(candidate.Framework, candidate.RuntimeIdentifier))
-                .ThenByDescending(candidate => File.GetLastWriteTimeUtc(candidate.Path))
+                .Select(candidate => (candidate.Path, candidate.Framework, candidate.RuntimeIdentifier, Written: File.GetLastWriteTimeUtc(candidate.Path)))
+                .ToList();
+            if (built.Count == 0)
+            {
+                return null;
+            }
+
+            // The latest build wins, whatever platform it was for: an older build for the designer's
+            // own platform would hide the ViewModels the user just changed. Assemblies a single
+            // multi-target build wrote prefer the designer's platform and runtime identifier.
+            DateTime latest = built.Max(candidate => candidate.Written);
+            return built
+                .OrderByDescending(candidate => FrameworkScore(candidate.Framework))
+                .ThenByDescending(candidate => latest - candidate.Written <= SameBuildWindow)
+                .ThenByDescending(candidate => PlatformScore(candidate.Framework, candidate.RuntimeIdentifier))
+                .ThenByDescending(candidate => candidate.Written)
                 .Select(candidate => candidate.Path)
                 .FirstOrDefault();
 
-            int Score(string framework, string? runtimeIdentifier)
+            // A target framework the host names (the one it built) comes first.
+            int FrameworkScore(string framework)
             {
-                int score = 0;
-                if (targetFramework is not null && string.Equals(framework, targetFramework, StringComparison.OrdinalIgnoreCase))
+                if (targetFramework is null)
                 {
-                    score += 8;
-                }
-                else if (targetFramework is not null &&
-                    string.Equals(FrameworkWithoutPlatform(framework), FrameworkWithoutPlatform(targetFramework), StringComparison.OrdinalIgnoreCase))
-                {
-                    score += 4;
+                    return 0;
                 }
 
+                if (string.Equals(framework, targetFramework, StringComparison.OrdinalIgnoreCase))
+                {
+                    return 2;
+                }
+
+                return string.Equals(FrameworkWithoutPlatform(framework), FrameworkWithoutPlatform(targetFramework), StringComparison.OrdinalIgnoreCase)
+                    ? 1
+                    : 0;
+            }
+
+            int PlatformScore(string framework, string? runtimeIdentifier)
+            {
+                int score = 0;
                 if (framework.IndexOf(platform.TargetMarker, StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     score += 2;

@@ -91,13 +91,25 @@ public sealed record BindingEdit(
             ? BindingMarkup.Create(path)
             : path == existing.Path || (path == "." && existing.BindsToContext) ? existing : existing.WithPath(path);
         return binding
-            .With("Mode", Text(Mode))
+            .With("Mode", Text(binding, "Mode", Mode))
             .With("Converter", Converter)
-            .With("StringFormat", Text(StringFormat))
-            .With("FallbackValue", Text(FallbackValue));
+            .With("StringFormat", Text(binding, "StringFormat", StringFormat))
+            .With("FallbackValue", Text(binding, "FallbackValue", FallbackValue));
     }
 
-    private static MarkupValue? Text(string? value) => string.IsNullOrEmpty(value) ? null : MarkupValue.Of(value);
+    /// <summary>
+    /// The markup of <paramref name="argument"/> when it is written as a nested extension
+    /// (<c>FallbackValue={StaticResource Placeholder}</c>), which the editor's text fields cannot
+    /// show; <see cref="ApplyTo"/> keeps it while its field is empty.
+    /// </summary>
+    public static string? WrittenAsExtension(BindingMarkup? binding, string argument) =>
+        binding?.Extension.Named(argument) is { Extension: { } extension } ? extension.ToString() : null;
+
+    /// <summary>The text field's value; an empty field keeps a nested extension it could not show.</summary>
+    private static MarkupValue? Text(BindingMarkup binding, string argument, string? value) =>
+        !string.IsNullOrEmpty(value) ? MarkupValue.Of(value)
+        : binding.Extension.Named(argument) is { Extension: not null } nested ? nested
+        : null;
 }
 
 /// <summary>The value converters a page declares in its resources, for the binding editor.</summary>

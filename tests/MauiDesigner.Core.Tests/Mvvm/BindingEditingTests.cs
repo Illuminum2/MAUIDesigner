@@ -65,6 +65,26 @@ public sealed class BindingEditingTests
     }
 
     [Fact]
+    public void Arguments_written_as_markup_extensions_are_kept_while_their_field_is_empty()
+    {
+        BindingMarkup.TryParse(
+            "{Binding Name, FallbackValue={StaticResource Placeholder}, StringFormat={x:Static local:Formats.Price}}",
+            out BindingMarkup? binding);
+
+        BindingEdit edit = BindingEdit.From(binding!);
+        Assert.Null(edit.FallbackValue);
+        Assert.Equal("{StaticResource Placeholder}", BindingEdit.WrittenAsExtension(binding, "FallbackValue"));
+        Assert.Null(BindingEdit.WrittenAsExtension(binding, "Mode"));
+
+        Assert.Equal(
+            "{Binding Name, FallbackValue={StaticResource Placeholder}, StringFormat={x:Static local:Formats.Price}, Mode=TwoWay}",
+            (edit with { Mode = "TwoWay" }).ApplyTo(binding).ToString());
+        Assert.Equal(
+            "{Binding Name, FallbackValue=None, StringFormat={x:Static local:Formats.Price}}",
+            (edit with { FallbackValue = "None" }).ApplyTo(binding).ToString());
+    }
+
+    [Fact]
     public void A_new_binding_to_the_context_itself_is_written_with_a_dot()
     {
         Assert.Equal("{Binding .}", new BindingEdit("").ApplyTo(null).ToString());

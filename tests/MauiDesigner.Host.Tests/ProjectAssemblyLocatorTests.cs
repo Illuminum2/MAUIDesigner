@@ -32,16 +32,22 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
-        public void The_obj_assembly_of_the_designers_platform_wins_over_newer_ones_of_other_platforms()
+        public void The_latest_build_wins_preferring_the_designers_platform_among_its_assemblies()
         {
             string project = Write("App/App.csproj", "<Project><PropertyGroup><AssemblyName>Contoso.App</AssemblyName></PropertyGroup></Project>");
-            string catalyst = Write("App/obj/Debug/net10.0-maccatalyst/maccatalyst-arm64/Contoso.App.dll", string.Empty, minutesAgo: 30);
+            // One multi-target build, a few seconds apart; reference assemblies (ref/) do not count.
+            string catalyst = Write("App/obj/Debug/net10.0-maccatalyst/maccatalyst-arm64/Contoso.App.dll", string.Empty, minutesAgo: 31);
             Write("App/obj/Debug/net10.0-maccatalyst/maccatalyst-arm64/ref/Contoso.App.dll", string.Empty, minutesAgo: 0);
-            Write("App/obj/Debug/net10.0-android/Contoso.App.dll", string.Empty, minutesAgo: 1);
-            string windows = Write("App/obj/Release/net10.0-windows10.0.19041.0/win-x64/Contoso.App.dll", string.Empty, minutesAgo: 60);
+            string android = Write("App/obj/Debug/net10.0-android/Contoso.App.dll", string.Empty, minutesAgo: 30);
+            string windows = Write("App/obj/Release/net10.0-windows10.0.19041.0/win-x64/Contoso.App.dll", string.Empty, minutesAgo: 30);
 
             Assert.Equal(catalyst, ProjectAssemblyLocator.FindBuiltAssembly(project, DesignerPlatform.MacCatalyst));
             Assert.Equal(windows, ProjectAssemblyLocator.FindBuiltAssembly(project, DesignerPlatform.Windows));
+
+            // Building for another platform afterwards: its assembly has the user's latest ViewModels.
+            File.SetLastWriteTimeUtc(android, DateTime.UtcNow);
+            Assert.Equal(android, ProjectAssemblyLocator.FindBuiltAssembly(project, DesignerPlatform.MacCatalyst));
+            Assert.Equal(android, ProjectAssemblyLocator.FindBuiltAssembly(project, DesignerPlatform.Windows));
         }
 
         [Fact]

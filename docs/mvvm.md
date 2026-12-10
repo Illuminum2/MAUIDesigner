@@ -97,7 +97,7 @@ which metadata encodes without a reference, are looked up in the core library.
 | Source | How |
 |---|---|
 | IDE host | New host→designer message `project.info` (added, not changed, per the protocol rules): `{"type":"project.info","projectFile":"…csproj","assemblyPath":"…dll","targetFramework":"net10.0-maccatalyst","referencePaths":["…"]}`, sent after `document.load` on every handshake (the designer watches the build output itself, so the hosts do not resend it after builds; see Status). Visual Studio: `IVsBuildPropertyStorage`/DTE `TargetPath` and `IVsUpdateSolutionEvents` for builds. Rider: the project model's output path, or `dotnet msbuild -getProperty:TargetPath` through the CLI, and its build events. Designers that don't know the message ignore it, so old designers keep working. |
-| Standalone / fallback | The nearest `.csproj` above the XAML file (the rule `MauiProjectDetector` uses), then `obj/<Configuration>/<TFM>[/<RID>]/<AssemblyName>.dll`, newest first, preferring the designer's own platform TFM. `obj/` holds the plain compiler output for every TFM, including Mac Catalyst where `bin/` is an app bundle. A new optional argument `--designer-project <csproj>` lets the host or the user name the project. |
+| Standalone / fallback | The nearest `.csproj` above the XAML file (the rule `MauiProjectDetector` uses), then `obj/<Configuration>/<TFM>[/<RID>]/<AssemblyName>.dll`, the latest build first; among the assemblies of one multi-target build, the designer's own platform TFM. `obj/` holds the plain compiler output for every TFM, including Mac Catalyst where `bin/` is an app bundle. A new optional argument `--designer-project <csproj>` lets the host or the user name the project. |
 
 Reference directories, in order: the assembly's folder, the build output
 `bin/<Configuration>/<TFM>[/<RID>]/` (on Mac Catalyst it holds every dependency's dll next to
@@ -332,7 +332,7 @@ incomplete, its commands and collections are still classified, and nothing is re
 - Host: `project.info` (`MessageTypes.ProjectInfo`, `DesignerProjectInfo`,
   `DesignerSession.SetProjectInfo`, which replays it after `document.load` on every
   handshake), `Projects/ProjectAssemblyLocator` (host hints first, then
-  `obj/<Configuration>/<TFM>[/<RID>]/`, scored by TFM, platform and RID, newest first;
+  `obj/<Configuration>/<TFM>[/<RID>]/`, the latest build first, then platform and RID;
   reference directories from the build output, `project.assets.json` and the reference
   pack), `ProjectAssetsReader.ReadFramework`/`ReadProjectReferences`. Protocol fixtures and
   `docs/PROTOCOL.md` section 7.
