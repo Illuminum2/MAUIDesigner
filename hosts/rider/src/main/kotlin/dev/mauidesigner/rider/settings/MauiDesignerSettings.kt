@@ -6,10 +6,8 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.SimplePersistentStateComponent
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
-import com.intellij.ide.plugins.PluginManagerCore
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.service
-import com.intellij.openapi.extensions.PluginId
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.util.system.CpuArch
 import java.nio.file.Path
@@ -56,7 +54,10 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
         fun getInstance(): MauiDesignerSettings = service()
 
         private fun bundledNative(): BundledNative {
-            val pluginPath = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))?.pluginPath
+            // The plugin's jar is <plugin>/lib/<jar>. PluginManagerCore.getPlugin and
+            // PluginManager.getPluginByClass are internal API, which the Plugin Verifier rejects.
+            val pluginPath = PathManager.getJarPathForClass(MauiDesignerSettings::class.java)
+                ?.let { Path.of(it).parent?.parent }
             return BundledNative(
                 nativeDir = pluginPath?.resolve("native"),
                 cacheRoot = PathManager.getSystemDir().resolve("maui-designer").resolve("designer"),
@@ -64,7 +65,5 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
                 isArm64 = CpuArch.isArm64(),
             )
         }
-
-        private const val PLUGIN_ID = "dev.mauidesigner"
     }
 }
