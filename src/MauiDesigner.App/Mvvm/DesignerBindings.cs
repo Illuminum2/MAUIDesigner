@@ -30,6 +30,7 @@ public sealed class DesignerBindings : IDisposable
     private BindingSnapshot? _snapshot;
     private (BindingSnapshot Snapshot, DesignerDocument Document, IReadOnlyDictionary<ElementId, ImmutableArray<BindingDiagnostic>> Problems)? _problems;
     private bool _started;
+    private BuildRequest _build = BuildRequest.None;
 
     public DesignerBindings(XamlWorkspace xaml, CatalogBindingTargetTypes targetTypes, IHostedDesignerBridge bridge)
     {
@@ -42,6 +43,8 @@ public sealed class DesignerBindings : IDisposable
             RaiseChanged();
             ScheduleAnalysis();
         };
+        _bridge.HostReady += (_, _) => RaiseChanged();
+        _bridge.ProjectBuilt += (_, result) => MainThread.BeginInvokeOnMainThread(() => OnProjectBuilt(result));
     }
 
     /// <summary>Raised on the UI thread when <see cref="Status"/> or <see cref="Snapshot"/> changes.</summary>
@@ -62,6 +65,73 @@ public sealed class DesignerBindings : IDisposable
                 : null;
         }
     }
+
+    /// <summary>Whether the host builds the project on request ("Build to refresh"). Standalone there is no build.</summary>
+    public bool CanRequestBuild => _bridge.HostFeatures.Contains(HostFeatures.RequestBuild) && Status.ProjectFile is not null;
+
+    /// <summary>Whether the host can show ViewModel members in the source ("Go to").</summary>
+    public bool CanRevealSymbols => _bridge.HostFeatures.Contains(HostFeatures.RevealSymbol);
+
+    /// <summary>The state of the last build the designer asked the host for.</summary>
+    public BuildRequest Build => _build;
+
+    /// <summary>Asks the host to build the project; the watcher reloads the rebuilt assembly. Call on the UI thread.</summary>
+    public void RequestBuild()
+    {
+        if (!CanRequestBuild || _build.IsRunning)
+        {
+            return;
+        }
+
+        _build = new BuildRequest(BuildRequestState.Running, null);
+        _bridge.SendRequestBuild(Status.ProjectFile!);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Asks the host to show <paramref name="type"/>, or its member <paramref name="memberName"/>, in
+    /// the source: the type that declares the member, and for a CommunityToolkit-generated member
+    /// the field, property or method it is generated from.
+    /// </summary>
+    public async Task RevealAsync(ClrTypeName type, string? memberName = null)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ViewModelSymbol symbol = await RunAsync(types => types.SymbolOf(type, memberName)).ConfigureAwait(false) ??
+            new ViewModelSymbol(type.FullName, null, memberName, null);
+        _bridge.SendRevealSymbol(Status.ProjectFile, ProtocolSymbol(symbol));
+    }
+
+    /// <summary>The protocol form of a symbol (docs/PROTOCOL.md section 8).</summary>
+    public static DesignerSymbol ProtocolSymbol(ViewModelSymbol symbol)
+    {
+        ArgumentNullException.ThrowIfNull(symbol);
+        return new DesignerSymbol
+        {
+            TypeName = symbol.TypeName,
+            AssemblyName = symbol.AssemblyName,
+            MemberName = symbol.MemberName,
+            SourceMemberName = symbol.Source?.Name,
+            SourceMemberKind = symbol.Source?.Kind switch
+            {
+                GeneratorSourceKind.Field => SymbolKinds.Field,
+                GeneratorSourceKind.Property => SymbolKinds.Property,
+                GeneratorSourceKind.Method => SymbolKinds.Method,
+                _ => null
+            }
+        };
+    }
+
+    /// <summary>The protocol form of binding problems (<c>designer.diagnostics</c>).</summary>
+    public static List<DesignerBindingDiagnostic> ProtocolDiagnostics(IEnumerable<BindingDiagnostic> diagnostics) =>
+        diagnostics
+            .Select(diagnostic => new DesignerBindingDiagnostic
+            {
+                Code = diagnostic.Code.ToString(),
+                Severity = diagnostic.Severity.ToString().ToLowerInvariant(),
+                Message = diagnostic.Message,
+                SourceRange = new DesignerSourceRange { Start = diagnostic.Range.Start, End = diagnostic.Range.End }
+            })
+            .ToList();
 
     /// <summary>Finds the document's project from the command line and starts loading its types.</summary>
     public void Start()
@@ -179,6 +249,11 @@ public sealed class DesignerBindings : IDisposable
                 cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             Volatile.Write(ref _snapshot, snapshot);
+            if (snapshot is not null)
+            {
+                _bridge.SendDiagnostics(ProtocolDiagnostics(snapshot.Analysis.Diagnostics));
+            }
+
             RaiseChanged();
         }
         catch (OperationCanceledException)
@@ -186,5 +261,33 @@ public sealed class DesignerBindings : IDisposable
         }
     }
 
+    private void OnProjectBuilt(HostedBuildResult result)
+    {
+        if (!_build.IsRunning)
+        {
+            return;
+        }
+
+        _build = result.Succeeded
+            ? BuildRequest.None
+            : new BuildRequest(BuildRequestState.Failed, result.Message ?? "The build failed.");
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     private void RaiseChanged() => MainThread.BeginInvokeOnMainThread(() => Changed?.Invoke(this, EventArgs.Empty));
+}
+
+public enum BuildRequestState
+{
+    None,
+    Running,
+    Failed
+}
+
+/// <summary>A build the designer asked the host for ("Build to refresh").</summary>
+public sealed record BuildRequest(BuildRequestState State, string? Message)
+{
+    public static BuildRequest None { get; } = new(BuildRequestState.None, null);
+
+    public bool IsRunning => State == BuildRequestState.Running;
 }

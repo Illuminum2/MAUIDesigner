@@ -402,6 +402,69 @@ public sealed class HostedDesignerBridgeTests
 
     // .NET implements named pipes on macOS and Linux as Unix domain sockets in the
     // temp directory, whose path length is limited, so keep names short.
+    [Fact]
+    public async Task Diagnostics_go_only_to_hosts_that_ask_once_per_change_and_handshake()
+    {
+        string pipeName = NewPipeName();
+        using var server = new NamedPipeServerStream(
+            pipeName,
+            PipeDirection.InOut,
+            1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous);
+        using var bridge = new HostedDesignerBridge(new NamedPipeDesignerTransport(pipeName));
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var built = new TaskCompletionSource<HostedBuildResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bridge.HostReady += (_, _) => ready.TrySetResult();
+        bridge.ProjectBuilt += (_, result) => built.TrySetResult(result);
+        bridge.Start();
+        await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        using var reader = new StreamReader(server);
+        using var writer = new StreamWriter(server) { AutoFlush = true };
+        await AssertHandshakeAsync(reader);
+
+        DesignerBindingDiagnostic[] problems =
+        [
+            new DesignerBindingDiagnostic
+            {
+                Code = "UnknownMember",
+                Severity = "error",
+                Message = "Text: 'Nmae' is not a public property of MainViewModel.",
+                SourceRange = new DesignerSourceRange { Start = 3, End = 9 }
+            }
+        ];
+        bridge.SendDiagnostics(problems);
+        await writer.WriteLineAsync("""{"type":"host.ready","host":"test","features":["requestBuild","diagnostics"]}""");
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["requestBuild", "diagnostics"], bridge.HostFeatures);
+
+        // Sent after host.ready, then not again until the problems change.
+        DesignerMessage first = DesignerProtocol.Parse(await ReadLineAsync(reader))!;
+        Assert.Equal((MessageTypes.DesignerDiagnostics, 3), (first.Type, first.BindingDiagnostics!.Single().SourceRange.Start));
+        bridge.SendDiagnostics(problems);
+        bridge.SendDiagnostics([]);
+        DesignerMessage cleared = DesignerProtocol.Parse(await ReadLineAsync(reader))!;
+        Assert.Empty(cleared.BindingDiagnostics!);
+
+        bridge.SendRequestBuild("/work/App/App.csproj");
+        DesignerMessage request = DesignerProtocol.Parse(await ReadLineAsync(reader))!;
+        Assert.Equal((MessageTypes.DesignerRequestBuild, "/work/App/App.csproj"), (request.Type, request.ProjectFile));
+        await writer.WriteLineAsync("""{"type":"project.built","projectFile":"/work/App/App.csproj","succeeded":false,"message":"2 errors"}""");
+        Assert.Equal(
+            new HostedBuildResult("/work/App/App.csproj", false, "2 errors"),
+            await built.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void A_host_without_features_gets_no_diagnostics()
+    {
+        using var bridge = new HostedDesignerBridge(null);
+
+        bridge.SendDiagnostics([]);
+
+        Assert.Empty(bridge.HostFeatures);
+    }
+
     private static string NewPipeName() => $"mauid-{Guid.NewGuid():N}"[..18];
 
     private static async Task<string> ReadLineAsync(StreamReader reader) =>
