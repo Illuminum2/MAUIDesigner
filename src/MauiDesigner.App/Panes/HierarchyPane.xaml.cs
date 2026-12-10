@@ -104,15 +104,16 @@ public partial class HierarchyPane : ContentView
 
         string displayName = DisplayName(node);
         content.Add(new ControlIconView(displayName) { WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Center }, 1);
+        // An item template's row is set apart: what is below it is template content, not page content.
         content.Add(new Label
         {
             Text = displayName,
             FontSize = 12,
-            FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None,
+            FontAttributes = (selected ? FontAttributes.Bold : FontAttributes.None) | (node.IsTemplate ? FontAttributes.Italic : FontAttributes.None),
             VerticalTextAlignment = TextAlignment.Center,
-            TextColor = (Color)Application.Current!.Resources["TextPrimary"]
+            TextColor = (Color)Application.Current!.Resources[node.IsTemplate ? "TextSecondary" : "TextPrimary"]
         }, 2);
-        if (node.Properties.TryGetValue("x:Name", out DesignerValue? name))
+        if (node.Properties.TryGetValue(node.IsTemplate ? "x:DataType" : "x:Name", out DesignerValue? name))
         {
             content.Add(new Label
             {
@@ -191,13 +192,14 @@ public partial class HierarchyPane : ContentView
         node.Children.SelectMany(child => Descendants(child).Prepend(child));
 
     private string DisplayName(DesignerNode node) =>
-        _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor) && descriptor is not null
+        node.IsTemplate ? HierarchyProjection.TemplateDisplayName(node)
+        : _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor) && descriptor is not null
             ? descriptor.DisplayName
             : node.ControlType.XamlName;
 
     private void AttachDragDrop(View row, DesignerNode node, Color restingColor)
     {
-        if (node.Id != _workspace.Session.Current.Root.Id)
+        if (node.Id != _workspace.Session.Current.Root.Id && !node.IsTemplate)
         {
             var drag = new DragGestureRecognizer();
             drag.DragStarting += (_, args) =>

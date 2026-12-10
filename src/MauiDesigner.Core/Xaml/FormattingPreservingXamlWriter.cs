@@ -269,7 +269,7 @@ public sealed class FormattingPreservingXamlWriter
                     continue;
                 }
 
-                string propertyElement = $"{QualifiedName(newNode.ControlType)}.{groupName}";
+                string propertyElement = PropertyElementName(newNode.ControlType, groupName);
                 builder.Append(_newline).Append(childIndent).Append('<').Append(propertyElement).Append('>');
                 foreach (DesignerNode child in Group(newNode, groupName))
                 {
@@ -527,7 +527,7 @@ public sealed class FormattingPreservingXamlWriter
                     continue;
                 }
 
-                string propertyElement = $"{name}.{groupName}";
+                string propertyElement = PropertyElementName(node.ControlType, groupName);
                 builder.Append(_newline).Append(inner).Append('<').Append(propertyElement).Append('>');
                 foreach (DesignerNode child in Group(node, groupName))
                 {
@@ -619,23 +619,31 @@ public sealed class FormattingPreservingXamlWriter
             return additions;
         }
 
-        private string QualifiedName(ControlTypeId type)
+        private string QualifiedName(ControlTypeId type) => QualifiedName(type.XamlNamespace, type.XamlName);
+
+        /// <summary><c>Owner.Property</c>, or an attached property element such as <c>BindableLayout.ItemTemplate</c>.</summary>
+        private string PropertyElementName(ControlTypeId owner, string propertyName) =>
+            propertyName.Contains('.', StringComparison.Ordinal)
+                ? QualifiedName(DataTemplates.MauiNamespace, propertyName)
+                : $"{QualifiedName(owner)}.{propertyName}";
+
+        private string QualifiedName(string xamlNamespace, string localName)
         {
             if (_new.Namespaces.TryGetValue(string.Empty, out string? defaultNamespace) &&
-                defaultNamespace == type.XamlNamespace)
+                defaultNamespace == xamlNamespace)
             {
-                return type.XamlName;
+                return localName;
             }
 
             foreach ((string prefix, string uri) in _new.Namespaces.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
-                if (prefix.Length > 0 && uri == type.XamlNamespace)
+                if (prefix.Length > 0 && uri == xamlNamespace)
                 {
-                    return $"{prefix}:{type.XamlName}";
+                    return $"{prefix}:{localName}";
                 }
             }
 
-            throw new InvalidOperationException($"No namespace prefix is declared for '{type.XamlNamespace}'.");
+            throw new InvalidOperationException($"No namespace prefix is declared for '{xamlNamespace}'.");
         }
 
         private string AttributeSeparator(ElementSpan span)

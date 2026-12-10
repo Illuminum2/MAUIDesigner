@@ -123,7 +123,9 @@ The script is the socket server. It starts the designer, then:
    `samples/SampleApp/Views/ProductsPage.xaml`, after building SampleApp for Mac Catalyst):
    checks through the DevFlow agent that the Bindings section resolves the `Entry`'s binding
    with no problems, taps unbind and checks the text, undoes, and checks the template
-   quick fix. The taps claim the agent's mutation lease as writer `fake_host`; if another
+   quick fix. It also checks the item template's hierarchy rows, edits a template `Label`'s
+   binding path, taps that `Label` in the canvas sample, and binds a template `Button` to
+   the page ViewModel's `DeleteCommand`, checking the exact text each time. The taps claim the agent's mutation lease as writer `fake_host`; if another
    DevFlow session holds it, the edits are skipped.
 6. Optionally loads project controls: a Windows-targeted manifest must produce
    `designer.error`; the Mac one must add `FixtureControl`, which it then inserts. With

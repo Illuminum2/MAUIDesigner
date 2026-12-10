@@ -41,7 +41,8 @@ public sealed class DesignerWorkspace
 
     public LayoutPlacement? DropPlacement { get; private set; }
 
-    public bool CanCopy => GetSelectionRoots().Count > 0;
+    // A DataTemplate is a template property's value, not an element to place elsewhere.
+    public bool CanCopy => GetSelectionRoots().Count > 0 && !GetSelectionRoots().Any(node => node.IsTemplate);
 
     public bool CanCut => CanCopy;
 
@@ -50,7 +51,7 @@ public sealed class DesignerWorkspace
 
     public bool CanDuplicate => GetSelectionRoots().Count > 0 &&
         GetSelectionRoots().All(node =>
-            node.Id != Session.Current.Root.Id &&
+            node.Id != Session.Current.Root.Id && !node.IsTemplate &&
             TryGetSiblingPosition(node.Id, out DesignerNode? parent, out _) &&
             CanAcceptChild(parent!.Id));
 
@@ -352,7 +353,7 @@ public sealed class DesignerWorkspace
     public bool CanWrapSelection(ControlDescriptor container)
     {
         IReadOnlyList<DesignerNode> roots = GetSelectionRoots();
-        if (roots.Count == 0 || roots.Any(node => node.Id == Session.Current.Root.Id))
+        if (roots.Count == 0 || roots.Any(node => node.Id == Session.Current.Root.Id || node.IsTemplate))
         {
             return false;
         }
@@ -380,7 +381,7 @@ public sealed class DesignerWorkspace
 
     /// <summary>Whether the element alone can be wrapped: any element but the root can.</summary>
     public bool CanWrap(ElementId id) =>
-        id != Session.Current.Root.Id && Session.Current.Find(id) is not null;
+        id != Session.Current.Root.Id && Session.Current.Find(id) is { IsTemplate: false };
 
     /// <summary>Whether the selected element is a container whose children can take its place.</summary>
     public bool CanUnwrapSelection => _selectedIds.Count == 1 && CanUnwrap(SelectedId);
@@ -388,7 +389,8 @@ public sealed class DesignerWorkspace
     /// <summary>Whether the element is a container whose children can take its place.</summary>
     public bool CanUnwrap(ElementId id) =>
         id != Session.Current.Root.Id &&
-        Session.Current.Find(id) is { Children.Length: > 0, PreservedContent.IsDefaultOrEmpty: true } container &&
+        Session.Current.Find(id) is { Children.Length: > 0, PreservedContent.IsDefaultOrEmpty: true, IsTemplate: false } container &&
+        !container.Children.Any(child => child.IsTemplate) &&
         (container.Children.Length == 1 ||
          CanAcceptChildren(FindParent(Session.Current.Root, id)!.Id, container.Children.Length - 1));
 
@@ -616,6 +618,18 @@ public sealed class DesignerWorkspace
     public bool CanAcceptChild(ElementId parentId, ElementId? movingId = null)
     {
         DesignerNode? parent = Session.Current.Find(parentId);
+        DesignerNode? moving = movingId is ElementId movingElement ? Session.Current.Find(movingElement) : null;
+        if (moving is { IsTemplate: true })
+        {
+            return false;
+        }
+
+        if (parent is { IsTemplate: true })
+        {
+            // An item template holds one element: new content once its content was removed.
+            return parent.Children.Length == 0 && moving?.Find(parentId) is null;
+        }
+
         if (parent is null ||
             !_catalog.TryGet(parent.ControlType, out ControlDescriptor? descriptor) ||
             descriptor?.AcceptsChildren != true)

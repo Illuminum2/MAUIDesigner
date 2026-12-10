@@ -59,7 +59,9 @@ public partial class InspectorPane
             _editing = null;
         }
 
-        if (selected is null || !_catalog.TryGet(selected.ControlType, out ControlDescriptor? descriptor) || descriptor is null)
+        // An item template has no properties to bind, but shows its item type and its problems.
+        ControlDescriptor? descriptor = null;
+        if (selected is null || (!selected.IsTemplate && (!_catalog.TryGet(selected.ControlType, out descriptor) || descriptor is null)))
         {
             BindingsHost.Add(Note(_workspace.SelectionCount > 1 ? "Select one control to see its bindings." : "Select a control to see its bindings.", "TextMuted"));
             return;
@@ -96,8 +98,9 @@ public partial class InspectorPane
         }
 
         DesignerNode? parent = document.FindParent(selected.Id);
-        IReadOnlyList<BindingTargetProperty> properties = CatalogBindingTargetTypes.BindableProperties(
-            PropertyInspectorDescriptorSource.Compose(descriptor, selected, parent));
+        IReadOnlyList<BindingTargetProperty> properties = descriptor is null
+            ? []
+            : CatalogBindingTargetTypes.BindableProperties(PropertyInspectorDescriptorSource.Compose(descriptor, selected, parent));
         BindingsInspection inspection = BindingsInspection.Create(
             snapshot,
             range,
@@ -113,9 +116,10 @@ public partial class InspectorPane
         if (inspection.Commands.Length > 0)
         {
             BindingsHost.Add(GroupHeader("Commands"));
+            AncestorCommands? parentCommands = AncestorCommands.For(snapshot, inspection.Context);
             foreach (CommandBindingRow command in inspection.Commands)
             {
-                BindingsHost.Add(CommandRow(selected.Id, command));
+                BindingsHost.Add(CommandRow(selected.Id, command, parentCommands, properties, snapshot));
             }
         }
 
@@ -254,25 +258,30 @@ public partial class InspectorPane
         XamlSourceRange templateRange,
         ClrTypeName type)
     {
-        var location = SetTemplateDataTypeCommand.Locate(snapshot.Xaml, document, map, templateRange);
-        if (location is not { } found)
-        {
-            _status.ReportCommandFailure("setDataType", "This template cannot be changed here; set its x:DataType in the XAML.");
-            return;
-        }
-
         string? assembly = await _bindings.RunAsync(types => types.AssemblyOf(type));
         if (!ReferenceEquals(document, _workspace.Session.Current))
         {
             return;
         }
 
-        _committer.Execute(
-            new SetTemplateDataTypeCommand(found.OwnerId, found.FragmentIndex, found.Path, type, assembly == snapshot.ProjectAssemblyName ? null : assembly),
-            "setDataType");
+        IDocumentCommand? command = SetTemplateDataTypeCommand.For(
+            snapshot.Xaml, document, map, templateRange, type, assembly == snapshot.ProjectAssemblyName ? null : assembly);
+        if (command is null)
+        {
+            _status.ReportCommandFailure("setDataType", "This template cannot be changed here; set its x:DataType in the XAML.");
+            return;
+        }
+
+        _committer.Execute(command, "setDataType");
     }
 
-    private View CommandRow(ElementId elementId, CommandBindingRow command)
+    /// <param name="parentCommands">The page ViewModel's commands, offered after the context's own to elements that bind to something else, such as item template content.</param>
+    private View CommandRow(
+        ElementId elementId,
+        CommandBindingRow command,
+        AncestorCommands? parentCommands,
+        IReadOnlyList<BindingTargetProperty> properties,
+        BindingSnapshot snapshot)
     {
         var layout = new VerticalStackLayout { Spacing = 3 };
         layout.Add(FieldLabel(command.PropertyName));
@@ -283,8 +292,17 @@ public partial class InspectorPane
             picker.Items.Add(member.Name);
         }
 
-        string? bound = command.Site?.Binding.Path;
-        int index = command.Commands.Select(member => member.Name).ToList().IndexOf(bound ?? string.Empty);
+        ImmutableArray<DataTypeMember> parents = parentCommands?.Commands ?? [];
+        foreach (DataTypeMember member in parents)
+        {
+            picker.Items.Add(ParentCommandLabel(parentCommands!, member));
+        }
+
+        DataTypeMember? boundParent = parentCommands?.BoundBy(command.Site);
+        string? bound = boundParent is null ? command.Site?.Binding.Path : null;
+        int index = boundParent is not null
+            ? command.Commands.Length + parents.IndexOf(boundParent)
+            : command.Commands.Select(member => member.Name).ToList().IndexOf(bound ?? string.Empty);
         if (command.Site is not null && index < 0)
         {
             // Bound to something the list does not offer, e.g. a parent ViewModel's command.
@@ -299,25 +317,69 @@ public partial class InspectorPane
             int chosen = picker.SelectedIndex - 1;
             if (chosen >= command.Commands.Length)
             {
+                if (chosen - command.Commands.Length < parents.Length)
+                {
+                    BindParentCommand(elementId, command, parentCommands!, parents[chosen - command.Commands.Length], properties, snapshot);
+                }
+
                 return;
             }
 
             _committer.CommitBinding(
                 elementId,
                 command.PropertyName,
-                chosen < 0 ? null : command.Site?.Binding.WithPath(command.Commands[chosen].Name) ?? BindingMarkup.Create(command.Commands[chosen].Name));
+                chosen < 0 ? null :
+                boundParent is null ? command.Site?.Binding.WithPath(command.Commands[chosen].Name) ?? BindingMarkup.Create(command.Commands[chosen].Name) :
+                BindingMarkup.Create(command.Commands[chosen].Name));
         };
         layout.Add(picker);
         if (command.Commands.FirstOrDefault(member => member.Name == bound) is { } current)
         {
             layout.Add(Detail(CommandDetail(current)));
         }
-        else if (command.Commands.IsEmpty && command.Site is null)
+        else if (boundParent is not null)
+        {
+            layout.Add(Detail($"{parentCommands!.Type.DisplayName}, the page's ViewModel · {CommandDetail(boundParent)}"));
+        }
+        else if (command.Commands.IsEmpty && command.Site is null && parents.IsEmpty)
         {
             layout.Add(Detail("Choose a data context to list its commands."));
         }
 
         return layout;
+    }
+
+    private static string ParentCommandLabel(AncestorCommands parentCommands, DataTypeMember command) =>
+        $"{command.Name} ({parentCommands.Type.DisplayName})";
+
+    /// <summary>
+    /// Binds a page ViewModel command from inside an item template (docs/mvvm.md, M4): the
+    /// <c>RelativeSource</c> form, passing the item as <c>CommandParameter</c>. A binding that
+    /// already reaches the ViewModel keeps its form and changes only its path.
+    /// </summary>
+    private void BindParentCommand(
+        ElementId elementId,
+        CommandBindingRow command,
+        AncestorCommands parentCommands,
+        DataTypeMember chosen,
+        IReadOnlyList<BindingTargetProperty> properties,
+        BindingSnapshot snapshot)
+    {
+        if (parentCommands.BoundBy(command.Site) is not null)
+        {
+            _committer.CommitBinding(elementId, command.PropertyName, command.Site!.Binding.WithPath(chosen.Name));
+            return;
+        }
+
+        _committer.Execute(
+            new BindAncestorCommandCommand(
+                elementId,
+                command.PropertyName,
+                parentCommands.Type,
+                chosen.Name,
+                AncestorCommands.ParameterProperty(command.PropertyName, properties.Select(property => property.Name)),
+                snapshot.AssemblyNameFor(parentCommands.Type)),
+            "setBinding");
     }
 
     private View BoundRow(ElementId elementId, BoundPropertyRow row)

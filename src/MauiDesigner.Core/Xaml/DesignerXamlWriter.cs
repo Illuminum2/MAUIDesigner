@@ -37,9 +37,10 @@ public sealed class DesignerXamlWriter
                      .Where(child => child.ParentPropertyName is not null)
                      .GroupBy(child => child.ParentPropertyName!, StringComparer.Ordinal))
         {
-            var propertyElement = new XElement(
-                XNamespace.Get(node.ControlType.XamlNamespace) +
-                $"{node.ControlType.XamlName}.{propertyGroup.Key}");
+            // An attached property element (BindableLayout.ItemTemplate) is named by its owner type.
+            var propertyElement = new XElement(propertyGroup.Key.Contains('.', StringComparison.Ordinal)
+                ? XNamespace.Get(DataTemplates.MauiNamespace) + propertyGroup.Key
+                : XNamespace.Get(node.ControlType.XamlNamespace) + $"{node.ControlType.XamlName}.{propertyGroup.Key}");
             foreach (DesignerNode child in propertyGroup)
             {
                 propertyElement.Add(WriteNode(child, namespaces));

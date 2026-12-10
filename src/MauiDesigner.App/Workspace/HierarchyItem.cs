@@ -18,6 +18,13 @@ public static class HierarchyProjection
         return items;
     }
 
+    /// <summary>How an item template is named in the hierarchy, the inspector and the hosts' trees: <c>ItemTemplate (DataTemplate)</c>.</summary>
+    public static string TemplateDisplayName(DesignerNode template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        return $"{template.ParentPropertyName} ({template.ControlType.XamlName})";
+    }
+
     private static void Add(
         DesignerNode node,
         int depth,

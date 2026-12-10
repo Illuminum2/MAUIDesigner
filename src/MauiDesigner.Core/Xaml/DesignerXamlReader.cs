@@ -154,7 +154,16 @@ public sealed class DesignerXamlReader
                 resolution.VisualPropertyNames.Contains(memberName, StringComparer.Ordinal);
             if (!containsDefaultVisualContent && !containsNamedVisualContent)
             {
-                preserved.Add(ToFragment(child));
+                if (TryReadTemplate(element, child, resolver, ids, ref nextId, sourceElements) is { } template &&
+                    occupiedVisualProperties.Add(template.ParentPropertyName!))
+                {
+                    children.Add(template);
+                }
+                else
+                {
+                    preserved.Add(ToFragment(child));
+                }
+
                 continue;
             }
 
@@ -210,6 +219,73 @@ public sealed class DesignerXamlReader
             bounds,
             preservedContent: preserved.ToImmutable(),
             parentPropertyName: parentPropertyName);
+    }
+
+    /// <summary>
+    /// Reads <c>&lt;CollectionView.ItemTemplate&gt;&lt;DataTemplate&gt;…&lt;/DataTemplate&gt;&lt;/…&gt;</c> as a
+    /// template node (<see cref="DataTemplates"/>), or returns <c>null</c>, consuming no ids, when
+    /// the property element is something else or its content is not a visual element the
+    /// designer can read: then it stays preserved markup, as it was before templates were nodes.
+    /// </summary>
+    private static DesignerNode? TryReadTemplate(
+        XElement owner,
+        XElement propertyElement,
+        IXamlTypeResolver resolver,
+        HashSet<string> ids,
+        ref int nextId,
+        IDictionary<ElementId, XElement>? sourceElements)
+    {
+        XElement[] templates = propertyElement.Elements().ToArray();
+        if (DataTemplates.TemplateProperty(owner.Name.LocalName, propertyElement.Name.LocalName) is not { } property ||
+            templates.Length != 1 ||
+            templates[0].Name != XName.Get(DataTemplates.XamlName, DataTemplates.MauiNamespace) ||
+            templates[0].Attribute(XName.Get("Key", XamlLanguageNamespace)) is not null ||
+            propertyElement.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration) ||
+            propertyElement.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+        {
+            return null;
+        }
+
+        XElement template = templates[0];
+        XElement[] content = template.Elements().ToArray();
+        if (content.Length > 1 ||
+            content.Any(element => element.Name.LocalName.Contains('.', StringComparison.Ordinal)) ||
+            template.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+        {
+            return null;
+        }
+
+        var takenIds = new HashSet<string>(ids, StringComparer.Ordinal);
+        int firstId = nextId;
+        var diagnostics = new List<XamlDiagnostic>();
+        string id = MakeUniqueId($"{DataTemplates.XamlName.ToLowerInvariant()}-{++nextId}", ids);
+        DesignerNode? root = content.Length == 0
+            ? null
+            : ReadNode(content[0], resolver, diagnostics, ids, ref nextId, null, sourceElements);
+        if (content.Length > 0 && (root is null || diagnostics.Count > 0))
+        {
+            // Not readable as nodes: give back the ids, and forget the elements read so far.
+            foreach (string added in ids.Except(takenIds).ToArray())
+            {
+                sourceElements?.Remove(new ElementId(added));
+            }
+
+            ids.IntersectWith(takenIds);
+            nextId = firstId;
+            return null;
+        }
+
+        if (sourceElements is not null)
+        {
+            sourceElements[new ElementId(id)] = template;
+        }
+
+        return new DesignerNode(
+            new ElementId(id),
+            DataTemplates.Type(template.Name.NamespaceName),
+            ReadAttributes(template),
+            root is null ? [] : [root],
+            parentPropertyName: property);
     }
 
     private static ImmutableDictionary<string, string>? ReadNamespaces(

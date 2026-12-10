@@ -186,10 +186,12 @@ designer has no hidden settings file; "None" removes `x:DataType`.
   are analysed but shown read-only ("edit in XAML"): the document model keeps property
   elements as preserved fragments, and converting between the forms would rewrite markup the
   user chose.
-- **Bindings inside item templates** are analysed (the analyzer reads the XAML text), but
-  can't be edited in the designer yet: the document model keeps `DataTemplate` content as
-  preserved fragments, not as nodes. Editing them needs template editing (Phase 4 or a
-  dedicated milestone, see the open decisions).
+- **Bindings inside item templates** are edited like others (M4): an `XxxTemplate` or
+  `BindableLayout.ItemTemplate` property holding one `DataTemplate` with at most one
+  element is read as a template node (`DataTemplates`), with its content as nodes below it.
+  Other templates (`DataTemplateSelector`, keyed resources, `ViewCell` content, templates
+  with several children) stay preserved fragments: analysed and validated, but edited in
+  the source.
 
 ## 7. Validation
 
@@ -222,7 +224,8 @@ offsets in the XAML text (the same convention as `XamlSourceMap` and the protoco
 navigation). Where they show:
 
 - **Inspector**: the Bindings section lists the selected element's diagnostics under its
-  bindings; template diagnostics show on the items view that owns the template.
+  bindings; template diagnostics show on the template node (or, for a template kept as a
+  fragment, on the items view that owns it).
 - **Hierarchy**: a warning glyph on rows whose extent contains diagnostics
   (`BindingAnalysis.DiagnosticsWithin`). Coordinate with the hierarchy refresh work.
 - **Status bar**: "2 binding problems" with the most severe colour; clicking selects the
@@ -371,6 +374,27 @@ incomplete, its commands and collections are still classified, and nothing is re
   that unbinding and undo write the expected text, and that the template quick fix writes
   exactly the removed `x:DataType` back.
 
+**Done (M4, templates)**:
+
+- Core: template nodes (`Documents/DataTemplates`, `DesignerNode.IsTemplate`), read by
+  `DesignerXamlReader` and written back by both writers with the original formatting;
+  `DesignerDocument.Validate` keeps a template under its owner with at most one content
+  element, and templates are not wrapped, unwrapped or moved. `SetTemplateDataTypeCommand.For`
+  sets a template node's `x:DataType` (or patches a fragment). `Mvvm/AncestorCommands` and
+  `Documents/BindAncestorCommandCommand` bind a command property to a page ViewModel command
+  with `{Binding Source={RelativeSource AncestorType={x:Type vm:MainViewModel}}, Path=DeleteCommand}`
+  and `CommandParameter="{Binding .}"`, declaring the xmlns if needed; the sample's
+  `{Binding DeleteCommand, Source=…, x:DataType=…}` form is recognised.
+- App: templates are hierarchy rows ("ItemTemplate (DataTemplate)", with their
+  `x:DataType`) with their content below them, also in the host hierarchy snapshot; the
+  Bindings section of a template element binds against the template's item type; command
+  pickers list the page ViewModel's commands after the item's own; a `CollectionView` or
+  `CarouselView` shows its item template as one sample item on the canvas (with a
+  placeholder item when it has none), selectable there.
+- `tools/fake_host.py` checks the template rows, selecting a template `Label` and changing
+  its binding path in the binding editor (exact text and undo), the sample on the canvas, and
+  choosing `DeleteCommand` for a template `Button` (exact text).
+
 **Deferred**, and why:
 
 - Severities by the project's MAUI version (section 4): the analyzer still uses MAUI 10's
@@ -378,8 +402,11 @@ incomplete, its commands and collections are still classified, and nothing is re
   project to test against yet.
 - `CommandParameter` rows and a "Build to refresh" button (`designer.requestBuild`, open
   decision 3): the stale note is informational.
-- Editing bindings inside templates (open decision 6): M4. Template bindings are validated,
-  and the template quick fix works without template nodes.
+- Templates on the canvas: only an items view's `ItemTemplate`, as one sample item. The
+  canvas does not evaluate bindings, so bound labels are empty; `BindableLayout.ItemTemplate`,
+  `EmptyViewTemplate` and the Preview mode do not render templates. Dropping into a layout on the canvas
+  may be off by one when the layout also has a `BindableLayout.ItemTemplate` node (rare: the
+  layout's own children are replaced at runtime); the hierarchy drops by node index.
 - The data-context picker sets the page's `x:DataType` only; an element's own `x:DataType`
   is shown but changed in the source. No "Other type…" entry: it lists the build's
   ViewModels.
@@ -405,9 +432,8 @@ unit-tested with files written by the tests, and the e2e run used an existing bu
    (`x:DataType`), because the build will fail; Warning when the context is only inferred.
 5. **Override storage.** Recommendation: write `x:DataType` (idiomatic, enables compiled
    bindings), no designer-only settings file.
-6. **Editing bindings inside templates.** Needs templates as document nodes, which also
-   Phase 4's templates want. Recommendation: do the document-model change once, in M4, and
-   only validate template bindings until then.
+6. **Editing bindings inside templates.** Decided and done in M4: templates are document
+   nodes (see Status).
 7. **Diagnostics in the IDE.** Recommendation: designer-only until M4, then an opt-in
    `designer.diagnostics` message, since Rider analyses MAUI XAML itself and duplicate
    squiggles would be noise.

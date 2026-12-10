@@ -64,6 +64,18 @@ public partial class InspectorPane : ContentView
         }
 
         DesignerNode? selected = _workspace.Session.Current.Find(_workspace.SelectedId);
+        if (selected is { IsTemplate: true })
+        {
+            SelectionTitle.Text = HierarchyProjection.TemplateDisplayName(selected);
+            SelectionDetail.Text = selected.Properties.TryGetValue("x:DataType", out DesignerValue? dataType)
+                ? $"x:DataType {dataType.Text}"
+                : selected.Id.Value;
+            PropertiesHost.Add(Note(
+                "An item template. Select the elements inside it to edit them; the type its bindings use is in Bindings.",
+                "TextMuted"));
+            return;
+        }
+
         if (selected is null ||
             !_catalog.TryGet(selected.ControlType, out ControlDescriptor? descriptor) ||
             descriptor is null)
