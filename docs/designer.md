@@ -117,7 +117,7 @@ The script is the socket server. It starts the designer, then:
    `selectParent`), and that a failed command's `designer.error` names the command.
    It also selects the page's first Grid and checks the property snapshot (unset `IsVisible`
    and `IsEnabled` with their default `True`, nothing written by selecting); through the
-   DevFlow agent it checks the inspector (the switches show on, dimmed) and taps Padding's
+   DevFlow agent it checks the inspector (the check boxes show on, dimmed) and taps Padding's
    **Reset**, then resets RowSpacing with `setProperty` without a value. Each removes the
    attribute and is undone.
 5. With `--project` (for example `samples/SampleApp/SampleApp.csproj` on
@@ -186,7 +186,7 @@ The window follows Gluon Scene Builder's arrangement:
 
 - **Left column:** **Library** above **Hierarchy**. Both are collapsible sections, and the expanded ones share the height.
 - **Centre:** the canvas, with its toolbar (device size, zoom, fit, 1:1, and the snap, grid and ruler toggles; icons in the style of the main toolbar's). Under it is the selection path (for example "Grid › Border › Label"); click a step to select it.
-- **Right column:** the **Inspector**. Its **Properties** and **Layout** sections form an accordion.
+- **Right column:** the **Inspector**. Its **Properties** and **Bindings** sections form an accordion.
 - **Bottom:** the live XAML panel, toggled from the toolbar, and a status bar for progress and errors.
 
 When the designer is embedded in a Windows IDE tab, only the canvas is shown.
@@ -236,13 +236,30 @@ On macOS they are in the menu bar: Edit (the selection commands), Design (Duplic
 
 Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would otherwise reach the IDE first and send them as `host.command`s (Visual Studio `NativeDesignerHost.ResolveShortcut`, Rider `ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
 
+The inspector lists the properties in collapsible groups, most useful first: **Common**
+(`x:Name` and the content: Text, Source, ItemsSource...), **Layout** (size requests, Margin,
+Padding, options, Grid placement), **Appearance** (colours, stroke, corner radius, opacity,
+style), **Text** (font, alignment), **Behavior** (IsVisible, IsEnabled, commands) and
+**Other**, which starts collapsed. A table in `InspectorProperties` places the known MAUI
+properties; any other property is placed by its name and type (a `...Color` in Appearance, a
+`...Command` in Behavior) or goes to Other. A filter field narrows the list by name.
+
+Each property is one compact row (name, editor, reset). Booleans are check boxes, short
+choices segmented buttons (LayoutOptions, TextAlignment, FontAttributes as toggles), other
+enums a dropdown. Thickness and CornerRadius take their whole XAML value in one field and
+open a box model with a field per side or corner; colours and brushes have a swatch, a field
+for hex (`#RRGGBB`, `#AARRGGBB`) or a colour name, and a picker with preset colours and hue,
+saturation, value and alpha sliders. Editors write the shortest XAML form (`8`, `8,4` or
+`l,t,r,b`). A value written as markup (`{StaticResource ...}`, a property element) is shown as
+written; **Override** replaces it with the literal editor, and a binding opens in Bindings.
+
 The inspector shows every property with the value it really has. One the XAML does not set
-shows its default, dimmed: a switch or picker at half opacity, a text field with the default as
-its placeholder. One the XAML sets has a bold name and a **Reset** button, which removes the
+shows its default, dimmed: an editor at half opacity, a text field with the default as its
+placeholder. One the XAML sets has a bold name and a reset button (↺), which removes the
 attribute (undoable). Opening the inspector or re-rendering writes nothing; only an edit does,
 and an edit that picks the default still writes it. Clearing a text field also removes the
-attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
-[`PROTOCOL.md`](PROTOCOL.md)).
+attribute. The IDE hosts get the same information (`isSet`, `defaultValue`, `category` is the
+group, [`PROTOCOL.md`](PROTOCOL.md)).
 
 | Code | Role |
 |---|---|
@@ -253,7 +270,8 @@ attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
 | `MainPage.Updates.cs`, `Updates/` | Standalone updates: the checks, the status bar notice, the update panel, the menu items ([Updates](#updates)) |
 | `Panes/` | `LibraryPane`, `HierarchyPane`, `InspectorPane`, `CanvasPane` and `XamlPane`, each a XAML `ContentView` created by dependency injection |
 | `Controls/PaneSection`, `PaneStack` | Collapsible titled sections, and the stack (or accordion) that shares the height among them |
-| `PropertyEditing/InspectorProperties` | Which properties are editable, plus their order, group and section. Used by the inspector and the IDE property snapshots alike |
+| `PropertyEditing/InspectorProperties` | Which properties are editable, plus their group and order. Used by the inspector and the IDE property snapshots alike |
+| `PropertyEditing/PropertyEditorRegistry` and the `*PropertyEditor` files | The inspector's editors; `BoxValueText` and `ColorText` read and write Thickness, CornerRadius and colour text |
 | `PropertyEditing/PropertyCommitter` | Validates a property value and applies it as one undoable change; a null value removes the attribute |
 | `PropertyEditing/PropertyDefaultValues`, `PropertyValueText` | The default an unset property shows, read from a fresh instance of the control (not the canvas, whose controls carry design-time values) or the `BindableProperty` default, as XAML text |
 | `Common/DesignerStatus` | The status bar message that any pane can set |
