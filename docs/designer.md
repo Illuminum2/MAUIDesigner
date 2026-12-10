@@ -462,6 +462,28 @@ relaunched designer is started by `open`, so it has neither environment variable
 - **No re-serialization on `manifests.push`.** Loading project controls re-renders but no
   longer writes back the unchanged document. The original sent a reformatted
   `document.changed` whenever `manifests.push` arrived after `document.load`.
+- **Implicit XAML namespaces.** Pages without `xmlns` and `xmlns:x` (.NET 11's `dotnet new maui`:
+  `<ContentPage x:Class="App.MainPage">`) are read with MAUI's implicit default and `x:`
+  namespaces declared (`Core/Xaml/XamlImplicitNamespaces`); the document records them as
+  implicit (`DesignerDocument.ImplicitPrefixes`) and neither writer declares them. The
+  implicit default namespace is read as the MAUI namespace. Not handled: project-level
+  prefixes (`XmlnsPrefix`) and project types in the global namespace without a prefix.
+- **Undo history.** Loading the host's text (`document.load`) or opening a file starts a new
+  history, so undo stops at the loaded text instead of going back to the empty start-up
+  document; a standalone file changed on disk is reloaded as an undoable change. Undo and redo
+  are written by the formatting-preserving writer like any edit, and restore the selection.
+- **The project's resources** (`Preview/ProjectResources`). The canvas and the preview render
+  with the resources of the project's `App.xaml` (the project the Bindings inspector reads),
+  including merged dictionaries such as `Resources/Styles/Colors.xaml` and `Styles.xaml`, and
+  the page's own `<ContentPage.Resources>`: `{StaticResource}`, `{DynamicResource}` (resolved
+  once) and implicit styles apply. Each resource is inflated with MAUI's runtime XAML loader;
+  one that fails (a type of the project's own) is skipped with a warning. The designer's own
+  implicit styles are kept off the page: what they set and the project's style does not is
+  set back to MAUI's default. Images such as `dotnet_bot.png` come from the build's resized
+  PNGs (`obj/<Configuration>/<TFM>[/<RID>]/resizetizer/r/`), else the source file; an SVG
+  the build has not resized yet shows a placeholder. Missing resources and images are
+  warnings in the status bar and on stderr. Resources are reloaded after each build of the
+  project, not when App.xaml is edited without a build.
 - **Formatting-preserving XAML writes** (`src/MauiDesigner.Core/Xaml/FormattingPreservingXamlWriter.cs`,
   all platforms). The original regenerated the whole file on every designer edit: attributes
   sorted onto one line, indentation reset, the XML declaration and entity references

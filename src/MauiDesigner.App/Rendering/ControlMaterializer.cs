@@ -1,6 +1,7 @@
 using System.Reflection;
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Common;
+using MauiDesigner.App.Preview;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.App.Viewport;
 using MauiDesigner.Core.Documents;
@@ -21,6 +22,10 @@ public sealed class ControlMaterializer
     private readonly DesignerWorkspace _workspace;
     private readonly DesignerViewportState _viewport;
     private readonly ElementContextMenu _contextMenu;
+    private readonly ProjectResources _resources;
+
+    // The project's resources the rendered document sees (ProjectResources.CreateScope).
+    private ResourceDictionary _scope = new();
     private View? _activeDropPreview;
     private ManualDragState? _manualDrag;
     private AbsoluteLayout? _handleLayer;
@@ -31,12 +36,14 @@ public sealed class ControlMaterializer
         IControlCatalog catalog,
         DesignerWorkspace workspace,
         DesignerViewportState viewport,
-        ElementContextMenu contextMenu)
+        ElementContextMenu contextMenu,
+        ProjectResources resources)
     {
         _catalog = catalog;
         _workspace = workspace;
         _viewport = viewport;
         _contextMenu = contextMenu;
+        _resources = resources;
     }
 
     public View Materialize(DesignerDocument document)
@@ -50,7 +57,10 @@ public sealed class ControlMaterializer
         _gridTrackUpdates.Clear();
         _activeDropPreview = null;
         _manualDrag = null;
-        return Build(document.Root, isRoot: true);
+        _scope = _resources.CreateScope(document);
+        View root = Build(document.Root, isRoot: true);
+        root.Resources = _scope;
+        return root;
     }
 
     /// <summary>
@@ -883,6 +893,11 @@ public sealed class ControlMaterializer
         ControlDescriptor descriptor,
         DesignerNode node)
     {
+        if (!node.Properties.ContainsKey(nameof(VisualElement.Style)))
+        {
+            _resources.ApplyImplicitStyle(view, _scope);
+        }
+
         foreach ((string name, DesignerValue designerValue) in node.Properties)
         {
             _ = TryApplyPropertyValue(view, descriptor, name, designerValue);
@@ -897,12 +912,24 @@ public sealed class ControlMaterializer
         ApplyPreviewTextContrast(view, descriptor, node);
     }
 
-    private static bool TryApplyPropertyValue(
+    private bool TryApplyPropertyValue(
         View view,
         ControlDescriptor descriptor,
         string propertyName,
         DesignerValue designerValue)
     {
+        if (!GetWritableProperties(descriptor).TryGetValue(propertyName, out PropertyInfo? property))
+        {
+            return false;
+        }
+
+        if (designerValue.Kind == DesignerValueKind.MarkupExtension &&
+            _resources.TryResolveResource(designerValue.Text, property.PropertyType, _scope, out object? resource))
+        {
+            property.SetValue(view, resource);
+            return true;
+        }
+
         string text;
         if (designerValue.Kind == DesignerValueKind.Literal)
         {
@@ -918,8 +945,12 @@ public sealed class ControlMaterializer
             return false;
         }
 
-        if (!GetWritableProperties(descriptor).TryGetValue(propertyName, out PropertyInfo? property) ||
-            !DesignerValueConverter.TryConvert(text, property.PropertyType, out object? value))
+        object? value;
+        if (typeof(ImageSource).IsAssignableFrom(property.PropertyType) && _resources.ResolveImage(text) is { } image)
+        {
+            value = image;
+        }
+        else if (!DesignerValueConverter.TryConvert(text, property.PropertyType, out value))
         {
             return false;
         }
@@ -972,7 +1003,8 @@ public sealed class ControlMaterializer
         DesignerNode node)
     {
         if (node.Properties.ContainsKey("TextColor") ||
-            view.BackgroundColor is Color background && background.Alpha > 0.05f)
+            view.BackgroundColor is Color background && background.Alpha > 0.05f ||
+            ProjectResources.StyleSets(view, "TextColor", _scope))
         {
             return;
         }

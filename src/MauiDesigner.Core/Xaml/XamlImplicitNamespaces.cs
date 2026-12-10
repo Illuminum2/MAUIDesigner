@@ -52,8 +52,10 @@ public static class XamlImplicitNamespaces
             DtdProcessing = DtdProcessing.Ignore,
             IgnoreWhitespace = (options & LoadOptions.PreserveWhitespace) == 0
         };
+        // Text read without decoding its byte order mark keeps it as U+FEFF, which XmlReader
+        // rejects. Line positions stay usable: XamlSourceScanner accepts one on the '<'.
         using var reader = XmlReader.Create(
-            new StringReader(xaml),
+            new StringReader(xaml.StartsWith('﻿') ? xaml[1..] : xaml),
             settings,
             new XmlParserContext(nameTable, namespaces, null, XmlSpace.None));
         XDocument document = XDocument.Load(reader, options);

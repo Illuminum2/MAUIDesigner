@@ -75,6 +75,7 @@ public static class MauiProgram
 		builder.Services.AddSingleton<MauiDesigner.Core.Xaml.IXamlTypeResolver, CatalogXamlTypeResolver>();
 		builder.Services.AddSingleton<XamlWorkspace>();
 		builder.Services.AddSingleton<DesignerWorkspace>();
+		builder.Services.AddSingleton<ProjectResources>();
 		builder.Services.AddSingleton<ControlMaterializer>();
 		builder.Services.AddSingleton<DesignerViewportState>();
 		builder.Services.AddSingleton<PropertyEditorRegistry>();

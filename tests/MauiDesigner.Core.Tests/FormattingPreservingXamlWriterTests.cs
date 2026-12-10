@@ -248,6 +248,21 @@ public sealed class FormattingPreservingXamlWriterTests
         Assert.Contains("Text=\"Welcome to &#10;.NET Multi-platform App UI\"", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Text_that_keeps_its_byte_order_mark_is_read_and_patched()
+    {
+        const string source = "﻿<VerticalStackLayout xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\"><Label Text=\"a\" /></VerticalStackLayout>";
+        DesignerDocument document = Read(source);
+        DesignerNode label = Nodes(document, "Label")[0];
+
+        DesignerDocument edited = new SetPropertyCommand(document.Root.Id, "Spacing", DesignerValue.Literal("4")).Apply(document);
+        edited = new SetPropertyCommand(label.Id, "Text", DesignerValue.Literal("b")).Apply(edited);
+
+        Assert.Equal(
+            "﻿<VerticalStackLayout xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\" Spacing=\"4\"><Label Text=\"b\" /></VerticalStackLayout>",
+            _writer.Write(edited, source, document, _resolver));
+    }
+
     private DesignerDocument Read(string xaml)
     {
         XamlReadResult result = _reader.Read(xaml, _resolver);
