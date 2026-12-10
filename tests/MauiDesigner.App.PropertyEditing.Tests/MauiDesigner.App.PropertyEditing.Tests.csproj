@@ -35,6 +35,8 @@
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\PropertyEditorRegistry.cs" Link="App\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\GridDefinitionsPropertyEditor.cs" Link="App\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\PropertyValueText.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\BoxValueText.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\ColorText.cs" Link="App\%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
