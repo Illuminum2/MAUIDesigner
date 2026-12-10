@@ -53,7 +53,7 @@ None of these renders what users ship to their target platforms, and third-party
 - macOS universal app: 199 MB (zip 67 MB).
 - Upstream `MAUIDesigner-win-x64.zip`: 85 MB.
 - Upstream VSIX: 175 MB.
-- One Mac project host: 449 MB, so it needs eviction.
+- One Mac project host: 449 MB while it builds, 108 MB once staged. Hosts unused for 14 days are evicted (see `cli.md`).
 
 **Rider:**
 - 400 MB upload limit.
@@ -83,7 +83,13 @@ None of these renders what users ship to their target platforms, and third-party
 
 ## CI (GitHub Actions)
 
-`ci.yml` runs on PRs with path filters and `concurrency: cancel-in-progress`:
+`.github/workflows/ci.yml` exists; it has not run yet (the repository has no GitHub remote).
+Compared with the plan below it has no path filters, Windows runs on x64 only, `designer-win`
+skips `fake_host.py` (it uses a Unix socket), and `vsix` has no install check yet. A
+`rider-plugin` job packs the plugin with the macOS and Windows designers that `designer-mac`
+and `designer-win` build with `tools/build-native.sh`.
+
+The plan: `ci.yml` runs on PRs with path filters and `concurrency: cancel-in-progress`:
 
 | Job | Runner | Steps |
 |---|---|---|

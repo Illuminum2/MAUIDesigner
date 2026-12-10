@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Tests every part, then packs what a user installs:
+#   rider-plugin   the Rider plugin with the designer for macOS (arm64, x64) and Windows (x64) bundled
+#   vsix           the Visual Studio extension, with the Windows designer inside
+# See docs/MULTIPLATFORM.md (CI) for the plan this follows.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_VERSION: 10.0.x
+
+jobs:
+  dotnet-core:
+    name: .NET tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      # Everything but the MAUI app, which needs a workload Linux does not have.
+      - name: Test
+        run: |
+          set -e
+          for project in Core Host App.Hosting VisualStudio; do
+            dotnet test "tests/MauiDesigner.$project.Tests" -c Release --logger "trx;LogFilePrefix=$project"
+          done
+      - name: Visual Studio compile check
+        run: dotnet build tests/MauiDesigner.VisualStudio.CompileCheck -c Release
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: dotnet-core-test-results
+          path: tests/**/TestResults/*.trx
+
+  rider:
+    name: Rider plugin tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hosts/rider
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      # No local Rider on the runner: Gradle downloads `riderVersion`.
+      - name: Test and verify
+        run: ./gradlew test buildPlugin verifyPlugin -PriderLocalPath=/nonexistent --console=plain
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rider-test-results
+          path: hosts/rider/build/reports/tests
+
+  designer-mac:
+    name: Designer (macOS)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Install the MAUI workload
+        run: dotnet workload install maui
+      - name: Build (Debug, warnings are errors)
+        run: dotnet build src/MauiDesigner.App -f net10.0-maccatalyst -c Debug
+      - name: End-to-end check with the fake IDE host
+        run: |
+          designer="$(ls -d src/MauiDesigner.App/bin/Debug/net10.0-maccatalyst/maccatalyst-*/"MAUI Designer.app" | head -1)"
+          python3 tools/fake_host.py --designer "$designer/Contents/MacOS/MauiDesigner" \
+            --xaml samples/Pages/ComplexToolkitPage.xaml --designer-log "$RUNNER_TEMP/designer.log"
+      - name: Build the designer and CLI for the Rider plugin
+        run: tools/build-native.sh "$RUNNER_TEMP/native"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-mac
+          path: ${{ runner.temp }}/native
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: designer-mac-log
+          path: ${{ runner.temp }}/designer.log
+
+  designer-win:
+    name: Designer (Windows)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Install the MAUI workload
+        run: dotnet workload install maui-windows
+      - name: App tests
+        run: dotnet test tests/MauiDesigner.App.Tests -c Release
+      - name: Build the designer for the Rider plugin
+        run: tools/build-native.sh "$RUNNER_TEMP/native"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-win
+          path: ${{ runner.temp }}/native/designer-*.zip
+
+  vsix:
+    name: Visual Studio extension
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Install the MAUI workload
+        run: dotnet workload install maui-windows
+      - uses: microsoft/setup-msbuild@v2
+      # The VSSDK targets ship with Visual Studio, so this is msbuild, not dotnet build.
+      - name: Build the VSIX
+        run: msbuild hosts/visualstudio/MauiDesigner.VisualStudio.slnx /restore /p:Configuration=Release /v:minimal
+      - name: Check the VSIX has the designer
+        shell: pwsh
+        run: |
+          $vsix = Get-ChildItem hosts/visualstudio -Recurse -Filter *.vsix | Select-Object -First 1
+          if (-not $vsix) { throw "No .vsix was built" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $entries = [IO.Compression.ZipFile]::OpenRead($vsix.FullName).Entries.FullName
+          if (-not ($entries -contains 'native/MauiDesigner.exe')) { throw "native/MauiDesigner.exe is missing from $($vsix.Name)" }
+          "$($vsix.Name): $([math]::Round($vsix.Length / 1MB)) MB, $($entries.Count) files"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: hosts/visualstudio/**/*.vsix
+
+  rider-plugin:
+    name: Rider plugin with bundled designers
+    needs: [rider, designer-mac, designer-win]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: dist/native
+      - name: Build the plugin
+        working-directory: hosts/rider
+        run: ./gradlew buildPlugin -PriderLocalPath=/nonexistent -PnativeDist=../../dist/native --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rider-plugin
+          path: hosts/rider/build/distributions/*.zip
