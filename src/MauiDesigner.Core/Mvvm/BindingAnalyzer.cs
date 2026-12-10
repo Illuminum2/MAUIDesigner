@@ -26,15 +26,18 @@ public sealed class BindingAnalyzer
     private readonly ProjectTypes _types;
     private readonly IBindingTargetTypes? _targetTypes;
     private readonly XamlTypeNames _names;
+    private readonly BindingRules _rules;
 
     /// <param name="types">The project's compiled types.</param>
     /// <param name="targetTypes">The types of control properties; without them, type mismatches are not reported.</param>
-    public BindingAnalyzer(ProjectTypes types, IBindingTargetTypes? targetTypes = null)
+    /// <param name="rules">The compiler's rules; by default those of the MAUI version the project was built against.</param>
+    public BindingAnalyzer(ProjectTypes types, IBindingTargetTypes? targetTypes = null, BindingRules? rules = null)
     {
         ArgumentNullException.ThrowIfNull(types);
         _types = types;
         _targetTypes = targetTypes;
         _names = new XamlTypeNames(types);
+        _rules = rules ?? BindingRules.For(types.MauiVersion);
     }
 
     /// <exception cref="System.Xml.XmlException"><paramref name="xaml"/> is not well-formed.</exception>
@@ -249,7 +252,7 @@ public sealed class BindingAnalyzer
                 analyzer._names.ResolveDataType(ancestorType.ToString(), element).Type is { } ancestor &&
                 Types.IsAssignableTo(ancestor, WellKnownTypes.BindableObject) != true)
             {
-                return new DataScope(ancestor, DataScopeOrigin.RelativeSource);
+                return new DataScope(ancestor, DataScopeOrigin.RelativeSource) { IsCompiled = analyzer._rules.CompilesRelativeSourceBindings };
             }
 
             return DataScope.Unknown;

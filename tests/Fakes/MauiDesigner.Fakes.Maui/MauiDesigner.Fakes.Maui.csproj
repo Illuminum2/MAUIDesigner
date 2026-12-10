@@ -8,6 +8,8 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- The version of MAUI 10's Microsoft.Maui.Controls, whose binding rules follow it -->
+    <AssemblyVersion>10.0.0.0</AssemblyVersion>
   </PropertyGroup>
 
 </Project>

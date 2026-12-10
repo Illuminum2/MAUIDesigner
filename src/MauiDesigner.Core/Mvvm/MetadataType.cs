@@ -17,7 +17,18 @@ internal sealed record MetadataType(
     ClrTypeName? BaseType,
     ImmutableArray<ClrTypeName> Interfaces,
     ImmutableArray<MetadataProperty> Properties,
-    ImmutableArray<ImmutableArray<ClrTypeName>> Constructors);
+    ImmutableArray<ImmutableArray<ClrTypeName>> Constructors)
+{
+    /// <summary>Whether code outside the assembly can name it: public, and so are the types it is nested in.</summary>
+    public bool IsPublic { get; init; }
+
+    /// <summary>
+    /// The declarations CommunityToolkit.Mvvm generated members from, by generated member name:
+    /// <c>[ObservableProperty]</c> fields and properties, <c>[RelayCommand]</c> methods.
+    /// </summary>
+    public ImmutableDictionary<string, GeneratorSource> GeneratorSources { get; init; } =
+        ImmutableDictionary<string, GeneratorSource>.Empty;
+}
 
 internal sealed record MetadataProperty(string Name, ClrTypeName Type, bool CanWrite, MemberOrigin Origin);
 
@@ -32,6 +43,17 @@ public enum MemberOrigin
     /// <summary>Generated from a <c>[RelayCommand]</c> method.</summary>
     RelayCommand
 }
+
+/// <summary>What a source generator wrote a member from.</summary>
+public enum GeneratorSourceKind
+{
+    Field,
+    Property,
+    Method
+}
+
+/// <summary>The declaration a generated member comes from, e.g. the field <c>_title</c> of the property <c>Title</c>.</summary>
+public sealed record GeneratorSource(string Name, GeneratorSourceKind Kind);
 
 /// <summary>An <c>[assembly: XmlnsDefinition]</c>: a XAML namespace URI that maps to a CLR namespace.</summary>
 public sealed record XmlnsDefinition(string XmlNamespace, string ClrNamespace, string AssemblyName);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using MauiDesigner.Core.Mvvm;
 
 namespace MauiDesigner.Core.Tests.Mvvm;
@@ -158,6 +159,67 @@ public sealed class ProjectTypesTests
         Assert.True(_types.IsAssignableTo(productList, "System.Collections.Specialized.INotifyCollectionChanged"));
         Assert.False(_types.IsAssignableTo(productList, "System.Windows.Input.ICommand"));
     }
+
+    [Fact]
+    public void Generated_members_lead_to_the_declarations_they_come_from()
+    {
+        ClrTypeName main = ContosoApp.ViewModel("MainViewModel");
+
+        Assert.Equal(new GeneratorSource("_selectedProduct", GeneratorSourceKind.Field), _types.GeneratorSourceOf(main, "SelectedProduct"));
+        Assert.Equal(new GeneratorSource("Name", GeneratorSourceKind.Property), _types.GeneratorSourceOf(main, "Name"));
+        Assert.Equal(new GeneratorSource("Save", GeneratorSourceKind.Method), _types.GeneratorSourceOf(main, "SaveCommand"));
+        Assert.Equal(new GeneratorSource("RefreshAsync", GeneratorSourceKind.Method), _types.GeneratorSourceOf(main, "RefreshCommand"));
+        Assert.Null(_types.GeneratorSourceOf(main, "HelpCommand"));
+        Assert.Null(_types.GeneratorSourceOf(main, "Products"));
+    }
+
+    [Fact]
+    public void A_symbol_names_the_type_that_declares_the_member()
+    {
+        ClrTypeName main = ContosoApp.ViewModel("MainViewModel");
+
+        Assert.Equal(
+            new ViewModelSymbol("Contoso.App.ViewModels.BaseViewModel", "Contoso.App", "Title", new GeneratorSource("_title", GeneratorSourceKind.Field)),
+            _types.SymbolOf(main, "Title"));
+        Assert.Equal(new ViewModelSymbol("Contoso.App.ViewModels.MainViewModel", "Contoso.App", "HelpCommand", null), _types.SymbolOf(main, "HelpCommand"));
+        Assert.Equal(new ViewModelSymbol("Contoso.App.ViewModels.MainViewModel", "Contoso.App", null, null), _types.SymbolOf(main));
+        Assert.Null(_types.SymbolOf(ContosoApp.ViewModel("Missing")));
+    }
+
+    [Fact]
+    public void Data_type_candidates_are_the_public_types_that_are_not_controls()
+    {
+        ImmutableArray<ClrTypeName> candidates = _types.DataTypeCandidates;
+
+        Assert.Contains(ContosoApp.Model("Product"), candidates);
+        Assert.Contains(ContosoApp.Model("Category"), candidates);
+        Assert.Contains(ContosoApp.ViewModel("MainViewModel"), candidates);
+        Assert.DoesNotContain(new ClrTypeName("Contoso.App.Views.MainPage"), candidates);
+        Assert.DoesNotContain(candidates, type => type.FullName.Contains('<', StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_maui_version_is_the_one_the_project_was_compiled_against()
+    {
+        Assert.Equal(new Version(10, 0, 0, 0), _types.MauiVersion);
+    }
+
+    [Theory]
+    [InlineData("_title", "Title")]
+    [InlineData("m_title", "Title")]
+    [InlineData("title", "Title")]
+    [InlineData("__isBusy", "IsBusy")]
+    public void Observable_property_names(string field, string property) =>
+        Assert.Equal(property, ToolkitNames.ObservableProperty(field));
+
+    [Theory]
+    [InlineData("Save", "SaveCommand")]
+    [InlineData("SaveAsync", "SaveCommand")]
+    [InlineData("OnSave", "SaveCommand")]
+    [InlineData("Online", "OnlineCommand")]
+    [InlineData("Async", "AsyncCommand")]
+    public void Relay_command_names(string method, string command) =>
+        Assert.Equal(command, ToolkitNames.RelayCommand(method));
 
     private DataTypeInfo Describe(string viewModel) =>
         _types.Describe(ContosoApp.ViewModel(viewModel)) ?? throw new Xunit.Sdk.XunitException($"{viewModel} not found");

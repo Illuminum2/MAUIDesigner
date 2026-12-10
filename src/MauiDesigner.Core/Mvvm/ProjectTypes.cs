@@ -23,6 +23,7 @@ public sealed class ProjectTypes
     private readonly Dictionary<string, MetadataAssembly?> _references = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, MetadataType?> _resolved = new(StringComparer.Ordinal);
     private ImmutableArray<ClrTypeName>? _viewModels;
+    private ImmutableArray<ClrTypeName>? _dataTypeCandidates;
 
     private ProjectTypes(
         ImmutableArray<MetadataAssembly> projectAssemblies,
@@ -34,7 +35,17 @@ public sealed class ProjectTypes
         _referenceScopes = referenceScopes;
         ProjectAssemblyNames = projectAssemblies.Select(assembly => assembly.Name).ToImmutableArray();
         XmlnsDefinitions = projectAssemblies.SelectMany(assembly => assembly.ReadXmlnsDefinitions()).ToImmutableArray();
+        MauiVersion = projectAssemblies
+            .Select(assembly => assembly.ReferencedVersion(WellKnownTypes.MauiControlsAssembly))
+            .OfType<Version>()
+            .Max();
     }
+
+    /// <summary>
+    /// The version of <c>Microsoft.Maui.Controls</c> the project was compiled against (its
+    /// assembly version, e.g. 10.0.0.0 for MAUI 10), or <c>null</c> when it does not reference MAUI.
+    /// </summary>
+    public Version? MauiVersion { get; }
 
     /// <summary>The simple names of the project's own assemblies, in the order they were given.</summary>
     public ImmutableArray<string> ProjectAssemblyNames { get; }
@@ -77,6 +88,45 @@ public sealed class ProjectTypes
     /// <c>*ViewModel</c>.
     /// </summary>
     public ImmutableArray<ClrTypeName> ViewModels => _viewModels ??= FindViewModels();
+
+    /// <summary>
+    /// The project's types an <c>x:DataType</c> can name beyond its ViewModels, such as models:
+    /// public, non-generic, not compiler-generated, and not controls or pages.
+    /// </summary>
+    public ImmutableArray<ClrTypeName> DataTypeCandidates => _dataTypeCandidates ??= FindDataTypeCandidates();
+
+    /// <summary>
+    /// The declaration CommunityToolkit.Mvvm generated <paramref name="memberName"/> of
+    /// <paramref name="declaringType"/> from, or <c>null</c> for a member written by hand.
+    /// </summary>
+    public GeneratorSource? GeneratorSourceOf(ClrTypeName declaringType, string memberName)
+    {
+        ArgumentNullException.ThrowIfNull(declaringType);
+        ArgumentNullException.ThrowIfNull(memberName);
+        return Resolve(declaringType.FullName)?.GeneratorSources.GetValueOrDefault(memberName);
+    }
+
+    /// <summary>
+    /// Where the source of <paramref name="type"/>, or of its member <paramref name="memberName"/>,
+    /// is: the type that declares the member (a base type for an inherited one) and, for a
+    /// generated member, the declaration it is generated from. <c>null</c> when the type cannot be read.
+    /// </summary>
+    public ViewModelSymbol? SymbolOf(ClrTypeName type, string? memberName = null)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        if (Resolve(type.FullName) is null)
+        {
+            return null;
+        }
+
+        if (memberName is null || Describe(type)?.FindMember(memberName) is not { } member)
+        {
+            return new ViewModelSymbol(type.FullName, AssemblyOf(type), memberName, null);
+        }
+
+        ClrTypeName declaring = member.DeclaringType;
+        return new ViewModelSymbol(declaring.FullName, AssemblyOf(declaring), member.Name, GeneratorSourceOf(declaring, member.Name));
+    }
 
     /// <summary>
     /// A type declared in <paramref name="clrNamespace"/>, looked up in
@@ -277,6 +327,17 @@ public sealed class ProjectTypes
             .OrderBy(name => name.FullName, StringComparer.Ordinal)
             .ToImmutableArray();
 
+    private ImmutableArray<ClrTypeName> FindDataTypeCandidates() =>
+        _projectAssemblies
+            .SelectMany(assembly => assembly.TypeNames.Select(assembly.Find))
+            .OfType<MetadataType>()
+            .Where(type => type.IsPublic && !type.IsGenericDefinition && !type.IsCompilerGenerated &&
+                type.BaseType?.FullName is not ("System.Enum" or "System.MulticastDelegate") &&
+                IsAssignableTo(type.Name, WellKnownTypes.BindableObject) != true)
+            .Select(type => type.Name)
+            .OrderBy(name => name.FullName, StringComparer.Ordinal)
+            .ToImmutableArray();
+
     private bool IsViewModel(MetadataType type)
     {
         if (type.IsInterface || type.IsAbstract || type.IsGenericDefinition || type.IsCompilerGenerated ||
@@ -357,3 +418,11 @@ public sealed class ProjectTypes
         }
     }
 }
+
+/// <summary>
+/// A ViewModel type or member as its source declares it, for "Go to" in an IDE.
+/// </summary>
+/// <param name="TypeName">The metadata name of the declaring type (<c>Namespace.Outer+Inner</c>, <c>Box`1</c>).</param>
+/// <param name="MemberName">The member bindings name, if any.</param>
+/// <param name="Source">For a generated member, the declaration it comes from.</param>
+public sealed record ViewModelSymbol(string TypeName, string? AssemblyName, string? MemberName, GeneratorSource? Source);

@@ -14,6 +14,8 @@ internal sealed class MetadataAssembly
 {
     private const string GeneratedCodeAttribute = "System.CodeDom.Compiler.GeneratedCodeAttribute";
     private const string XmlnsDefinitionAttribute = "Microsoft.Maui.Controls.XmlnsDefinitionAttribute";
+    private const string ObservablePropertyAttribute = "CommunityToolkit.Mvvm.ComponentModel.ObservablePropertyAttribute";
+    private const string RelayCommandAttribute = "CommunityToolkit.Mvvm.Input.RelayCommandAttribute";
 
     private readonly MetadataReader _reader;
     private readonly TypeNameProvider _provider;
@@ -97,6 +99,14 @@ internal sealed class MetadataAssembly
         return type;
     }
 
+    /// <summary>The version of the assembly named <paramref name="assemblyName"/> this one was compiled against, if it references it.</summary>
+    public Version? ReferencedVersion(string assemblyName) =>
+        _reader.AssemblyReferences
+            .Select(_reader.GetAssemblyReference)
+            .Where(reference => _reader.GetString(reference.Name) == assemblyName)
+            .Select(reference => reference.Version)
+            .FirstOrDefault();
+
     public ImmutableArray<XmlnsDefinition> ReadXmlnsDefinitions()
     {
         var definitions = ImmutableArray.CreateBuilder<XmlnsDefinition>();
@@ -137,8 +147,62 @@ internal sealed class MetadataAssembly
                 .Select(implementation => Decode(_reader.GetInterfaceImplementation(implementation).Interface))
                 .ToImmutableArray(),
             ReadProperties(definition),
-            ReadConstructors(definition));
+            ReadConstructors(definition))
+        {
+            IsPublic = IsPublicType(definition),
+            GeneratorSources = ReadGeneratorSources(definition)
+        };
     }
+
+    private bool IsPublicType(TypeDefinition definition)
+    {
+        TypeAttributes visibility = definition.Attributes & TypeAttributes.VisibilityMask;
+        return visibility == TypeAttributes.Public ||
+            (visibility == TypeAttributes.NestedPublic && IsPublicType(_reader.GetTypeDefinition(definition.GetDeclaringType())));
+    }
+
+    /// <summary>
+    /// The <c>[ObservableProperty]</c> fields and properties and the <c>[RelayCommand]</c> methods,
+    /// by the name of the member CommunityToolkit.Mvvm generates from them.
+    /// </summary>
+    private ImmutableDictionary<string, GeneratorSource> ReadGeneratorSources(TypeDefinition definition)
+    {
+        var sources = ImmutableDictionary.CreateBuilder<string, GeneratorSource>(StringComparer.Ordinal);
+        foreach (FieldDefinitionHandle handle in definition.GetFields())
+        {
+            FieldDefinition field = _reader.GetFieldDefinition(handle);
+            if (HasAttribute(field.GetCustomAttributes(), ObservablePropertyAttribute))
+            {
+                string name = _reader.GetString(field.Name);
+                sources.TryAdd(ToolkitNames.ObservableProperty(name), new GeneratorSource(name, GeneratorSourceKind.Field));
+            }
+        }
+
+        foreach (PropertyDefinitionHandle handle in definition.GetProperties())
+        {
+            PropertyDefinition property = _reader.GetPropertyDefinition(handle);
+            if (HasAttribute(property.GetCustomAttributes(), ObservablePropertyAttribute))
+            {
+                string name = _reader.GetString(property.Name);
+                sources.TryAdd(name, new GeneratorSource(name, GeneratorSourceKind.Property));
+            }
+        }
+
+        foreach (MethodDefinitionHandle handle in definition.GetMethods())
+        {
+            MethodDefinition method = _reader.GetMethodDefinition(handle);
+            if (HasAttribute(method.GetCustomAttributes(), RelayCommandAttribute))
+            {
+                string name = _reader.GetString(method.Name);
+                sources.TryAdd(ToolkitNames.RelayCommand(name), new GeneratorSource(name, GeneratorSourceKind.Method));
+            }
+        }
+
+        return sources.ToImmutable();
+    }
+
+    private bool HasAttribute(CustomAttributeHandleCollection attributes, string fullName) =>
+        attributes.Any(handle => AttributeTypeName(_reader.GetCustomAttribute(handle)) == fullName);
 
     private ImmutableArray<MetadataProperty> ReadProperties(TypeDefinition definition)
     {
