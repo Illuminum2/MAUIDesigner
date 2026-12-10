@@ -163,7 +163,8 @@ namespace MauiDesigner.Host.ProjectHosts
             string buildRoot,
             DesignerInstallation designer,
             ProjectControlManifest manifest,
-            string runtimeRoot)
+            string runtimeRoot,
+            IProgress<ProjectHostProgress>? progress)
         {
             var output = Path.Combine(buildRoot, "bin", Configuration, TargetFramework, _runtimeIdentifier);
             var app = Directory.Exists(output)
@@ -176,6 +177,7 @@ namespace MauiDesigner.Host.ProjectHosts
             }
 
             Directory.CreateDirectory(runtimeRoot);
+            progress?.Report(new ProjectHostProgress("Copying the designer host into the cache..."));
 
             // ditto keeps the code signature, symlinks inside frameworks and extended attributes.
             RunTool("/usr/bin/ditto", app, Path.Combine(runtimeRoot, HostAssemblyName + ".app"));

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -160,6 +161,7 @@ namespace MauiDesigner.VisualStudio
                 await _control.InitializeAsync(
                     NativeDesignerLocator.ExecutablePath,
                     _documentMoniker,
+                    Path.GetFileNameWithoutExtension(projectFile ?? _documentMoniker),
                     _projectControls);
                 await _joinableTaskFactory.SwitchToMainThreadAsync();
                 RegisterFrameNotifications();

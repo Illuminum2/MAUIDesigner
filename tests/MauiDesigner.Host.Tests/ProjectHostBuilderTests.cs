@@ -276,6 +276,79 @@ namespace MauiDesigner.Host.Tests
                 new[] { "CommunityToolkit.Maui", "Contoso.Maui.Controls", "Microsoft.Extensions.Logging.Debug", "Microsoft.Maui.Controls" },
                 project.Descendants("PackageReference").Select(item => item.Attribute("Include")!.Value));
         }
+
+        [Fact]
+        public void The_windows_runtime_is_linked_file_by_file_with_progress_and_without_the_designer_pri()
+        {
+            var source = Path.Combine(_root, "native");
+            Directory.CreateDirectory(Path.Combine(source, "de-DE"));
+            Directory.CreateDirectory(Path.Combine(source, "publish"));
+            File.WriteAllText(Path.Combine(source, "MauiDesigner.exe"), "exe");
+            File.WriteAllText(Path.Combine(source, "MauiDesigner.pri"), "pri");
+            File.WriteAllText(Path.Combine(source, "de-DE", "Strings.resources.dll"), "resources");
+            File.WriteAllText(Path.Combine(source, "publish", "stale.dll"), "stale");
+            var destination = Path.Combine(_root, "runtime");
+            var linked = new List<string>();
+            var reports = new List<ProjectHostProgress>();
+
+            var counts = WindowsProjectHost.StageRuntimeFiles(
+                source,
+                destination,
+                (link, existing) =>
+                {
+                    // Stands in for CreateHardLink, which only the executable succeeds with here.
+                    if (Path.GetFileName(existing) != "MauiDesigner.exe")
+                    {
+                        return false;
+                    }
+
+                    File.Copy(existing, link);
+                    linked.Add(Path.GetFileName(link));
+                    return true;
+                },
+                new ImmediateProgress(reports.Add));
+
+            Assert.Equal((1, 1), counts);
+            Assert.Equal(new[] { "MauiDesigner.exe" }, linked);
+            Assert.Equal("resources", File.ReadAllText(Path.Combine(destination, "de-DE", "Strings.resources.dll")));
+            Assert.False(File.Exists(Path.Combine(destination, "MauiDesigner.pri")));
+            Assert.False(Directory.Exists(Path.Combine(destination, "publish")));
+            Assert.Equal(0, reports[0].Fraction);
+            Assert.Equal(1, reports[reports.Count - 1].Fraction);
+            Assert.Contains("1 files linked, 1 copied", reports[reports.Count - 1].Step);
+        }
+
+        [Theory]
+        [InlineData("  Determining projects to restore...", "Restoring the project's NuGet packages...")]
+        [InlineData("  Restored C:\\cache\\build\\MauiDesigner.ProjectHost.csproj (in 2.1 sec).", "Building the designer host with the project's controls...")]
+        [InlineData("  All projects are up-to-date for restore.", "Building the designer host with the project's controls...")]
+        [InlineData("  MauiDesigner -> C:\\cache\\build\\bin\\MauiDesigner.dll", null)]
+        public void Build_output_moves_the_progress_from_restoring_to_building(string line, string? step) =>
+            Assert.Equal(step, ProjectHostBuilder.BuildStep(line));
+
+        [Fact]
+        public void A_cached_or_package_free_host_reports_no_progress()
+        {
+            var reports = new List<ProjectHostProgress>();
+
+            ProjectHostBuilder.Resolve(
+                DesignerPlatform.Windows,
+                _root,
+                Manifest(),
+                progress: new ImmediateProgress(reports.Add));
+
+            Assert.Empty(reports);
+        }
+
+        /// <summary><see cref="Progress{T}"/> posts to a thread pool; this reports in place.</summary>
+        private sealed class ImmediateProgress : IProgress<ProjectHostProgress>
+        {
+            private readonly Action<ProjectHostProgress> _report;
+
+            public ImmediateProgress(Action<ProjectHostProgress> report) => _report = report;
+
+            public void Report(ProjectHostProgress value) => _report(value);
+        }
     }
 }
 
