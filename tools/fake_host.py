@@ -1068,6 +1068,15 @@ def run(args):
         project = os.path.abspath(args.project) if args.project else None
         connection = handshake(server, xaml, xaml_path, args.startup_timeout, project)
         settled = connection.drain(args.settle)
+        # A slow machine (CI) may still be rendering the page after --settle: wait for its
+        # hierarchy, then settle again for whatever follows it.
+        def loaded_hierarchy(message):
+            return message.get("type") == "designer.hierarchyChanged" and len(message["hierarchyItems"]) > 3
+        if not any(loaded_hierarchy(m) for m in settled):
+            deadline = time.monotonic() + args.startup_timeout
+            while time.monotonic() < deadline and not any(loaded_hierarchy(m) for m in settled):
+                settled += connection.drain(1.0)
+            settled += connection.drain(args.settle)
         hierarchies = [m for m in settled if m.get("type") == "designer.hierarchyChanged"]
         check(hierarchies and len(hierarchies[-1]["hierarchyItems"]) > 3,
               "designer.hierarchyChanged describes the loaded page")
