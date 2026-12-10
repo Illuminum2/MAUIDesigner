@@ -23,11 +23,15 @@ public partial class InspectorPane
     // The binding being edited, kept while the analysis refreshes so typing is not lost.
     private (ElementId Element, string Property)? _editing;
 
+    // Whether the editor for _editing is on screen: it is not while the analysis is still running,
+    // and then a new analysis must render it.
+    private bool _editorShown;
+
     /// <summary>Shows a new analysis or project state, unless the user is editing a binding.</summary>
     public void RefreshBindings()
     {
         DesignerNode? selected = _workspace.SelectionCount == 1 ? _workspace.Session.Current.Find(_workspace.SelectedId) : null;
-        if (_editing is { } editing && editing.Element == selected?.Id)
+        if (_editorShown && _editing is { } editing && editing.Element == selected?.Id)
         {
             return;
         }
@@ -49,6 +53,7 @@ public partial class InspectorPane
     private void RenderBindings(DesignerNode? selected)
     {
         BindingsHost.Clear();
+        _editorShown = false;
         if (_editing is { } editing && editing.Element != selected?.Id)
         {
             _editing = null;
@@ -372,6 +377,7 @@ public partial class InspectorPane
         ClrTypeName? propertyType,
         BindingSnapshot snapshot)
     {
+        _editorShown = true;
         BindingEdit edit = existing is null ? new BindingEdit(string.Empty) : BindingEdit.From(existing);
         var layout = new VerticalStackLayout { Spacing = 4 };
 
@@ -420,10 +426,18 @@ public partial class InspectorPane
         layout.Add(FieldLabel("Converter"));
         layout.Add(converter);
 
-        var format = new Entry { Text = edit.StringFormat, Placeholder = "e.g. {0:C}", AutomationId = "binding-editor-string-format" };
+        // A value written as a markup extension cannot be edited here; an empty field keeps it.
+        string KeptOr(string argument, string placeholder) =>
+            BindingEdit.WrittenAsExtension(existing, argument) is { } written ? $"Kept as written: {written}" : placeholder;
+        var format = new Entry { Text = edit.StringFormat, Placeholder = KeptOr("StringFormat", "e.g. {0:C}"), AutomationId = "binding-editor-string-format" };
         layout.Add(FieldLabel("StringFormat"));
         layout.Add(format);
-        var fallback = new Entry { Text = edit.FallbackValue, Placeholder = "Shown when the path cannot be resolved", AutomationId = "binding-editor-fallback" };
+        var fallback = new Entry
+        {
+            Text = edit.FallbackValue,
+            Placeholder = KeptOr("FallbackValue", "Shown when the path cannot be resolved"),
+            AutomationId = "binding-editor-fallback",
+        };
         layout.Add(FieldLabel("FallbackValue"));
         layout.Add(fallback);
 

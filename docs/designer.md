@@ -202,6 +202,17 @@ Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would othe
   - `MtouchLink=None`: the reflection catalog needs untrimmed assemblies.
   - `UseInterpreter=true`: Release builds are AOT-compiled, and Mono aborts when it loads
     a project control assembly that has no AOT image.
+  - `Registrar=partial-static`: Release would otherwise use the managed-static registrar,
+    which rewrites the designer's own assemblies so that a project host (a Debug build that
+    reuses them) aborts at startup.
+- **Window size and position.** The first window is 80% of the screen, at most 1600×1000
+  and at least 900×600, centred; later starts restore the last frame (preference
+  `designer.windowFrame`), clamped to the visible screen. On Mac Catalyst neither MAUI's
+  `Window.Width` nor `RequestGeometryUpdate` sizes a new scene, so `MacWindowGeometry` pins the
+  scene's size restrictions in `SceneDelegate.WillConnect` and releases them afterwards;
+  sizes are divided by 0.77 for the iPad idiom. A Windows designer embedded in Visual Studio
+  is sized by its host.
+- **The canvas fits the window** until you zoom or pan; *Fit* turns that back on.
 - **Entitlements.** App sandbox off, `cs.allow-jit` and `cs.disable-library-validation`
   on. The designer reads arbitrary assemblies and connects to a Unix socket in the temp
   directory. As a result it cannot ship through the Mac App Store.

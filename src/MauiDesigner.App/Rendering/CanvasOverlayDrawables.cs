@@ -343,14 +343,21 @@ public sealed class CanvasRulerDrawable : IDrawable
                 y);
             if (major)
             {
+                // Rotated to read bottom to top below the tick, as the ruler is too narrow
+                // for horizontal labels such as "1000".
+                canvas.SaveState();
+                canvas.ClipRectangle(verticalRuler);
+                canvas.Translate(verticalRuler.Left, y);
+                canvas.Rotate(-90);
                 canvas.DrawString(
                     value.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    verticalRuler.Left + 1,
-                    y + 1,
+                    -52,
+                    0,
+                    50,
                     verticalRuler.Width - tickWidth,
-                    12,
-                    HorizontalAlignment.Left,
-                    VerticalAlignment.Top);
+                    HorizontalAlignment.Right,
+                    VerticalAlignment.Center);
+                canvas.RestoreState();
             }
         }
 

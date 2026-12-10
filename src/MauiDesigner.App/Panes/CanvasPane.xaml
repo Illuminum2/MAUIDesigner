@@ -96,10 +96,12 @@
                         Maximum="64"
                         Minimum="2"
                         SemanticProperties.Description="Change the canvas grid size"
+                        ToolTipProperties.Text="Grid size"
                         ValueChanged="OnGridSizeChanged" />
                     <Label
                         x:Name="GridSizeLabel"
-                        WidthRequest="20"
+                        ToolTipProperties.Text="Grid size"
+                        WidthRequest="36"
                         VerticalTextAlignment="Center"
                         FontAttributes="Bold"
                         FontSize="10"
