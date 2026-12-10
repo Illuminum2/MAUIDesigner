@@ -40,6 +40,7 @@ DEVFLOW_SCREENSHOT_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/screenshot"
 DEVFLOW_TREE_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/tree"
 DEVFLOW_TAP_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/actions/tap"
 DEVFLOW_FILL_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/actions/fill"
+DEVFLOW_ELEMENTS_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/elements/"
 DEVFLOW_LEASE_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/agent/lease"
 DEVFLOW_WRITER = "fake_host"
 
@@ -352,10 +353,10 @@ def wait_for_tree(predicate, description, timeout=DEFAULT_TIMEOUT):
     raise CheckFailed(f"timed out waiting for {description}" + (f" ({last_error})" if last_error else ""))
 
 
-def devflow_post(url, body):
+def devflow_post(url, body, method="POST"):
     """Posts as the writer "fake_host"; the agent only lets the holder of its mutation lease act."""
     request = urllib.request.Request(
-        url, data=json.dumps(body).encode("utf-8"), method="POST",
+        url, data=json.dumps(body).encode("utf-8"), method=method,
         headers={"Content-Type": "application/json", "X-DevFlow-Writer": DEVFLOW_WRITER})
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read() or b"{}")
@@ -380,7 +381,14 @@ def devflow_fill(automation_id, text):
     return devflow_action(DEVFLOW_FILL_URL, {"elementId": automation_id, "text": text})
 
 
-def devflow_action(url, body):
+def devflow_set_property(automation_id, name, value):
+    """Sets a property of an element, like devflow_tap. The value goes as text: the agent drops the
+    connection on a JSON number."""
+    return devflow_action(f"{DEVFLOW_ELEMENTS_URL}{automation_id}/properties/{name}",
+                          {"elementId": automation_id, "value": value}, method="PUT")
+
+
+def devflow_action(url, body, method="POST"):
     automation_id = body["elementId"]
     for attempt in range(10):
         try:
@@ -391,14 +399,14 @@ def devflow_action(url, body):
         if not devflow_lease("claim"):
             return False
         try:
-            devflow_post(url, body)
+            devflow_post(url, body, method)
             return True
         except urllib.error.HTTPError as error:
-            body = error.read().decode("utf-8", "replace")
-            if error.code == 409 and '"reason":"lease"' in body:
+            detail = error.read().decode("utf-8", "replace")
+            if error.code == 409 and '"reason":"lease"' in detail:
                 return False
             if error.code != 409 or attempt == 9:
-                raise CheckFailed(f"{url.rsplit('/', 1)[-1]} on {automation_id} failed: {error.code} {body[:300]}")
+                raise CheckFailed(f"{url.rsplit('/', 1)[-1]} on {automation_id} failed: {error.code} {detail[:300]}")
             time.sleep(0.5)
     raise CheckFailed(f"{url.rsplit('/', 1)[-1]} on {automation_id} failed: the DevFlow agent did not answer")
 
@@ -435,7 +443,7 @@ def check_bindings(connection, text, file_name):
 
     try:
         check_binding_edits(connection, text, file_name, entry, binding, template)
-        check_template_edits(connection, text)
+        check_template_edits(connection, text, file_name)
     finally:
         devflow_lease("release")
 
@@ -452,7 +460,7 @@ def check_template_hierarchy(items):
           "the hierarchy lists the template's content under the template")
 
 
-def check_template_edits(connection, text):
+def check_template_edits(connection, text, file_name):
     """Selecting a Label inside the item template, seeing its binding against the template's
     x:DataType and editing it writes exactly that binding (docs/mvvm.md, open decision 6)."""
     label = re.search(r'<Label Text="\{Binding Name\}" />', text)
@@ -482,6 +490,43 @@ def check_template_edits(connection, text):
     undone = expect_document_change(connection, "undo restored the template Label's binding",
                                     lambda xaml: xaml == text)
     connection.send({"type": "document.applied", "revision": undone["revision"]})
+    check_parent_command(connection, text, file_name, label)
+
+
+def check_parent_command(connection, text, file_name, label):
+    """A Button in the item template is offered the page ViewModel's commands; choosing one
+    writes the RelativeSource binding and passes the item as CommandParameter."""
+    button = '<Button Text="{Binding Name}" />'
+    templated = text[:label.start()] + button + text[label.end():]
+    viewmodel = re.search(r'x:DataType="(\w+):(\w+ViewModel)"', text)
+    check(viewmodel, "the page declares its ViewModel with x:DataType")
+    connection.send({"type": "document.load", "xaml": templated, "fileName": file_name})
+    connection.send({"type": "host.command", "command": "selectAt", "offset": label.start() + 3})
+    connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Button",
+        "selectAt to select the Button in the item template")
+    wait_for_tree(lambda tree: "Product  (inherited)" in bindings_texts(tree) and find_element(tree, "bindings-command-Command"),
+                  "the template Button's Command picker", 30)
+    # The agent neither lists a Picker's items nor selects one by text. The picker offers "—", the
+    # item's commands (a Product has none), then the ViewModel's by name: Add, Delete, Refresh.
+    choice = f"DeleteCommand ({viewmodel.group(2)})"
+    if not devflow_set_property("bindings-command-Command", "SelectedIndex", "2"):
+        print("  skip: another DevFlow session holds the mutation lease, so the parent command is not chosen")
+        connection.send({"type": "document.load", "xaml": text, "fileName": file_name})
+        return
+    expected = (text[:label.start()] + '<Button Text="{Binding Name}" Command="{Binding Source={RelativeSource '
+                f'AncestorType={{x:Type {viewmodel.group(1)}:{viewmodel.group(2)}}}}}, Path=DeleteCommand}}" '
+                'CommandParameter="{Binding .}" />' + text[label.end():])
+    bound = expect_document_change(
+        connection, "choosing the parent command wrote the RelativeSource binding and the item as parameter",
+        lambda xaml: xaml == expected)
+    connection.send({"type": "document.applied", "revision": bound["revision"]})
+    wait_for_tree(
+        lambda tree: (find_element(tree, "bindings-command-Command") or {}).get("value") == choice
+        and any(f"{viewmodel.group(2)}, the page's ViewModel" in t for t in bindings_texts(tree)),
+        "the Command row to show the parent ViewModel's command")
+    check(True, f"the Command row shows {choice} as bound")
+    connection.send({"type": "document.load", "xaml": text, "fileName": file_name})
 
 
 def check_binding_edits(connection, text, file_name, entry, binding, template):
