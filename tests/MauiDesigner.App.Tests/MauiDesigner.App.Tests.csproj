@@ -27,6 +27,11 @@
       and process them a second time (duplicate "appicon" on Windows). The tests need none.
     -->
     <DisableResizetizer>true</DisableResizetizer>
+    <!--
+      CsWinRT1032: collection expressions for interface types produce collections WinRT
+      cannot marshal. The tests never pass these collections to WinRT APIs.
+    -->
+    <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
   </PropertyGroup>
 
   <!-- Resource (PRI) indexing runs makepri.exe, a Windows executable. -->
