@@ -709,6 +709,159 @@ def check_property_defaults(connection, text):
     connection.drain(2.0)
 
 
+XAML_NAME = "{http://schemas.microsoft.com/winfx/2009/xaml}Name"
+POINTER_ZOOMS = (0.5, 1, 2)
+DEVFLOW_ACTIONS_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/invoke/actions"
+
+
+def devflow(action, *args):
+    """Runs a CanvasPointerProbe action of the Debug designer (docs/designer.md, "Pointer checks")."""
+    try:
+        if not devflow_lease("claim"):
+            raise CheckFailed("another DevFlow session holds the mutation lease")
+        result = devflow_post(f"{DEVFLOW_ACTIONS_URL}/{action}", {"args": list(args)})
+    except urllib.error.HTTPError as error:
+        raise CheckFailed(f"DevFlow action {action} failed: {error.code} {error.read()[:300]!r}") from None
+    except (OSError, urllib.error.URLError) as error:
+        raise CheckFailed(f"DevFlow action {action} failed: {error} (a Debug designer is needed)") from None
+    if not result.get("success"):
+        raise CheckFailed(f"DevFlow action {action} failed: {result}")
+    return json.loads(result["returnValue"])
+
+
+def element_by_name(xaml, name):
+    root = ElementTree.fromstring(xaml)
+    parents = {child: parent for parent in root.iter() for child in parent}
+    element = next((e for e in root.iter() if e.get(XAML_NAME) == name), None)
+    return element, parents.get(element)
+
+
+def local_tag(element):
+    return element.tag.rsplit("}", 1)[-1]
+
+
+def centre(rect):
+    return rect[0] + rect[2] / 2, rect[1] + rect[3] / 2
+
+
+def design_to_window(state, x, y):
+    canvas = state["canvas"]
+    return canvas[0] + state["panX"] + x * state["zoom"], canvas[1] + state["panY"] + y * state["zoom"]
+
+
+def select_with_handles(connection, name):
+    """Selects an element over the protocol and waits until its handles are placed."""
+    connection.send({"type": "host.command", "command": "selectElement", "elementId": name})
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        state = devflow("canvas-state")
+        handles = state["elements"].get(name, {})
+        if (handles.get("move") or {}).get("hitAtCentre") == f"move-{name}":
+            return state
+        time.sleep(0.2)
+    raise CheckFailed(f"the selection handles of {name} cannot be hit: {devflow('canvas-state')['elements'].get(name)}")
+
+
+def pointer_change(connection, description, predicate):
+    change = expect_document_change(connection, description, predicate)
+    connection.send({"type": "document.applied", "revision": change["revision"]})
+    return change["xaml"]
+
+
+def check_pointer_input(connection, xaml):
+    """Drags, marquee, pan and zoom on samples/Pages/AbsoluteCanvasPage.xaml at several zooms."""
+    for zoom in POINTER_ZOOMS:
+        connection.send({"type": "document.load", "xaml": xaml})
+        acknowledge_changes(connection, connection.drain(2.0))
+        start = devflow("canvas-reset")
+        focal = start["elements"]["MoveTarget"]["chrome"]
+        state = devflow("canvas-pinch", zoom, focal[0], focal[1])
+        anchored = state["elements"]["MoveTarget"]["chrome"]
+        check(abs(state["zoom"] - zoom) < 1e-9 and abs(anchored[0] - focal[0]) < 0.01
+              and abs(anchored[1] - focal[1]) < 0.01,
+              f"{zoom:.0%}: pinching zooms about the pointer")
+        prefix = f"{zoom:.0%}:"
+
+        state = select_with_handles(connection, "MoveTarget")
+        handles = state["elements"]["MoveTarget"]
+        check(handles["resize"]["rect"][2:] == [12, 12] and handles["resize"]["hitAtCentre"] == "resize-MoveTarget",
+              f"{prefix} the resize handle is 12 x 12 window points and can be hit")
+        x, y = centre(handles["move"]["rect"])
+        devflow("canvas-drag", x, y, x + 50 * zoom, y + 25 * zoom, 8, "none")
+        pointer_change(connection, f"{prefix} dragging the move handle by 50,25 moves and snaps the element",
+                       lambda text: element_by_name(text, "MoveTarget")[0].get("AbsoluteLayout.LayoutBounds")
+                       == "144,120,160,48")
+
+        state = select_with_handles(connection, "ResizeTarget")
+        x, y = centre(state["elements"]["ResizeTarget"]["resize"]["rect"])
+        devflow("canvas-drag", x, y, x + 51 * zoom, y + 21 * zoom, 8, "none")
+        pointer_change(connection, f"{prefix} dragging the resize handle by 51,21 resizes and snaps the element",
+                       lambda text: element_by_name(text, "ResizeTarget")[0].get("AbsoluteLayout.LayoutBounds")
+                       == "320,96,168,64")
+
+        state = devflow("canvas-state")
+        first, second = state["elements"]["MoveTarget"]["chrome"], state["elements"]["ResizeTarget"]["chrome"]
+        result = devflow("canvas-drag", first[0] - 10, second[1] - 10,
+                         second[0] + second[2] + 10, first[1] + first[3] + 10, 8, "none")
+        check(result["target"] == "canvas", f"{prefix} a drag on empty canvas reaches the canvas ({result})")
+        selected = connection.expect(
+            lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("selectionCount") == 2,
+            "the marquee to select two elements")
+        check(selected, f"{prefix} the marquee selects the two elements it encloses")
+
+        x, y = centre(second)
+        devflow("canvas-drag", x, y, x + 49 * zoom, y + 25 * zoom, 8, "none")
+        pointer_change(connection, f"{prefix} dragging an element's body moves it by the pointer's movement",
+                       lambda text: element_by_name(text, "ResizeTarget")[0].get("AbsoluteLayout.LayoutBounds")
+                       == "368,120,168,64")
+
+        if zoom == 1:
+            select_with_handles(connection, "TopEdge")
+            check(True, f"{prefix} the move handle of an element at the top of the page (above it) can be hit")
+
+        state = devflow("canvas-state")
+        first = state["elements"]["MoveTarget"]["chrome"]
+        canvas = state["canvas"]
+        x, y = canvas[0] + 30, canvas[1] + canvas[3] - 60
+        devflow("canvas-drag", x, y, x + 70, y - 40, 5, "option")
+        panned = devflow("canvas-state")
+        moved = panned["elements"]["MoveTarget"]["chrome"]
+        check(abs(panned["panX"] - state["panX"] - 70) < 1e-6 and abs(panned["panY"] - state["panY"] + 40) < 1e-6
+              and abs(moved[0] - first[0] - 70) < 0.01 and abs(moved[1] - first[1] + 40) < 0.01,
+              f"{prefix} Option+drag pans the canvas with the pointer")
+
+        state = select_with_handles(connection, "StackFirst")
+        x, y = centre(state["elements"]["StackFirst"]["resize"]["rect"])
+        devflow("canvas-drag", x, y, x + 41 * zoom, y + 1, 8, "none")
+
+        def width_request_only(text):
+            label = element_by_name(text, "StackFirst")[0]
+            return (label.get("WidthRequest") == "320" and label.get("HeightRequest") is None
+                    and label.get("AbsoluteLayout.LayoutBounds") is None)
+        pointer_change(connection, f"{prefix} resizing a stack child sets only WidthRequest", width_request_only)
+
+        state = devflow("canvas-state")
+        source, target = state["elements"]["MoveTarget"]["chrome"], state["elements"]["Stack"]["chrome"]
+        x, y = centre(source)
+        devflow("canvas-drag", x, y, *centre(target), 8, "none")
+        pointer_change(connection, f"{prefix} dragging an element into a stack reparents it",
+                       lambda text: local_tag(element_by_name(text, "MoveTarget")[1]) == "VerticalStackLayout")
+
+        # Button is near the top of the Library, so it is in view without scrolling.
+        item = devflow("view-rect", "toolbox-Microsoft.Maui.Controls.Button")
+        check(item is not None and item["hitAtCentre"] == "toolbox-Microsoft.Maui.Controls.Button",
+              f"{prefix} the Button toolbox item can be hit")
+        buttons = xaml.count("<Button")
+        x, y = centre(item["rect"])
+        devflow("canvas-drag", x, y, *design_to_window(devflow("canvas-state"), 425, 177), 12, "none")
+        pointer_change(connection, f"{prefix} dragging a toolbox item drops it at the pointer, snapped",
+                       lambda text: text.count("<Button") == buttons + 1 and 'LayoutBounds="424,176,160,48"' in text)
+
+    connection.send({"type": "document.load", "xaml": xaml})
+    acknowledge_changes(connection, connection.drain(2.0))
+    devflow("canvas-reset")
+
+
 def same_xml(first, second):
     """Whether two XML texts have the same elements, attributes and text, ignoring formatting."""
     def canonical(element):
@@ -824,6 +977,9 @@ def run(args):
 
         if args.screenshot:
             take_screenshot(args.screenshot)
+
+        if args.pointer_checks:
+            check_pointer_input(connection, xaml)
 
         connection.send({"type": "host.command", "command": "insertControl",
                          "controlType": "Microsoft.Maui.Controls.Button"})
@@ -945,6 +1101,9 @@ def main():
     parser.add_argument("--project-host", action="store_true", help="also pass --designer-project-host")
     parser.add_argument("--project", metavar="CSPROJ",
                         help="send project.info naming this project after document.load (its build is read for bindings)")
+    parser.add_argument("--pointer-checks", action="store_true",
+                        help="drag, marquee, pan and zoom through the Debug designer's DevFlow probe "
+                             "(--xaml samples/Pages/AbsoluteCanvasPage.xaml)")
     parser.add_argument("--activate-other", metavar="APP",
                         help="bring this app (e.g. Finder) to the front before sending host.activate")
     parser.add_argument("--require-activation", action="store_true",

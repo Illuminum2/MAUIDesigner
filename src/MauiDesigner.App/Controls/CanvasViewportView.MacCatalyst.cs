@@ -94,7 +94,24 @@ public sealed partial class CanvasViewportView
             return;
         }
 
-        if (recognizer.State == UIGestureRecognizerState.Began)
+        HandleMacDrag(
+            recognizer.State,
+            recognizer.LocationInView(_macView),
+            recognizer.TranslationInView(_macView),
+            recognizer.LocationInView(null),
+            recognizer.TranslationInView(null));
+    }
+
+    // UIKit measures a pan's translation from where the touch went down, so the drag
+    // starts at location - translation (in the canvas view and in the window alike).
+    private void HandleMacDrag(
+        UIGestureRecognizerState state,
+        CGPoint local,
+        CGPoint localTranslation,
+        CGPoint window,
+        CGPoint windowTranslation)
+    {
+        if (state == UIGestureRecognizerState.Began)
         {
             _macPanning = IsPanModifierActive();
             if (_macPanning)
@@ -103,10 +120,6 @@ public sealed partial class CanvasViewportView
                 return;
             }
 
-            CGPoint local = recognizer.LocationInView(_macView);
-            CGPoint localTranslation = recognizer.TranslationInView(_macView);
-            CGPoint window = recognizer.LocationInView(null);
-            CGPoint windowTranslation = recognizer.TranslationInView(null);
             _macMarqueeStartLocal = new CGPoint(
                 local.X - localTranslation.X,
                 local.Y - localTranslation.Y);
@@ -114,14 +127,14 @@ public sealed partial class CanvasViewportView
                 window.X - windowTranslation.X,
                 window.Y - windowTranslation.Y);
             _macMarqueeAdditive = MacDesignerInput.IsSelectionModifierPressed;
-            RaiseMacMarquee(GestureStatus.Started, recognizer);
+            RaiseMacMarquee(GestureStatus.Started, local, window);
             return;
         }
 
         if (_macPanning)
         {
-            PanByTranslation(recognizer);
-            if (recognizer.State is UIGestureRecognizerState.Ended or
+            PanByTranslation(localTranslation);
+            if (state is UIGestureRecognizerState.Ended or
                 UIGestureRecognizerState.Cancelled or
                 UIGestureRecognizerState.Failed)
             {
@@ -131,7 +144,7 @@ public sealed partial class CanvasViewportView
             return;
         }
 
-        GestureStatus? status = recognizer.State switch
+        GestureStatus? status = state switch
         {
             UIGestureRecognizerState.Changed => GestureStatus.Running,
             UIGestureRecognizerState.Ended => GestureStatus.Completed,
@@ -140,13 +153,13 @@ public sealed partial class CanvasViewportView
         };
         if (status is GestureStatus value)
         {
-            RaiseMacMarquee(value, recognizer);
+            RaiseMacMarquee(value, local, window);
         }
     }
 
-    private void PanByTranslation(UIPanGestureRecognizer recognizer)
+    // The canvas view is not zoomed, so its translation is in viewport points.
+    private void PanByTranslation(CGPoint translation)
     {
-        CGPoint translation = recognizer.TranslationInView(_macView);
         double deltaX = translation.X - _macLastPan.X;
         double deltaY = translation.Y - _macLastPan.Y;
         _macLastPan = translation;
@@ -228,7 +241,10 @@ public sealed partial class CanvasViewportView
 
         double factor = recognizer.Scale;
         recognizer.Scale = 1;
-        CGPoint location = recognizer.LocationInView(_macView);
+        RaiseMacZoom(factor, recognizer.LocationInView(_macView));
+    }
+
+    private void RaiseMacZoom(double factor, CGPoint location) =>
         ZoomRequested?.Invoke(
             this,
             new CanvasZoomEventArgs(
@@ -236,34 +252,31 @@ public sealed partial class CanvasViewportView
                 location.X,
                 location.Y,
                 factor));
-    }
 
-    private void RaiseMacMarquee(GestureStatus status, UIGestureRecognizer recognizer)
+    private void RaiseMacMarquee(GestureStatus status, CGPoint local, CGPoint window)
     {
-        CGPoint local = recognizer.LocationInView(_macView);
-        CGPoint window = recognizer.LocationInView(null);
+        bool canceled = status == GestureStatus.Canceled;
         MarqueeRequested?.Invoke(
             this,
             new CanvasMarqueeEventArgs(
                 status,
                 _macMarqueeStartLocal.X,
                 _macMarqueeStartLocal.Y,
-                status == GestureStatus.Canceled ? _macMarqueeStartLocal.X : local.X,
-                status == GestureStatus.Canceled ? _macMarqueeStartLocal.Y : local.Y,
+                canceled ? _macMarqueeStartLocal.X : local.X,
+                canceled ? _macMarqueeStartLocal.Y : local.Y,
                 _macMarqueeStartWindow.X,
                 _macMarqueeStartWindow.Y,
-                status == GestureStatus.Canceled ? _macMarqueeStartWindow.X : window.X,
-                status == GestureStatus.Canceled ? _macMarqueeStartWindow.Y : window.Y,
+                canceled ? _macMarqueeStartWindow.X : window.X,
+                canceled ? _macMarqueeStartWindow.Y : window.Y,
                 _macMarqueeAdditive));
     }
 
-    // Selection chrome (and its move/resize handles) carries "chrome-" automation ids,
-    // which MAUI exposes as accessibility identifiers.
+    // MAUI exposes automation ids as accessibility identifiers.
     private bool IsDesignerChromeSource(UIView? source)
     {
         for (UIView? current = source; current is not null && current != _macView; current = current.Superview)
         {
-            if (current.AccessibilityIdentifier?.StartsWith("chrome-", StringComparison.Ordinal) == true)
+            if (IsDesignerChromeId(current.AccessibilityIdentifier))
             {
                 return true;
             }
@@ -271,6 +284,34 @@ public sealed partial class CanvasViewportView
 
         return false;
     }
+
+#if DEBUG
+    // Entry points for CanvasPointerProbe (Debug only): the same handling as the gesture
+    // recognizers, fed with window points that the probe converts through the live views.
+    internal UIView? MacPlatformView => _macView;
+
+    internal bool AcceptsMacDrag(UIView? source) =>
+        IsPanModifierActive() || !IsDesignerChromeSource(source);
+
+    internal void SimulateMacDrag(UIGestureRecognizerState state, CGPoint windowStart, CGPoint window)
+    {
+        if (_macView is null)
+        {
+            return;
+        }
+
+        CGPoint local = _macView.ConvertPointFromView(window, null);
+        CGPoint localStart = _macView.ConvertPointFromView(windowStart, null);
+        HandleMacDrag(
+            state,
+            local,
+            new CGPoint(local.X - localStart.X, local.Y - localStart.Y),
+            window,
+            new CGPoint(window.X - windowStart.X, window.Y - windowStart.Y));
+    }
+
+    internal void SimulateMacZoom(double factor, CGPoint local) => RaiseMacZoom(factor, local);
+#endif
 
     private void RaiseToolboxDrop(string? text, CGPoint location)
     {

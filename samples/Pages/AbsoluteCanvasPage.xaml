@@ -1,0 +1,31 @@
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="Sample.AbsoluteCanvasPage">
+    <AbsoluteLayout>
+        <Button
+            x:Name="MoveTarget"
+            AbsoluteLayout.LayoutBounds="96,96,160,48"
+            AbsoluteLayout.LayoutFlags="None"
+            Text="Move me" />
+        <Label
+            x:Name="ResizeTarget"
+            AbsoluteLayout.LayoutBounds="320,96,120,40"
+            AbsoluteLayout.LayoutFlags="None"
+            BackgroundColor="#FDE68A"
+            Text="Resize me" />
+        <Button
+            x:Name="TopEdge"
+            AbsoluteLayout.LayoutBounds="560,0,160,48"
+            AbsoluteLayout.LayoutFlags="None"
+            Text="At the top" />
+        <VerticalStackLayout
+            x:Name="Stack"
+            AbsoluteLayout.LayoutBounds="96,240,280,180"
+            AbsoluteLayout.LayoutFlags="None"
+            BackgroundColor="#E0F2FE">
+            <Label x:Name="StackFirst" Text="First in the stack" />
+            <Label x:Name="StackSecond" Text="Second in the stack" />
+        </VerticalStackLayout>
+    </AbsoluteLayout>
+</ContentPage>

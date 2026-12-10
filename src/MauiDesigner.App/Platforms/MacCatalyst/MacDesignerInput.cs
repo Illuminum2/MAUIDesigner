@@ -46,6 +46,11 @@ public static class MacDesignerInput
 		}
 	}
 
+#if DEBUG
+	/// <summary>Lets <c>CanvasPointerProbe</c> hold modifier keys during a simulated drag.</summary>
+	internal static void SimulateModifierFlags(UIKeyModifierFlags flags) => ModifierFlags = flags;
+
+#endif
 	/// <summary>Tracks whether a native text field or text view is being edited.</summary>
 	public static void StartObservingTextInput()
 	{

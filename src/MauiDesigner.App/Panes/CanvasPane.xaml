@@ -154,6 +154,12 @@
                 StrokeDashArray="4,3"
                 StrokeThickness="1.5" />
             <GraphicsView x:Name="RulerOverlay" InputTransparent="True" />
+            <!-- Selection handles, unzoomed and above the rulers (ControlMaterializer.AttachSelectionHandleLayer). -->
+            <AbsoluteLayout
+                x:Name="SelectionHandleLayer"
+                AutomationId="selection-handles"
+                CascadeInputTransparent="False"
+                InputTransparent="True" />
             <Border
                 Margin="14"
                 Padding="10,6"

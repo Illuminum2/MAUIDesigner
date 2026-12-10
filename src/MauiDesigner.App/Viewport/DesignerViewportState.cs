@@ -1,9 +1,11 @@
+using MauiDesigner.Core.Geometry;
+
 namespace MauiDesigner.App.Viewport;
 
 public sealed class DesignerViewportState
 {
-    public const double MinimumZoom = 0.25;
-    public const double MaximumZoom = 3;
+    public const double MinimumZoom = CanvasTransform.MinimumZoom;
+    public const double MaximumZoom = CanvasTransform.MaximumZoom;
 
     public IReadOnlyList<DevicePreset> Devices { get; } =
     [
@@ -14,11 +16,13 @@ public sealed class DesignerViewportState
         new("custom", "Desktop 1024 x 720", 1024, 720)
     ];
 
-    public double Zoom { get; private set; } = 1;
+    public CanvasTransform Transform { get; private set; } = CanvasTransform.Identity;
 
-    public double PanX { get; private set; }
+    public double Zoom => Transform.Zoom;
 
-    public double PanY { get; private set; }
+    public double PanX => Transform.PanX;
+
+    public double PanY => Transform.PanY;
 
     public double DesignWidth { get; private set; } = 1024;
 
@@ -47,21 +51,11 @@ public sealed class DesignerViewportState
         DesignHeight = device.Height;
     }
 
-    public void PanBy(double deltaX, double deltaY)
-    {
-        PanX += deltaX;
-        PanY += deltaY;
-    }
+    public void PanBy(double deltaX, double deltaY) =>
+        Transform = Transform.PanBy(deltaX, deltaY);
 
-    public void ZoomAt(double requestedZoom, double focalX, double focalY)
-    {
-        double nextZoom = ClampZoom(requestedZoom);
-        double designX = (focalX - PanX) / Zoom;
-        double designY = (focalY - PanY) / Zoom;
-        PanX = focalX - designX * nextZoom;
-        PanY = focalY - designY * nextZoom;
-        Zoom = nextZoom;
-    }
+    public void ZoomAt(double requestedZoom, double focalX, double focalY) =>
+        Transform = Transform.ZoomAt(requestedZoom, new PointD(focalX, focalY));
 
     public void Fit(double viewportWidth, double viewportHeight, double margin = 64)
     {
@@ -72,16 +66,18 @@ public sealed class DesignerViewportState
 
         double availableWidth = Math.Max(1, viewportWidth - margin);
         double availableHeight = Math.Max(1, viewportHeight - margin);
-        Zoom = ClampZoom(Math.Min(
-            availableWidth / DesignWidth,
-            availableHeight / DesignHeight));
-        Center(viewportWidth, viewportHeight);
+        double zoom = Math.Round(
+            Math.Clamp(
+                Math.Min(availableWidth / DesignWidth, availableHeight / DesignHeight),
+                MinimumZoom,
+                MaximumZoom),
+            2);
+        Center(zoom, viewportWidth, viewportHeight);
     }
 
     public void Reset(double viewportWidth, double viewportHeight)
     {
-        Zoom = 1;
-        Center(viewportWidth, viewportHeight);
+        Center(1, viewportWidth, viewportHeight);
     }
 
     public void CenterOn(
@@ -90,16 +86,14 @@ public sealed class DesignerViewportState
         double viewportWidth,
         double viewportHeight)
     {
-        PanX = viewportWidth / 2 - designX * Zoom;
-        PanY = viewportHeight / 2 - designY * Zoom;
+        Transform = Transform with
+        {
+            PanX = viewportWidth / 2 - designX * Zoom,
+            PanY = viewportHeight / 2 - designY * Zoom
+        };
     }
 
-    public double ToDesignDelta(double viewportDelta) => viewportDelta / Zoom;
-
-    public double Snap(double value) =>
-        SnapToGrid
-            ? Math.Round(value / GridSize, MidpointRounding.AwayFromZero) * GridSize
-            : Math.Round(value);
+    public double Snap(double value) => CanvasGeometry.Snap(value, GridSize, SnapToGrid);
 
     public void SetGridSize(int gridSize) =>
         GridSize = Math.Clamp(gridSize, 2, 200);
@@ -110,14 +104,11 @@ public sealed class DesignerViewportState
 
     public void ToggleSnap() => SnapToGrid = !SnapToGrid;
 
-    private static double ClampZoom(double zoom) =>
-        Math.Round(Math.Clamp(zoom, MinimumZoom, MaximumZoom), 2);
-
-    private void Center(double viewportWidth, double viewportHeight)
-    {
-        PanX = (viewportWidth - DesignWidth * Zoom) / 2;
-        PanY = (viewportHeight - DesignHeight * Zoom) / 2;
-    }
+    private void Center(double zoom, double viewportWidth, double viewportHeight) =>
+        Transform = new CanvasTransform(
+            zoom,
+            (viewportWidth - DesignWidth * zoom) / 2,
+            (viewportHeight - DesignHeight * zoom) / 2);
 }
 
 public sealed record DevicePreset(

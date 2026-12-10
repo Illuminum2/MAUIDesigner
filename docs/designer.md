@@ -55,7 +55,7 @@ starts, so it shows no window or Dock icon.
 ### Tests
 
 ```sh
-dotnet test tests/MauiDesigner.Core.Tests         # 49 tests
+dotnet test tests/MauiDesigner.Core.Tests         # 226 tests
 dotnet test tests/MauiDesigner.App.Hosting.Tests  # 9 tests: named pipe + Unix socket
 dotnet test tests/MauiDesigner.App.PropertyEditing.Tests
 ```
@@ -143,6 +143,32 @@ The designer's DevFlow agent listens on port 9323, or on `FAKE_HOST_DEVFLOW_PORT
 (use a free port when several designers run at once). Taps through the agent need a mutation
 lease; the script claims one (`POST /api/v1/agent/lease` with `"action":"claim"`) and sends it
 as `X-DevFlow-Lease`.
+
+### Pointer checks
+
+```sh
+dotnet build src/MauiDesigner.App -f net10.0-maccatalyst   # Debug: the probe is compiled out of Release
+FAKE_HOST_DEVFLOW_PORT=9405 python3 tools/fake_host.py \
+  --designer "src/MauiDesigner.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app/Contents/MacOS/MauiDesigner" \
+  --xaml samples/Pages/AbsoluteCanvasPage.xaml --pointer-checks
+```
+
+`--pointer-checks` drives the canvas with pointer drags at 50 %, 100 % and 200 % zoom, before
+the usual steps, and checks each result in the `document.changed` XAML or the selection
+snapshot: zooming about the pointer, the handles' size and hit test, moving and resizing
+with the handles (snapped), the marquee, moving an element by its body, ⌥+drag panning,
+resizing a stack child (`WidthRequest` only), dragging an element into a stack, and a
+toolbox drag. It reloads the page for each zoom.
+
+The drags go through `Platforms/MacCatalyst/CanvasPointerProbe.cs`, Debug-only DevFlow
+actions (`POST /api/v1/invoke/actions/canvas-state`, `canvas-reset`, `canvas-pinch`,
+`canvas-drag`, `view-rect`; they need the agent's mutation lease). UIKit takes no synthetic
+touches, so a drag in window points is delivered the way UIKit would: the real
+`UIWindow.HitTest` picks the view, the deepest pan recognizer on the way up takes it, and
+each step reports `translationInView:` as the window movement converted into that view
+through the live transforms. So the checks cover hit testing, the view hierarchy's zoom and
+the designer's handling, but not UIKit's recognizer arbitration, movement thresholds or
+real trackpad events.
 
 `screencapture` needs the Screen Recording permission. Without it, the script takes the
 screenshot from the Debug-only DevFlow agent (`/api/v1/ui/screenshot`), which renders
@@ -298,10 +324,19 @@ disk). Everything below applies only without a host.
     empty canvas selects the root.
   - Two-finger scroll or the mouse wheel pans. Space+drag, ⌥+drag and middle-drag also pan.
   - Pinch, or ⌘/⌃ + scroll, zooms.
-  - Selecting, moving and resizing elements uses the original MAUI Tap/Pan recognizers.
-    UIKit reports pan deltas in the zoomed view's own coordinate space, so
-    `ControlMaterializer` converts them differently on Mac (`PanToDesignDelta` and
-    `PanToWindowDelta`). Window bounds come from `UIView.ConvertRectToView`.
+  - Selecting, moving and resizing elements uses MAUI Tap/Pan recognizers. UIKit reports a
+    pan in the dragged view's own coordinates (window movement ÷ the view's scale), WinUI
+    in window points; `Core/Geometry/CanvasGeometry` (`PanTranslationSpace`) converts both,
+    tested at several zooms in `CanvasGeometryTests`. Window bounds come from
+    `UIView.ConvertRectToView`.
+  - The move and resize handles live in an unzoomed layer over the canvas
+    (`SelectionHandleLayer`), not in the zoomed element chrome: UIKit only hit-tests
+    subviews inside their parent, so handles outside the element (the move tab above it) could
+    not be clicked, and they shrank with the zoom. They now keep their size (resize 12×12)
+    and can be hit above the page too.
+  - In an AbsoluteLayout the handles edit `AbsoluteLayout.LayoutBounds`. Elsewhere the move
+    handle drags the element to another place (as dragging its body does) and the resize
+    handle sets `WidthRequest`/`HeightRequest`, only those the drag changed.
   - A global `DesignerApplication.SendEvent` hook tracks modifier keys and Space for this
     (`MacDesignerInput`).
 - **Toolbox (Mac).**
@@ -413,11 +448,18 @@ re-verified with `fake_host.py` (see the top-level README).
 
 ## Known gaps
 
-- **Not verified with real pointer input:** drag-move, resize handles, marquee, pan, zoom,
-  toolbox drag, sidebar resize and context menus. No pointer-event permission was
-  available on this machine. Typed shortcuts were not tested as keystrokes either. The
-  code compiles and follows UIKit conventions, but it needs a manual pass. The pan-delta
-  conversion at zoom levels other than 100 % is the riskiest part.
+- **Pointer input.** The coordinate math (pan deltas, zoom at a point, marquee, handles,
+  resize, snapping, drop positions) is tested on any OS, and the [pointer
+  checks](#pointer-checks) exercise move, resize, marquee, pan, pinch, reparenting and
+  toolbox drags in the real designer at 50, 100 and 200 %. Still untested with a real mouse
+  or trackpad: UIKit's choice between overlapping recognizers (element vs. handle vs.
+  canvas), click/drag thresholds and feel, cursor shapes, trackpad pinch and two-finger
+  scroll, ⌘/⌃+scroll zoom, Space and middle-button pan, ⌘/⇧-click selection, sidebar resize,
+  context menus and text drops from other apps. Typed shortcuts were not tested as
+  keystrokes either.
+- **Windows pan deltas.** The code assumes MAUI's WinUI pan recognizer reports window
+  points for views inside the zoomed canvas (element body drags). Not checked on Windows;
+  handles and the toolbox are unzoomed, so they do not depend on it.
 - **Activation.** macOS 14+ uses cooperative app activation, so an app in the background
   may not be allowed to come to the front. The Rider plugin therefore also activates the
   designer by PID (`NSRunningApplication`) when the user clicks "Show designer window".
