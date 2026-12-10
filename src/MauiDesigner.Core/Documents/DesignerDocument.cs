@@ -34,6 +34,11 @@ public sealed record DesignerDocument(
     public void Validate()
     {
         ArgumentNullException.ThrowIfNull(Root);
+        if (Root.IsTemplate)
+        {
+            throw new InvalidOperationException("A DataTemplate cannot be the document root.");
+        }
+
         var ids = new HashSet<ElementId>();
         ValidateNode(Root, ids);
     }
@@ -43,6 +48,16 @@ public sealed record DesignerDocument(
         if (!ids.Add(node.Id))
         {
             throw new InvalidOperationException($"Duplicate element id '{node.Id}'.");
+        }
+
+        if (node.IsTemplate && (node.Children.Length > 1 || node.Children.Any(child => child.ParentPropertyName is not null)))
+        {
+            throw new InvalidOperationException($"The DataTemplate '{node.Id}' can hold only one element.");
+        }
+
+        if (node.Children.FirstOrDefault(child => child.IsTemplate && (node.IsTemplate || child.ParentPropertyName is null)) is { } misplaced)
+        {
+            throw new InvalidOperationException($"The DataTemplate '{misplaced.Id}' can only be set as a template property.");
         }
 
         var visualProperties = new HashSet<string>(StringComparer.Ordinal);

@@ -12,7 +12,8 @@ namespace MauiDesigner.Core.Documents;
 /// <c>null</c> <see cref="Type"/> removes <c>x:DataType</c>.
 /// </summary>
 /// <param name="AssemblyName">The type's assembly when it is not the page's own, for <c>clr-namespace:…;assembly=…</c>.</param>
-public sealed record SetDataTypeCommand(ClrTypeName? Type, string? AssemblyName = null) : IDocumentCommand
+/// <param name="ElementId">An element to set it on instead of the page, such as an item template's <c>DataTemplate</c> node.</param>
+public sealed record SetDataTypeCommand(ClrTypeName? Type, string? AssemblyName = null, ElementId? ElementId = null) : IDocumentCommand
 {
     public string Description => Type is null ? "Remove x:DataType" : $"Set x:DataType to {Type.Name}";
 
@@ -29,6 +30,11 @@ public sealed record SetDataTypeCommand(ClrTypeName? Type, string? AssemblyName 
         }
 
         document = document with { Namespaces = namespaces };
+        if (ElementId is { } element)
+        {
+            return DocumentEditor.SetProperty(document, element, attribute, value);
+        }
+
         if (document.XamlMetadata is { } page)
         {
             return document with
@@ -91,6 +97,34 @@ public sealed record SetTemplateDataTypeCommand(
             FragmentIndex,
             new XamlSyntaxFragment(fragment.ToString(SaveOptions.DisableFormatting)));
         return DocumentEditor.Replace(document with { Namespaces = namespaces }, owner with { PreservedContent = fragments });
+    }
+
+    /// <summary>
+    /// The command that sets <c>x:DataType</c> on the <c>DataTemplate</c> with extent
+    /// <paramref name="templateRange"/>: a <see cref="SetDataTypeCommand"/> on its template node,
+    /// or a <see cref="SetTemplateDataTypeCommand"/> when it is preserved markup; <c>null</c> when
+    /// it is neither.
+    /// </summary>
+    public static IDocumentCommand? For(
+        string xaml,
+        DesignerDocument document,
+        XamlSourceMap map,
+        XamlSourceRange templateRange,
+        ClrTypeName type,
+        string? assemblyName)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+        ArgumentNullException.ThrowIfNull(type);
+        if (map.FindElementAt(templateRange.Start) is { } id &&
+            map.TryGetRange(id, out XamlSourceRange range) && range == templateRange &&
+            document.Find(id) is { IsTemplate: true })
+        {
+            return new SetDataTypeCommand(type, assemblyName, id);
+        }
+
+        return Locate(xaml, document, map, templateRange) is { } found
+            ? new SetTemplateDataTypeCommand(found.OwnerId, found.FragmentIndex, found.Path, type, assemblyName)
+            : null;
     }
 
     /// <summary>

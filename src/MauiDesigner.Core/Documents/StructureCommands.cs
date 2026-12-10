@@ -36,6 +36,11 @@ public sealed record WrapElementsCommand(IReadOnlyList<ElementId> ElementIds, De
             throw new InvalidOperationException("Only elements with the same parent can be wrapped together.");
         }
 
+        if (wrapped.Any(node => node.IsTemplate))
+        {
+            throw new InvalidOperationException("A DataTemplate cannot be wrapped; wrap its content instead.");
+        }
+
         DesignerNode first = wrapped[0];
         RectD? area = Union(wrapped.Select(node => node.Bounds));
         // In an AbsoluteLayout the elements keep their positions, now relative to it.
@@ -99,6 +104,11 @@ public sealed record UnwrapElementCommand(ElementId ContainerId) : IDocumentComm
         if (container.Children.Length == 0)
         {
             throw new InvalidOperationException("The element has no children to unwrap.");
+        }
+
+        if (container.IsTemplate || container.Children.Any(child => child.IsTemplate))
+        {
+            throw new InvalidOperationException("An item template's DataTemplate cannot be unwrapped.");
         }
 
         if (container.Children.Length > 1 && container.ParentPropertyName is not null)
