@@ -37,6 +37,9 @@ public sealed record DesignerNode
 
     public string? ParentPropertyName { get; init; }
 
+    /// <summary>Whether this is a <c>DataTemplate</c> set as a template property (<see cref="DataTemplates"/>).</summary>
+    public bool IsTemplate => DataTemplates.IsTemplate(ControlType);
+
     public DesignerNode? Find(ElementId id)
     {
         if (Id == id)

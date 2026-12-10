@@ -67,7 +67,7 @@ public sealed class PreviewDocumentRenderer
             return CreatePlaceholder(node, GetReason(exception));
         }
 
-        foreach (DesignerNode childNode in node.Children)
+        foreach (DesignerNode childNode in node.Children.Where(child => !child.IsTemplate))
         {
             View child = Build(childNode);
             try

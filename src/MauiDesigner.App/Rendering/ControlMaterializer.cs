@@ -273,7 +273,8 @@ public sealed class ControlMaterializer
             ILayoutAdapter? layoutAdapter = descriptor.AcceptsChildren
                 ? _layoutAdapters.Resolve(descriptor)
                 : null;
-            foreach (DesignerNode childNode in node.Children)
+            // Item templates are not views; an items view shows its item template as a sample item.
+            foreach (DesignerNode childNode in node.Children.Where(child => !child.IsTemplate))
             {
                 View child = Build(childNode, isRoot: false);
                 if (childNode.ParentPropertyName is string propertyName)
@@ -286,6 +287,7 @@ public sealed class ControlMaterializer
                 }
             }
 
+            ShowItemTemplateSample(view, node);
             EnsureDesignSize(view, descriptor);
             if (layoutAdapter is not null)
             {
@@ -885,6 +887,39 @@ public sealed class ControlMaterializer
         not AccessViolationException and
         not AppDomainUnloadedException and
         not BadImageFormatException;
+
+    /// <summary>
+    /// Shows the item template of an items view (docs/mvvm.md, M4) as one sample item, whose
+    /// elements are selected and edited like others. The canvas does not evaluate bindings, so the
+    /// items view gets a placeholder item when it has none.
+    /// </summary>
+    private void ShowItemTemplateSample(View view, DesignerNode node)
+    {
+        if (view is not ItemsView itemsView ||
+            node.Children.FirstOrDefault(child => child.IsTemplate && child.ParentPropertyName == nameof(ItemsView.ItemTemplate))
+                is not { Children: [DesignerNode content] })
+        {
+            return;
+        }
+
+        View sample = Build(content, isRoot: false);
+        itemsView.ItemTemplate = new DataTemplate(() =>
+        {
+            // A cell the items view creates again takes the one sample over.
+            if (sample.Parent is ContentView previous)
+            {
+                previous.Content = null;
+            }
+
+            return new ContentView { Content = sample };
+        });
+        itemsView.ItemsSource ??= new object[] { new() };
+        itemsView.InputTransparent = false;
+        if (itemsView is SelectableItemsView selectable)
+        {
+            selectable.SelectionMode = SelectionMode.None;
+        }
+    }
 
     private static void SetVisualProperty(View parent, string propertyName, View child)
     {

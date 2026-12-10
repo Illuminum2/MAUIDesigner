@@ -140,11 +140,11 @@ public sealed class BindingEditingTests
             candidate => candidate.Code == BindingDiagnosticCode.TemplateWithoutDataType);
         XamlSourceMap map = XamlSourceMap.Create(xaml, document, _resolver)!;
 
-        var location = SetTemplateDataTypeCommand.Locate(xaml, document, map, diagnostic.ElementRange);
+        IDocumentCommand? command = SetTemplateDataTypeCommand.For(xaml, document, map, diagnostic.ElementRange, diagnostic.SuggestedDataType!, null);
 
-        Assert.NotNull(location);
-        (ElementId owner, int fragment, var path) = location.Value;
-        DesignerDocument fixedDocument = new SetTemplateDataTypeCommand(owner, fragment, path, diagnostic.SuggestedDataType!).Apply(document);
+        // The template is a node, so the fix sets the node's x:DataType.
+        Assert.IsType<SetDataTypeCommand>(command);
+        DesignerDocument fixedDocument = command.Apply(document);
         string written = _writer.Write(fixedDocument, xaml, document, _resolver);
         Assert.Equal(
             TemplatePage(dataType: true).Replace(
@@ -158,6 +158,31 @@ public sealed class BindingEditingTests
         Assert.DoesNotContain(
             new BindingAnalyzer(_types).Analyze(written).Diagnostics,
             candidate => candidate.Code == BindingDiagnosticCode.TemplateWithoutDataType);
+    }
+
+    [Fact]
+    public void The_template_quick_fix_also_writes_into_a_template_kept_as_markup()
+    {
+        // A template whose content the designer cannot read as an element stays preserved markup.
+        string xaml = TemplatePage(dataType: false).Replace("<Label", "<ViewCell", StringComparison.Ordinal);
+        DesignerDocument document = Read(xaml);
+        BindingDiagnostic diagnostic = Assert.Single(
+            new BindingAnalyzer(_types).Analyze(xaml).Diagnostics,
+            candidate => candidate.Code == BindingDiagnosticCode.TemplateWithoutDataType);
+        XamlSourceMap map = XamlSourceMap.Create(xaml, document, _resolver)!;
+
+        IDocumentCommand? command = SetTemplateDataTypeCommand.For(xaml, document, map, diagnostic.ElementRange, diagnostic.SuggestedDataType!, null);
+
+        Assert.IsType<SetTemplateDataTypeCommand>(command);
+        Assert.Equal(
+            TemplatePage(dataType: true).Replace("<Label", "<ViewCell", StringComparison.Ordinal).Replace(
+                """xmlns:vm="clr-namespace:Contoso.App.ViewModels">""",
+                """
+                xmlns:vm="clr-namespace:Contoso.App.ViewModels"
+                             xmlns:models="clr-namespace:Contoso.App.Models">
+                """,
+                StringComparison.Ordinal),
+            _writer.Write(command.Apply(document), xaml, document, _resolver));
     }
 
     [Fact]
