@@ -564,6 +564,15 @@ public sealed class DesignerWorkspace
         ClearDropTarget();
     }
 
+    /// <summary>Shows another file's document, with a fresh undo history.</summary>
+    public void OpenDocument(DesignerDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        Session.Reset(document);
+        Select(document.Root.Id);
+        ClearDropTarget();
+    }
+
     private ElementId ResolveInsertionParent()
     {
         if (TryResolveInsertionParent(1, out ElementId parentId))

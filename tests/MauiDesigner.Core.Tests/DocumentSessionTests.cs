@@ -40,6 +40,27 @@ public sealed class DocumentSessionTests
     }
 
     [Fact]
+    public void Reset_replaces_the_document_and_forgets_the_history()
+    {
+        var session = new DocumentSession(DesignerDocument.Create(GridType));
+        session.Execute(new AddElementCommand(new ElementId("root"), new DesignerNode(new ElementId("label-1"), LabelType)));
+        session.Undo();
+        session.Redo();
+        session.Execute(new SetPropertyCommand(new ElementId("label-1"), "Text", DesignerValue.Literal("Hello")));
+        session.Undo();
+        DesignerDocument opened = DesignerDocument.Create(LabelType);
+        DocumentChangedEventArgs? changed = null;
+        session.Changed += (_, e) => changed = e;
+
+        session.Reset(opened);
+
+        Assert.Same(opened, session.Current);
+        Assert.Same(opened, changed?.Document);
+        Assert.False(session.CanUndo);
+        Assert.False(session.CanRedo);
+    }
+
+    [Fact]
     public void Reparent_preserves_subtree_and_prevents_cycles()
     {
         var session = new DocumentSession(DesignerDocument.Create(GridType));

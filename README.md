@@ -66,7 +66,8 @@ compiles the designer's WinUI code and its Windows-only tests without running th
 
 macOS output: `src/MauiDesigner.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app`
 (executable `Contents/MacOS/MauiDesigner`). Windows output: `MauiDesigner.exe`. Run it
-directly to use it standalone. Details, the command line and the changes from the original
+directly to use it standalone, optionally with a `.xaml` file to open; it then opens, saves
+and watches the file itself. Details, the command line and the changes from the original
 designer: [`docs/designer.md`](docs/designer.md).
 
 End-to-end check against the built designer (macOS; starts the designer, drives it over

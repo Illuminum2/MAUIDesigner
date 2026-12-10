@@ -14,6 +14,8 @@ namespace MauiDesigner.App;
 // property views, and source navigation.
 public partial class MainPage
 {
+    // Whether the document owner's text is loaded: the IDE host's, or in standalone mode the
+    // open file's (MainPage.File.cs). Until then designer edits are not handed to it.
     private bool _hostDocumentLoaded;
     private bool _loadingHostDocument;
 
@@ -53,7 +55,7 @@ public partial class MainPage
     {
         if (_hostDocumentLoaded)
         {
-            _hostBridge.SendDocumentChanged(xaml);
+            DocumentOwner?.SendDocumentChanged(xaml);
             RevealSelectionInSource();
         }
     }
@@ -62,7 +64,7 @@ public partial class MainPage
     {
         if (_hostDocumentLoaded)
         {
-            _hostBridge.SendDocumentChanged(xaml);
+            DocumentOwner?.SendDocumentChanged(xaml);
         }
     }
 
@@ -74,7 +76,7 @@ public partial class MainPage
         {
             XamlDiagnostic diagnostic = result.Diagnostics.First();
             _xaml.ShowError(diagnostic.Message);
-            _hostBridge.SendError(diagnostic.Line is null
+            ReportHostedError(diagnostic.Line is null
                 ? $"The XAML could not be loaded: {diagnostic.Message}"
                 : $"The XAML could not be loaded (line {diagnostic.Line}, column {diagnostic.Column}): {diagnostic.Message}");
             return;
@@ -85,7 +87,7 @@ public partial class MainPage
         {
             _workspace.ReplaceDocument(result.Document);
             _hostDocumentLoaded = true;
-            _xaml.ShowLoaded(xaml, "Connected to the IDE");
+            _xaml.ShowLoaded(xaml, _hostBridge.IsHosted ? "Connected to the IDE" : "Reloaded from the file");
         }
         finally
         {

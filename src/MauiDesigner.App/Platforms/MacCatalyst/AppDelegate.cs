@@ -1,4 +1,5 @@
 ﻿using Foundation;
+using MauiDesigner.App.Hosting;
 using ObjCRuntime;
 using UIKit;
 
@@ -7,6 +8,12 @@ namespace MauiDesigner.App;
 [Register("AppDelegate")]
 public class AppDelegate : MauiUIApplicationDelegate
 {
+	// The File menu's actions are the app delegate's, so they also work while a text field has
+	// focus (DesignerCommandResponder is then out of the responder chain). Each item's property
+	// list is its MainPage.ExecuteFileCommand command, or the path for Open Recent.
+	private const string FileCommandSelector = "designerFileCommand:";
+	private const string OpenRecentSelector = "designerOpenRecent:";
+
 	protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
 
 	public override void BuildMenu(IUIMenuBuilder builder)
@@ -37,7 +44,85 @@ public class AppDelegate : MauiUIApplicationDelegate
 		builder.InsertSiblingMenuAfter(
 			UIMenu.Create("Design", MenuElements(DesignerCommandResponder.DesignCommands)),
 			UIMenuIdentifier.Edit.GetConstant()!);
+
+		// Standalone, the designer owns the file (docs/designer.md, "Standalone mode"); hosted,
+		// the IDE does. Close and Quit ask about unsaved changes first; both quit, since the
+		// designer has one document window.
+		if (!HostedDesignerBridge.FromCommandLine(Environment.GetCommandLineArgs()).IsHosted)
+		{
+			builder.InsertChildMenuAtStart(
+				Inline(
+					FileCommand("Open…", "open", "o", UIKeyModifierFlags.Command),
+					OpenRecentMenu(),
+					FileCommand("Save", "save", "s", UIKeyModifierFlags.Command),
+					FileCommand("Save As…", "saveAs", "s", UIKeyModifierFlags.Command | UIKeyModifierFlags.Shift)),
+				UIMenuIdentifier.File.GetConstant()!);
+			builder.ReplaceMenu(
+				UIMenuIdentifier.Close.GetConstant()!,
+				Inline(FileCommand("Close", "quit", "w", UIKeyModifierFlags.Command)));
+			builder.ReplaceMenu(
+				UIMenuIdentifier.Quit.GetConstant()!,
+				Inline(FileCommand("Quit MAUI Designer", "quit", "q", UIKeyModifierFlags.Command)));
+		}
 	}
+
+	public override void ValidateCommand(UICommand command)
+	{
+		base.ValidateCommand(command);
+		if (command.Action?.Name == FileCommandSelector &&
+			!(MainPage?.CanExecuteFileCommand(PropertyListOf(command) ?? string.Empty) ?? false))
+		{
+			command.Attributes |= UIMenuElementAttributes.Disabled;
+		}
+	}
+
+	[Export(FileCommandSelector)]
+	public void DesignerFileCommand(NSObject? sender)
+	{
+		if (PropertyListOf(sender) is string command)
+		{
+			MainPage?.ExecuteFileCommand(command);
+		}
+	}
+
+	[Export(OpenRecentSelector)]
+	public void DesignerOpenRecent(NSObject? sender)
+	{
+		if (PropertyListOf(sender) is string path)
+		{
+			MainPage?.ExecuteFileCommand("openRecent", path);
+		}
+	}
+
+	private static MainPage? MainPage => IPlatformApplication.Current?.Services.GetService(typeof(MainPage)) as MainPage;
+
+	private static string? PropertyListOf(NSObject? sender) => (sender as UICommand)?.PropertyList?.ToString();
+
+	private static UIKeyCommand FileCommand(string title, string command, string input, UIKeyModifierFlags modifiers) =>
+		UIKeyCommand.Create(title, null, new Selector(FileCommandSelector), input, modifiers, new NSString(command));
+
+	// Rebuilt whenever the list changes (MainPage.SaveRecentFiles).
+	private static UIMenu OpenRecentMenu()
+	{
+		IReadOnlyList<string> recent = MainPage.RecentFilePaths;
+		UIMenuElement[] files = recent
+			.Select(path => (UIMenuElement)UICommand.Create(
+				Path.GetFileName(path),
+				null,
+				new Selector(OpenRecentSelector),
+				new NSString(path)))
+			.ToArray();
+		UICommand clear = UICommand.Create("Clear Menu", null, new Selector(FileCommandSelector), new NSString("clearRecent"));
+		if (recent.Count == 0)
+		{
+			clear.Attributes = UIMenuElementAttributes.Disabled;
+		}
+
+		return UIMenu.Create("Open Recent", [Inline(files), clear]);
+	}
+
+	private static UIMenu Inline(params UIMenuElement[] elements) =>
+		UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, elements);
 
 	// Scene Builder's Arrange menu: drawing order, Wrap in, Unwrap and the Grid row and
 	// column commands.
@@ -61,8 +146,7 @@ public class AppDelegate : MauiUIApplicationDelegate
 	}
 
 	/// <summary>A group of items set apart by separators within its menu.</summary>
-	private static UIMenu Section(IEnumerable<DesignerShortcut> shortcuts) =>
-		UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, MenuElements(shortcuts));
+	private static UIMenu Section(IEnumerable<DesignerShortcut> shortcuts) => Inline(MenuElements(shortcuts));
 
 	private static UIMenuElement[] MenuElements(IEnumerable<DesignerShortcut> shortcuts) =>
 		shortcuts.Select(shortcut => shortcut.MenuElement()).ToArray();

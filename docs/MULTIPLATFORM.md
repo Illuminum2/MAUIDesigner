@@ -31,14 +31,15 @@ None of these renders what users ship to their target platforms, and third-party
 
 **Two document owners behind one `DocumentSync` contract:** the existing protocol host, where the IDE owns the text, and a new local-file owner.
 
-**Standalone needs:**
-- Open `.xaml`/`.csproj`, recent files.
+**Standalone needs** (status: done unless marked; details in [`designer.md`](designer.md#standalone-mode)):
+- Open `.xaml` (menu, recent files, command line). Opening a `.csproj`: not done.
 - Save and Save As that keep the encoding, BOM and line endings; dirty state.
 - A file watcher that reloads, or asks when there are unsaved edits.
-- Nearest-`UseMaui` project discovery.
-- In-process manifests from `MauiDesigner.Core`.
-- `build-host`, then relaunch with `--designer-project-host`.
-- A restore prompt when assets are missing.
+- Nearest-`UseMaui` project discovery (`ProjectAssemblyLocator.FindProjectFile`).
+- In-process manifests (`ProjectManifestBuilder` from `MauiDesigner.Host`).
+- `build-host`, then relaunch with `--designer-project-host`: not done.
+- A restore instruction when assets are missing (the command to run, with Copy Command).
+- Not verified by hand yet: the menus, dialogs and prompts, and anything on Windows.
 
 **Hosts:** keep the Rider tool windows, but build new UI in the designer.
 
