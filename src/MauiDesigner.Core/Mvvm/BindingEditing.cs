@@ -129,7 +129,7 @@ public static class PageResources
         XElement? root;
         try
         {
-            root = XDocument.Parse(xaml).Root;
+            root = XamlImplicitNamespaces.Parse(xaml).Root;
         }
         catch (System.Xml.XmlException)
         {

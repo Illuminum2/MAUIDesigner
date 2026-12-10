@@ -1,4 +1,5 @@
 using MauiDesigner.App.Catalog;
+using MauiDesigner.App.Common;
 using MauiDesigner.App.Preview;
 using MauiDesigner.Core.Documents;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +32,7 @@ public sealed class RuntimePreviewTests
         var dispatcher = new RecordingDispatcher();
         var host = new RecordingWindowHost();
         var service = new RuntimePreviewService(
-            new PreviewDocumentRenderer(catalog),
+            new PreviewDocumentRenderer(catalog, new ProjectResources(new DesignerStatus())),
             dispatcher,
             host);
         using var cancellation = new CancellationTokenSource();

@@ -185,7 +185,7 @@ public partial class MainPage
         _file?.Dispose();
         _file = file;
         file.DirtyChanged += (_, _) => UpdateFileState();
-        file.DocumentLoadRequested += (_, xaml) => Dispatcher.Dispatch(() => LoadHostedDocument(xaml));
+        file.DocumentLoadRequested += (_, xaml) => Dispatcher.Dispatch(() => LoadHostedDocument(xaml, undoable: true));
         file.ChangedOnDisk += (_, _) => Dispatcher.Dispatch(() => OnFileChangedOnDisk(file));
         _loadingHostDocument = true;
         try

@@ -1,7 +1,18 @@
 namespace MauiDesigner.Core.Documents;
 
+/// <summary>
+/// The document and its undo history. The history holds designer edits only: a document
+/// that is opened or loaded from the IDE starts a new one (<see cref="Reset"/>), so undo
+/// never goes back past the text that was loaded.
+/// </summary>
 public sealed class DocumentSession
 {
+    /// <summary>The <see cref="DocumentChangedEventArgs.Description"/> of an undo.</summary>
+    public const string UndoDescription = "Undo";
+
+    /// <summary>The <see cref="DocumentChangedEventArgs.Description"/> of a redo.</summary>
+    public const string RedoDescription = "Redo";
+
     private readonly int _historyCapacity;
     private readonly LinkedList<DesignerDocument> _undo = [];
     private readonly Stack<DesignerDocument> _redo = [];
@@ -49,11 +60,11 @@ public sealed class DocumentSession
         _redo.Push(Current);
         Current = _undo.Last.Value;
         _undo.RemoveLast();
-        Changed?.Invoke(this, new DocumentChangedEventArgs(Current, "Undo"));
+        Changed?.Invoke(this, new DocumentChangedEventArgs(Current, UndoDescription));
         return true;
     }
 
-    /// <summary>Starts over with <paramref name="document"/> and no undo or redo history (another file was opened).</summary>
+    /// <summary>Starts over with <paramref name="document"/> and no undo or redo history (a file was opened, or the IDE loaded its text).</summary>
     public void Reset(DesignerDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -73,7 +84,7 @@ public sealed class DocumentSession
 
         PushUndo(Current);
         Current = document;
-        Changed?.Invoke(this, new DocumentChangedEventArgs(Current, "Redo"));
+        Changed?.Invoke(this, new DocumentChangedEventArgs(Current, RedoDescription));
         return true;
     }
 
