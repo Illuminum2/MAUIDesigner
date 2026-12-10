@@ -77,6 +77,13 @@ public sealed class DesignerBindings : IDisposable
         Load(project, null);
     }
 
+    /// <summary>Uses the project of a file opened without a host (docs/designer.md, "Standalone mode").</summary>
+    public void UseProjectFile(string? projectFile)
+    {
+        _started = true;
+        Load(projectFile, null);
+    }
+
     /// <summary>Uses the project the host named; reloads it when the host reports a new build.</summary>
     public void UseHostProject(DesignerProjectInfo project)
     {

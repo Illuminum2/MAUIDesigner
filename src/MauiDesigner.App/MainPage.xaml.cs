@@ -114,6 +114,7 @@ public partial class MainPage : ContentPage
         PublishHierarchySnapshot();
         _hostBridge.Start();
         _bindings.Start();
+        StartStandalone();
         if (_extensionLoader.Diagnostics.Count > 0)
         {
             ReportHostedError(string.Join(Environment.NewLine, _extensionLoader.Diagnostics));

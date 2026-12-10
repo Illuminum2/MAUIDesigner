@@ -41,6 +41,25 @@
                 <ScrollView Grid.Column="1" HorizontalOptions="End" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
                     <HorizontalStackLayout VerticalOptions="Center" Spacing="6">
                         <Button
+                            x:Name="OpenButton"
+                            AutomationId="toolbar-open"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_open.png"
+                            Clicked="OnOpenClicked"
+                            SemanticProperties.Description="Open a XAML file"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="Open" />
+                        <Button
+                            x:Name="SaveButton"
+                            AutomationId="toolbar-save"
+                            ContentLayout="Left,6"
+                            ImageSource="toolbar_save.png"
+                            Clicked="OnSaveClicked"
+                            SemanticProperties.Description="Save the XAML file"
+                            Style="{StaticResource ToolbarButton}"
+                            Text="Save" />
+                        <BoxView x:Name="FileToolbarSeparator" Margin="3,9" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                        <Button
                             x:Name="UndoButton"
                             AutomationId="toolbar-undo"
                             ContentLayout="Left,6"

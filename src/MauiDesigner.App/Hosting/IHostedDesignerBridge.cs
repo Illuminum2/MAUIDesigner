@@ -1,9 +1,11 @@
+using MauiDesigner.Core.Documents;
 using MauiDesigner.Host.Manifests;
 using MauiDesigner.Host.Protocol;
 
 namespace MauiDesigner.App.Hosting;
 
-public interface IHostedDesignerBridge : IDisposable
+/// <summary>The IDE host side (docs/PROTOCOL.md); the document owner when the designer is hosted.</summary>
+public interface IHostedDesignerBridge : IDocumentSync, IDisposable
 {
     bool IsHosted { get; }
 
@@ -12,8 +14,6 @@ public interface IHostedDesignerBridge : IDisposable
 
     /// <summary>The project the document belongs to (<c>--designer-project</c>), if given.</summary>
     string? ProjectPath { get; }
-
-    event EventHandler<string>? DocumentLoadRequested;
 
     event EventHandler<string>? CloseRequested;
 
@@ -29,8 +29,6 @@ public interface IHostedDesignerBridge : IDisposable
     event EventHandler<DesignerProjectInfo>? ProjectInfoReceived;
 
     void Start();
-
-    void SendDocumentChanged(string xaml);
 
     void SendTextInputFocusChanged(bool textInputFocused);
 

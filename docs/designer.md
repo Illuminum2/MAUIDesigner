@@ -36,7 +36,9 @@ Output (Debug, Apple Silicon):
 (the executable is again `Contents/MacOS/MauiDesigner`). It takes about 2.5 minutes.
 Note the space in the bundle name: .NET 10 names Mac bundles after `ApplicationTitle`.
 
-Run it standalone by starting the executable. To run it the way an IDE does, start the
+Run it standalone by starting the executable, optionally with a XAML file
+(`MauiDesigner /abs/path/Page.xaml [--designer-project /abs/App.csproj]`; see
+[Standalone mode](#standalone-mode)). To run it the way an IDE does, start the
 executable directly (not with `open`) and pass the arguments from `docs/PROTOCOL.md`:
 
 ```sh
@@ -186,11 +188,54 @@ Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would othe
 | `MainPage.xaml(.cs)` | The shell: places the panes and keeps them in step with the document and selection (render batching, busy overlay). It also runs the toolbar commands and resizes the sidebars. |
 | `MainPage.Hosting.cs` | The IDE side ([`PROTOCOL.md`](PROTOCOL.md)): document load and close, host commands, the toolbox, hierarchy and selection snapshots, and source navigation |
 | `MainPage.Keyboard.cs` | Shortcuts: WinUI accelerators on Windows, the menu responder on macOS |
+| `MainPage.File.cs` | Standalone mode: open, save, the edited marker, changes on disk, the file's project ([Standalone mode](#standalone-mode)) |
 | `Panes/` | `LibraryPane`, `HierarchyPane`, `InspectorPane`, `CanvasPane` and `XamlPane`, each a XAML `ContentView` created by dependency injection |
 | `Controls/PaneSection`, `PaneStack` | Collapsible titled sections, and the stack (or accordion) that shares the height among them |
 | `PropertyEditing/InspectorProperties` | Which properties are editable, plus their order, group and section. Used by the inspector and the IDE property snapshots alike |
 | `PropertyEditing/PropertyCommitter` | Validates a property value and applies it as one undoable change |
 | `Common/DesignerStatus` | The status bar message that any pane can set |
+
+## Standalone mode
+
+The XAML text has one of two owners behind one contract, `IDocumentSync` (Core): the IDE
+host, which owns the editor's text (`IHostedDesignerBridge`), or, without a host, a file on
+disk (`XamlFileDocument`, Core). The shell hands each designer edit to the owner and loads
+the text the owner sends back (the host's `document.load`, or the file after it changed on
+disk). Everything below applies only without a host.
+
+- **Open.** File > Open… (⌘O, Ctrl+O), File > Open Recent (ten files, preference
+  `designer.recentFiles`), the toolbar's Open, or a path on the command line: the first
+  argument ending in `.xaml`, so `--designer-file` also works without a host. A file that
+  cannot be read or is not valid XAML leaves the open document as it was. Opening starts a
+  new undo history (`DocumentSession.Reset`).
+- **Save.** File > Save (⌘S, Ctrl+S, the toolbar's Save) and Save As… (⇧⌘S, Ctrl+Shift+S;
+  the CommunityToolkit `FileSaver` dialog). These work while a text field has focus, and
+  save XAML typed in the XAML panel even before it is applied. A save writes the file in
+  the encoding, byte order mark and line endings it was read with (`TextFileFormat`):
+  UTF-8 with or without a byte order mark, UTF-16 and UTF-32 with one, and UTF-16 without
+  one; other files are refused rather than damaged. A file with one kind of line ending
+  keeps it even when the XAML panel hands back another; a file with mixed line endings
+  keeps the text's. Only what an edit touched changes, since the formatting-preserving
+  writer patches the file's own text.
+- **Unsaved changes.** The title ends in "— Edited", and on macOS the close button shows the
+  edited dot and the title bar the file's icon. Opening another file, File > Close (⌘W), Quit
+  (⌘Q) and, on Windows, closing the window ask whether to save (Save, Don't Save, Cancel).
+  Close quits, as the designer has one document window.
+- **Changes on disk.** The file's folder is watched, so editors that save by renaming a new
+  file over the old one are seen too. A change reloads the file when there are no unsaved
+  edits (as an undoable change); otherwise the designer asks: Reload from Disk or Keep My
+  Changes (then a save overwrites the file). A deleted file counts as unsaved.
+- **Project.** The nearest `.csproj` above the file (`ProjectAssemblyLocator.FindProjectFile`,
+  the rule the hosts use), or `--designer-project` for the command-line file. It goes to the
+  Bindings inspector as `--designer-project` does ([`mvvm.md`](mvvm.md)), and its controls are
+  loaded in process from its restored packages (`ProjectManifestBuilder`, as the Visual Studio
+  host does), once per project and process. Without `obj/project.assets.json` the status
+  bar and a dialog give the `dotnet restore` command (with Copy Command); open the file
+  again after restoring.
+- **Menus.** On macOS the items are in the File menu (`AppDelegate`; the app delegate handles
+  them, so they work in every responder state). On Windows the page gets a File menu bar
+  with the same items and their accelerators. Hosted designers show neither, nor the
+  toolbar's Open and Save.
 
 ## Changes from the original designer
 
@@ -244,7 +289,9 @@ Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would othe
   - New **Design** and **Arrange** menus, and additions to Edit and View.
   - Focused text fields come first in the responder chain, so text editing keeps normal
     behaviour. Text focus is reported to the host as `designer.focusChanged`.
-  - File > New Window, File > Print and the Format menu are removed.
+  - File > New Window, File > Print and the Format menu are removed. Standalone, the File
+    menu gets Open, Open Recent, Save and Save As, and Close and Quit ask about unsaved
+    changes ([Standalone mode](#standalone-mode)).
 - **Context menus (Mac).** Canvas elements and hierarchy rows use MAUI `MenuFlyout`
   context flyouts.
 - **Hosted layout (Mac).** macOS cannot embed the window into the IDE, so a hosted
@@ -307,6 +354,14 @@ re-verified with `fake_host.py` (see the top-level README).
 - **Menu shortcuts.** Clicking a toolbox item inserts a control. Edit > Select All and
   Design > Duplicate work through the command responder. The other Edit commands reach
   its validation.
+- **Standalone files** (driven through DevFlow on a copy of `ComplexToolkitPage.xaml` saved
+  as UTF-8 with a byte order mark and CRLF): opened from the command line; inserting a Label
+  set the title to "— Edited", and the toolbar's Save wrote exactly one new line, with CRLF,
+  and kept the byte order mark, then cleared the marker; a change made outside reloaded the
+  canvas; an edit typed into the XAML panel and saved changed exactly the edited line.
+  `samples/SampleApp/MainPage.xaml` showed the restore command while SampleApp was not
+  restored, and after `dotnet restore` loaded its packages' controls (DesignerFixture,
+  Syncfusion) into the library.
 
 ## Known gaps
 
@@ -326,5 +381,16 @@ re-verified with `fake_host.py` (see the top-level README).
   `HandlerNotFoundException`. The original designer behaves the same on every platform.
 - **Native libraries.** Third-party native libraries (`.dylib` from NuGet `runtimes/`) are
   not resolved by the package load context.
+- **Standalone mode, not verified by hand:** the File menu items and their shortcuts, the
+  open and save dialogs, the unsaved-changes and changed-on-disk questions, the macOS edited
+  dot and title bar icon, and the whole Windows side (menu bar, close button). DevFlow can
+  tap MAUI controls but not menus or system dialogs.
+- **Standalone mode on macOS: the window's close button** closes the window without asking
+  about unsaved changes; UIKit gives no way to veto it. ⌘W and ⌘Q ask.
+- **Standalone mode: project-specific hosts.** Project controls are loaded at runtime, like a
+  host without `build-host`: controls whose packages need native code, resources or startup
+  methods do not render as they would in a project host. Building one and relaunching with
+  `--designer-project-host` is not done yet. Loaded controls stay loaded when another
+  project's file is opened.
 - **Not Mac-specific: the canvas device size.** It comes from the designer's presets (default
   Desktop 1024×720).
