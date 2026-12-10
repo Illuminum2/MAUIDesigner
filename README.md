@@ -23,6 +23,7 @@ License: GPL-3.0-only ([`LICENSE.md`](LICENSE.md)).
 | `tests` | .NET tests, the VSIX compile check, fake MAUI assemblies |
 | `samples` | `SampleApp` (a MAUI app with third-party controls and a CommunityToolkit.Mvvm page), fixture control packages, their local feed, a sample page |
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests of the designer |
+| `tools/fake_release_server.py` | Fake GitHub Releases for end-to-end tests of the designer's self-update |
 | `docs` | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`PROTOCOL.md`](docs/PROTOCOL.md), [`designer.md`](docs/designer.md), [`cli.md`](docs/cli.md), [`MULTIPLATFORM.md`](docs/MULTIPLATFORM.md), [`mvvm.md`](docs/mvvm.md), [`protocol-fixtures/`](docs/protocol-fixtures) |
 
 ## Requirements
