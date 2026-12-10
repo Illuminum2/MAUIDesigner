@@ -17,6 +17,13 @@ object ToolWindowIds {
     const val PROPERTIES = "MAUI Properties"
 }
 
+/** What a tool window shows when it has nothing to list: [whenRunning] only while a designer runs. */
+fun emptyStateText(controller: DesignerController?, whenRunning: String): String = when {
+    controller == null -> "Open a MAUI XAML file in the MAUI Designer tab"
+    !controller.isRunning -> "The designer is not running"
+    else -> whenRunning
+}
+
 /** A tool-window panel that re-renders from the active designer's snapshots. */
 interface DesignerStatePanel {
     val component: JComponent

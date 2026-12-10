@@ -14,19 +14,24 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.nameWithoutExtension
 
-/** A resolved tool and where it came from (for the settings page and error messages). */
-data class LocatedTool(val path: Path, val source: String)
+/**
+ * A resolved tool and where it came from (for the settings page and error messages).
+ * [bundledArchive]: [path] is the plugin's designer archive, see [ToolLocator.designerExecutable].
+ */
+data class LocatedTool(val path: Path, val source: String, val bundledArchive: Boolean = false)
 
 /**
  * Finds the designer executable, the manifest CLI and `dotnet`. Pure apart from file
  * system reads, so it is unit-tested.
  *
- * Designer order: explicit setting, `MAUI_DESIGNER_NATIVE_PATH`, then the development root.
+ * Designer order: explicit setting, `MAUI_DESIGNER_NATIVE_PATH`, the designer the plugin
+ * ships ([bundled]), then the development root. CLI order: setting, bundled, development root.
  */
 class ToolLocator(
     private val env: Map<String, String> = System.getenv(),
     private val isWindows: Boolean = System.getProperty("os.name").startsWith("Windows", ignoreCase = true),
     private val isArm64: Boolean = System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" },
+    private val bundled: BundledNative? = null,
 ) {
     fun designerExecutable(configured: String?, developmentRoot: String?): LocatedTool? {
         configured.toPathOrNull()?.let { path ->
@@ -35,6 +40,7 @@ class ToolLocator(
         env[ENV_DESIGNER].toPathOrNull()?.let { path ->
             return resolveExecutable(path)?.let { LocatedTool(it, ENV_DESIGNER) }
         }
+        bundled?.designerArchive()?.let { return LocatedTool(it, BUNDLED, bundledArchive = true) }
         val root = developmentRoot.toPathOrNull() ?: return null
         val bin = root.resolve("src/MauiDesigner.App/bin")
         val candidates = if (isWindows) {
@@ -58,6 +64,7 @@ class ToolLocator(
         configured.toPathOrNull()?.let { path ->
             return path.takeIf { it.isRegularFile() }?.let { LocatedTool(it, "settings") }
         }
+        bundled?.manifestCli()?.let { return LocatedTool(it, BUNDLED) }
         val root = developmentRoot.toPathOrNull() ?: return null
         val bin = root.resolve("src/MauiDesigner.Cli/bin")
         return globDirs(bin, "*", "net10.0")
@@ -85,6 +92,16 @@ class ToolLocator(
             listOfNotNull("/usr/local/share/dotnet/dotnet", env["HOME"]?.let { "$it/.dotnet/dotnet" }, "/opt/homebrew/bin/dotnet")
         }
         return fallbacks.map { Paths.get(it) }.firstOrNull { it.isRegularFile() }?.let { LocatedTool(it, "default location") }
+    }
+
+    /**
+     * The executable of a located designer: [tool] itself, or for the plugin's archive the
+     * designer extracted from it (slow the first time; not on the EDT).
+     */
+    fun designerExecutable(tool: LocatedTool): Path? {
+        if (!tool.bundledArchive) return tool.path
+        val directory = checkNotNull(bundled) { "No bundled designer" }.extractDesigner(tool.path)
+        return resolveExecutable(directory.resolve(if (isWindows) WINDOWS_EXECUTABLE else MAC_BUNDLE))
     }
 
     /** Accepts an executable, or a macOS `.app` bundle resolved to `Contents/MacOS/<name>`. */
@@ -151,6 +168,7 @@ class ToolLocator(
         const val MAC_BUNDLE = "MAUI Designer.app"
         const val WINDOWS_EXECUTABLE = "MauiDesigner.exe"
         const val CLI_ASSEMBLY = "MauiDesigner.Cli.dll"
+        const val BUNDLED = "bundled with the plugin"
 
         /** The checkout the plugin was built from (written by the Gradle build), or empty. */
         val DEFAULT_DEVELOPMENT_ROOT: String =

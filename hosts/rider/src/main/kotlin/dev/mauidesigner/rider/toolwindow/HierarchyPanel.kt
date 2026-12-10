@@ -54,7 +54,6 @@ class HierarchyPanel : DesignerStatePanel {
     init {
         tree.isRootVisible = false
         tree.showsRootHandles = true
-        tree.emptyText.text = "No designer is active"
         tree.cellRenderer = object : ColoredTreeCellRenderer() {
             override fun customizeCellRenderer(
                 tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean,
@@ -108,6 +107,7 @@ class HierarchyPanel : DesignerStatePanel {
 
     override fun refresh(controller: DesignerController?) {
         val newItems = controller?.hierarchy.orEmpty()
+        tree.emptyText.text = emptyStateText(controller, "The page is empty")
         if (controller === this.controller && newItems == items) return
         this.controller = controller
         items = newItems

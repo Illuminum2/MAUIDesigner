@@ -20,6 +20,25 @@ export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
 ./gradlew verifyPlugin              # Plugin Verifier against the local Rider
 ```
 
+### A plugin that works without this checkout
+
+A plain `buildPlugin` finds the designer and manifest CLI in the checkout it was built from
+(the development root). For a plugin to install elsewhere, bundle them:
+
+```sh
+tools/build-native.sh                                   # -> dist/native (run from the repository root)
+cd hosts/rider && ./gradlew buildPlugin -PnativeDist=../../dist/native
+```
+
+`tools/build-native.sh` publishes the CLI to `cli/`, and the Release designer for each
+architecture as `designer-<rid>.zip`: `maccatalyst-arm64` and `maccatalyst-x64` on a Mac
+(`MAUI_DESIGNER_MAC_ARCHS=arm64` builds one), `win-x64` on Windows (Git Bash). For one plugin with
+designers for both systems, run it on both into the same folder (CI does this). `-PnativeDist` also
+works with `runIde`. The plugin unpacks the designer for its machine before the first start, into
+the IDE's system folder (`maui-designer/designer`), and removes earlier versions there. The
+plugin is about 30 MB per designer. The bundled designer is ad-hoc signed, not notarized: Rider's
+plugin downloads are not quarantined, so macOS starts it.
+
 The build compiles against the local Rider at `/Applications/Rider.app`. Override it with
 `-PriderLocalPath=/path/to/Rider.app`; if that path does not exist, Gradle downloads Rider
 `riderVersion` (default `2026.2.1`, see `gradle.properties`). `buildSearchableOptions` is
@@ -30,8 +49,9 @@ disabled so no IDE is started during the build.
 1. `./gradlew buildPlugin`
 2. Rider: **Settings | Plugins | ⚙ | Install Plugin from Disk…** and pick
    `hosts/rider/build/distributions/maui-designer-rider-0.1.0.zip`, then restart Rider.
-3. Build the designer (`src/MauiDesigner.App`) and the manifest CLI (`src/MauiDesigner.Cli`),
-   or point the settings at them (see the top-level README).
+3. Unless the plugin was built with `-PnativeDist`: build the designer (`src/MauiDesigner.App`)
+   and the manifest CLI (`src/MauiDesigner.Cli`), or point the settings at them (see the
+   top-level README).
 4. Open a XAML file of a MAUI project and select the **MAUI Designer** tab at the bottom of the
    editor (next to **Text**).
 
@@ -39,10 +59,10 @@ disabled so no IDE is started during the build.
 
 | Setting | Empty means |
 |---|---|
-| Designer executable | `MAUI_DESIGNER_NATIVE_PATH`, then the development root: `src/MauiDesigner.App/bin/<cfg>/net10.0-maccatalyst/<rid>/MAUI Designer.app` (Windows: `net10.0-windows*/win-*/MauiDesigner.exe`). Debug and the machine's architecture win, then the newest build. A `.app` bundle is resolved to `Contents/MacOS/<CFBundleExecutable>`. |
-| Manifest CLI (.dll) | `src/MauiDesigner.Cli/bin/<cfg>/net10.0/MauiDesigner.Cli.dll` under the development root (Debug first). |
+| Designer executable | `MAUI_DESIGNER_NATIVE_PATH`, then the designer bundled with the plugin, then the development root: `src/MauiDesigner.App/bin/<cfg>/net10.0-maccatalyst/<rid>/MAUI Designer.app` (Windows: `net10.0-windows*/win-*/MauiDesigner.exe`). Debug and the machine's architecture win, then the newest build. A `.app` bundle is resolved to `Contents/MacOS/<CFBundleExecutable>`. |
+| Manifest CLI (.dll) | The CLI bundled with the plugin, then `src/MauiDesigner.Cli/bin/<cfg>/net10.0/MauiDesigner.Cli.dll` under the development root (Debug first). |
 | dotnet | `DOTNET_ROOT`, `PATH`, `/usr/local/share/dotnet/dotnet`, `~/.dotnet/dotnet` (Windows: `C:\Program Files\dotnet\dotnet.exe`). |
-| Development root | Default: the checkout the plugin was built from (written into the plugin by the Gradle build). |
+| Development root | Default: the checkout the plugin was built from (written into the plugin by the Gradle build). Only needed without a bundled designer, or to work on the designer itself. |
 | Bring the designer window to the front when its tab is selected | macOS only, default on. |
 | Show the element selected in the designer in the XAML editor | Default on. |
 | Select the element at the XAML caret in the designer | Default on. |
@@ -57,6 +77,10 @@ designer still starts, with the built-in controls only.
   size, snap/grid/ruler toggles, load custom controls, run preview, *Show Designer Window* on macOS,
   *Restart Designer*), an error banner (designer errors, process exit code with the last stderr
   lines, CLI problems; also in `idea.log`) and a status line with a busy indicator.
+  The crash banner shows the last lines the designer wrote, without stack frames; stderr lines
+  that say nothing about a failure (Debug timings, UIKit notices) go to `idea.log` at debug
+  level only. Closing the designer window is not an error: the tab says so and its button
+  becomes **Start Designer**, and the tool windows say the designer is not running.
   Undo/redo/cut/copy/paste/duplicate/delete follow the designer's selection flags.
   A designer command that fails (a `designer.error` that names the command) shows a balloon
   notification instead of the banner.

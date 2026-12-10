@@ -28,6 +28,7 @@ import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxItem
 import dev.mauidesigner.rider.protocol.WrapContainer
 import dev.mauidesigner.rider.session.DesignerSession
+import dev.mauidesigner.rider.session.DesignerStderr
 import dev.mauidesigner.rider.session.DocumentAccess
 import dev.mauidesigner.rider.session.ManifestCli
 import dev.mauidesigner.rider.session.SessionListener
@@ -68,13 +69,16 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
 
     val isConnected: Boolean get() = session?.state == SessionState.CONNECTED
 
-    val selection: SelectionSnapshot? get() = session?.lastSelection
+    // The snapshots of a designer that is no longer running are stale: the tool windows show
+    // nothing rather than a tree or properties that can no longer be acted on.
+    val selection: SelectionSnapshot? get() = if (isRunning) session?.lastSelection else null
 
-    val hierarchy: List<HierarchyItem> get() = session?.lastHierarchy.orEmpty()
+    val hierarchy: List<HierarchyItem> get() = if (isRunning) session?.lastHierarchy.orEmpty() else emptyList()
 
-    val hierarchyWrapContainers: List<WrapContainer> get() = session?.lastHierarchyWrapContainers.orEmpty()
+    val hierarchyWrapContainers: List<WrapContainer>
+        get() = if (isRunning) session?.lastHierarchyWrapContainers.orEmpty() else emptyList()
 
-    val toolbox: List<ToolboxItem> get() = session?.lastToolbox.orEmpty()
+    val toolbox: List<ToolboxItem> get() = if (isRunning) session?.lastToolbox.orEmpty() else emptyList()
 
     fun onSelected() {
         ActiveDesignerService.getInstance(project).setActive(this)
@@ -125,28 +129,35 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
         val settings = MauiDesignerSettings.getInstance()
         val designer = settings.designer()
         if (designer == null) {
-            val message = "The MAUI Designer executable was not found. Set it in Settings | Tools | MAUI Designer, " +
-                "set MAUI_DESIGNER_NATIVE_PATH, or build src/MauiDesigner.App in the development root."
+            val message = "The MAUI Designer was not found: this build of the plugin does not include one for " +
+                "this system. Set it in Settings | Tools | MAUI Designer, set MAUI_DESIGNER_NATIVE_PATH, " +
+                "or build src/MauiDesigner.App in the development root."
             view.showError(message, settingsLink = true)
             view.setStatus("Designer not found", busy = false)
             MauiNotifications.notify(project, message, NotificationType.ERROR, withSettingsLink = true)
             return
         }
 
-        view.setStatus("Loading project controls…", busy = true)
+        view.setStatus(if (designer.bundledArchive) "Preparing the designer…" else "Loading project controls…", busy = true)
         object : Task.Backgroundable(project, "Preparing MAUI Designer", true) {
             private var result: ManifestCli.Result? = null
             private var manifest: Path? = null
-            private var plan = LaunchPlan(designer.path, projectHost = false, hostFailure = null)
+            /** The designer executable; for the plugin's own copy, once it is unpacked. */
+            private var executable: Path? = null
+            private var plan: LaunchPlan? = null
             private var projectFile: Path? = null
 
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = true
                 projectFile = MauiProjectDetector.findProjectFile(Paths.get(file.path))
+                if (designer.bundledArchive) indicator.text = "Unpacking the MAUI Designer…"
+                val designerExecutable = settings.designerExecutable(designer)
+                    ?: throw IllegalStateException("the MAUI Designer bundled with the plugin is incomplete")
+                executable = designerExecutable
                 manifest = Files.createTempFile("mauid-manifest-", ".json")
                 val computed = computeManifest(indicator, manifest!!)
                 result = computed
-                plan = resolveHost(indicator, designer.path, computed, manifest!!)
+                plan = resolveHost(indicator, designerExecutable, computed, manifest!!)
             }
 
             override fun onSuccess() {
@@ -155,16 +166,24 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
                     manifestPath?.let(Files::deleteIfExists)
                     return
                 }
-                launch(plan, doc, result ?: ManifestCli.Result(ManifestCli.emptyManifest(), null), manifestPath, projectFile)
+                launch(plan!!, doc, result ?: ManifestCli.Result(ManifestCli.emptyManifest(), null), manifestPath, projectFile)
             }
 
             override fun onThrowable(error: Throwable) {
                 LOG.warn("MAUI Designer: preparing the session failed", error)
                 if (disposed) return
+                val designerExecutable = executable
+                if (designerExecutable == null) {
+                    val message = "The MAUI Designer could not be prepared: ${error.message}"
+                    view.showError(message, settingsLink = true)
+                    view.setStatus("Designer not running", busy = false)
+                    MauiNotifications.notify(project, message, NotificationType.ERROR, withSettingsLink = true)
+                    return
+                }
                 val message = "Project controls could not be loaded: ${error.message}"
                 launch(
-                    LaunchPlan(designer.path, projectHost = false, hostFailure = null), doc,
-                    ManifestCli.Result(ManifestCli.emptyManifest(message), message), manifest,
+                    LaunchPlan(designerExecutable, projectHost = false, hostFailure = null), doc,
+                    ManifestCli.Result(ManifestCli.emptyManifest(message), message), manifest, projectFile,
                 )
             }
         }.queue()
@@ -309,7 +328,7 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
                     busy = false,
                 )
                 SessionState.RECONNECTING -> view.setStatus("The designer disconnected. Reconnecting…", busy = true)
-                SessionState.EXITED -> view.setStatus("The designer is not running (${detail.orEmpty()})", busy = false)
+                SessionState.EXITED -> view.setStatus("The designer is not running.", busy = false)
                 SessionState.CLOSED -> Unit
             }
             view.refreshToolbar()
@@ -352,9 +371,16 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
         }
 
         override fun processExited(exitCode: Int, stderrTail: List<String>) {
-            val tail = stderrTail.takeLast(8).joinToString("\n")
+            if (disposed) return
+            // Closing the designer window (or quitting it) is not an error.
+            if (exitCode == 0) {
+                view.setStatus("The designer window was closed.", busy = false)
+                return
+            }
+            val tail = DesignerStderr.summary(stderrTail)
             view.showError(
-                "The MAUI Designer exited with code $exitCode." + if (tail.isEmpty()) "" else "\n$tail",
+                DesignerStderr.exitMessage(exitCode) +
+                    if (tail.isEmpty()) "" else "\nLast output:\n" + tail.joinToString("\n"),
                 settingsLink = false,
             )
         }

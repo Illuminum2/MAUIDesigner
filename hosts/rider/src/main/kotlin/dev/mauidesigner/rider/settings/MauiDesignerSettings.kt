@@ -6,7 +6,13 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.SimplePersistentStateComponent
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
+import com.intellij.ide.plugins.PluginManagerCore
+import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.service
+import com.intellij.openapi.extensions.PluginId
+import com.intellij.openapi.util.SystemInfo
+import com.intellij.util.system.CpuArch
+import java.nio.file.Path
 
 @Service(Service.Level.APP)
 @State(name = "MauiDesignerSettings", storages = [Storage("mauiDesigner.xml")])
@@ -35,7 +41,7 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
         var selectElementAtCaret by property(true)
     }
 
-    private val locator get() = ToolLocator()
+    private val locator get() = ToolLocator(bundled = bundledNative())
 
     fun designer(): LocatedTool? = locator.designerExecutable(state.designerPath, state.developmentRoot)
 
@@ -43,7 +49,22 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
 
     fun dotnet(): LocatedTool? = locator.dotnet(state.dotnetPath)
 
+    /** Resolves a located designer to its executable, extracting the plugin's copy if needed (not on the EDT). */
+    fun designerExecutable(tool: LocatedTool): Path? = locator.designerExecutable(tool)
+
     companion object {
         fun getInstance(): MauiDesignerSettings = service()
+
+        private fun bundledNative(): BundledNative {
+            val pluginPath = PluginManagerCore.getPlugin(PluginId.getId(PLUGIN_ID))?.pluginPath
+            return BundledNative(
+                nativeDir = pluginPath?.resolve("native"),
+                cacheRoot = PathManager.getSystemDir().resolve("maui-designer").resolve("designer"),
+                isWindows = SystemInfo.isWindows,
+                isArm64 = CpuArch.isArm64(),
+            )
+        }
+
+        private const val PLUGIN_ID = "dev.mauidesigner"
     }
 }

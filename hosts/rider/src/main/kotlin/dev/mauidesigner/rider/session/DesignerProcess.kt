@@ -49,14 +49,17 @@ class DesignerProcess private constructor(
             BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
                 try {
                     while (true) {
-                        val line = reader.readLine() ?: break
-                        if (isError) {
+                        val raw = reader.readLine() ?: break
+                        val line = DesignerStderr.clean(raw)
+                        if (isError && !DesignerStderr.isNoise(line)) {
                             synchronized(stderrTail) {
                                 stderrTail.addLast(line)
                                 while (stderrTail.size > STDERR_LINES) stderrTail.removeFirst()
                             }
+                            log.info("MAUI Designer [$name] $line")
+                        } else {
+                            log.debug("MAUI Designer [$name] $line")
                         }
-                        if (isError) log.info("MAUI Designer [$name] $line") else log.debug("MAUI Designer [$name] $line")
                     }
                 } catch (_: Exception) {
                 }

@@ -41,8 +41,9 @@ class DesignerView(private val controller: DesignerController, embeddedDesigner:
     }
     private val banner = JPanel(BorderLayout()).apply { isVisible = false }
     private val toolbar: ActionToolbar
-    private val showWindowButton = JButton("Show Designer Window").apply {
-        addActionListener { controller.showDesignerWindow() }
+    /** "Show Designer Window" while the designer runs, "Start Designer" once it has stopped. */
+    private val showWindowButton = JButton(SHOW_WINDOW).apply {
+        addActionListener { if (controller.isRunning) controller.showDesignerWindow() else controller.restart() }
     }
 
     val component: JComponent
@@ -160,6 +161,7 @@ class DesignerView(private val controller: DesignerController, embeddedDesigner:
 
     fun refreshToolbar() {
         toolbar.updateActionsAsync()
+        showWindowButton.text = if (controller.isRunning) SHOW_WINDOW else "Start Designer"
     }
 
     private fun command(
@@ -203,6 +205,7 @@ class DesignerView(private val controller: DesignerController, embeddedDesigner:
 
     companion object {
         const val TOOLBAR_PLACE = "MauiDesignerToolbar"
+        private const val SHOW_WINDOW = "Show Designer Window"
         private const val MAX_ERRORS = 4
     }
 }

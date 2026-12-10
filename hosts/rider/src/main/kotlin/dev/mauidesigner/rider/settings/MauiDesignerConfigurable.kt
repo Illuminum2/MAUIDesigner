@@ -26,7 +26,7 @@ class MauiDesignerConfigurable : BoundConfigurable("MAUI Designer") {
                         .align(AlignX.FILL)
                         .comment(
                             "An executable or a macOS <code>.app</code> bundle. Empty: " +
-                                "<code>${ToolLocator.ENV_DESIGNER}</code>, then the development root.<br>" +
+                                "<code>${ToolLocator.ENV_DESIGNER}</code>, the designer bundled with the plugin, then the development root.<br>" +
                                 resolved(settings.designer()),
                         )
                 }
@@ -34,7 +34,7 @@ class MauiDesignerConfigurable : BoundConfigurable("MAUI Designer") {
                     textFieldWithBrowseButton(FileChooserDescriptorFactory.createSingleFileDescriptor("dll"))
                         .bindText({ options.manifestCliPath.orEmpty() }, { options.manifestCliPath = it.trim() })
                         .align(AlignX.FILL)
-                        .comment("<code>MauiDesigner.Cli.dll</code>. Empty: the development root.<br>" + resolved(settings.manifestCli()))
+                        .comment("<code>MauiDesigner.Cli.dll</code>. Empty: the CLI bundled with the plugin, then the development root.<br>" + resolved(settings.manifestCli()))
                 }
                 row("dotnet:") {
                     textFieldWithBrowseButton(FileChooserDescriptorFactory.singleFile())
@@ -43,11 +43,12 @@ class MauiDesignerConfigurable : BoundConfigurable("MAUI Designer") {
                         .comment("Empty: <code>PATH</code>, then /usr/local/share/dotnet/dotnet.<br>" + resolved(settings.dotnet()))
                 }
                 row("Development root:") {
+                    // Only needed when working on the designer itself, or with a plugin build without a bundled designer.
                     textFieldWithBrowseButton(FileChooserDescriptorFactory.singleDir())
                         .bindText({ options.developmentRoot.orEmpty() }, { options.developmentRoot = it.trim() })
                         .align(AlignX.FILL)
                         .comment(
-                            "Checkout of the MAUI Designer repository. Searched for " +
+                            "For development: a checkout of the MAUI Designer repository, searched for " +
                                 "<code>src/MauiDesigner.App/bin/*/net10.0-maccatalyst/*/MAUI Designer.app</code> " +
                                 "and <code>src/MauiDesigner.Cli/bin/*/net10.0/MauiDesigner.Cli.dll</code>.",
                         )
