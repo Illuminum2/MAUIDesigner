@@ -56,6 +56,10 @@ jobs:
         working-directory: hosts/rider
     steps:
       - uses: actions/checkout@v4
+      # Rider (downloaded for the build and the Plugin Verifier) does not fit next to the
+      # runner's preinstalled toolchains.
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/dotnet /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -162,6 +166,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Rider (downloaded for the build and the Plugin Verifier) does not fit next to the
+      # runner's preinstalled toolchains.
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/dotnet /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
