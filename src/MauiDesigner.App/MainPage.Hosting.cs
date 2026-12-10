@@ -352,6 +352,13 @@ public partial class MainPage
         }
 
         DesignerNode? selected = _workspace.Session.Current.Find(_workspace.SelectedId);
+        if (selected is { IsTemplate: true })
+        {
+            // An item template has no inspector properties; its x:DataType is set in the Bindings section.
+            _hostBridge.SendSelectionSnapshot(SelectionSnapshot(1, selected.Id.Value, HierarchyProjection.TemplateDisplayName(selected), [], canDelete: true));
+            return;
+        }
+
         if (selected is null ||
             !_catalog.TryGet(selected.ControlType, out ControlDescriptor? descriptor) ||
             descriptor is null)
@@ -454,9 +461,10 @@ public partial class MainPage
                 {
                     ElementId = node.Id.Value,
                     ParentElementId = parent?.Id.Value,
-                    DisplayName = _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor)
-                        ? descriptor?.DisplayName ?? node.ControlType.XamlName
-                        : node.ControlType.XamlName,
+                    DisplayName = node.IsTemplate ? HierarchyProjection.TemplateDisplayName(node)
+                        : _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor)
+                            ? descriptor?.DisplayName ?? node.ControlType.XamlName
+                            : node.ControlType.XamlName,
                     Name = node.Properties.GetValueOrDefault("x:Name")?.Text,
                     Depth = item.Depth,
                     ChildCount = node.Children.Length,

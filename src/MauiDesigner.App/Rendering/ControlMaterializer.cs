@@ -273,7 +273,8 @@ public sealed class ControlMaterializer
             ILayoutAdapter? layoutAdapter = descriptor.AcceptsChildren
                 ? _layoutAdapters.Resolve(descriptor)
                 : null;
-            foreach (DesignerNode childNode in node.Children)
+            // Item templates are not views; they are edited in the hierarchy and inspector.
+            foreach (DesignerNode childNode in node.Children.Where(child => !child.IsTemplate))
             {
                 View child = Build(childNode, isRoot: false);
                 if (childNode.ParentPropertyName is string propertyName)

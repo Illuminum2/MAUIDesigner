@@ -59,7 +59,9 @@ public partial class InspectorPane
             _editing = null;
         }
 
-        if (selected is null || !_catalog.TryGet(selected.ControlType, out ControlDescriptor? descriptor) || descriptor is null)
+        // An item template has no properties to bind, but shows its item type and its problems.
+        ControlDescriptor? descriptor = null;
+        if (selected is null || (!selected.IsTemplate && (!_catalog.TryGet(selected.ControlType, out descriptor) || descriptor is null)))
         {
             BindingsHost.Add(Note(_workspace.SelectionCount > 1 ? "Select one control to see its bindings." : "Select a control to see its bindings.", "TextMuted"));
             return;
@@ -96,8 +98,9 @@ public partial class InspectorPane
         }
 
         DesignerNode? parent = document.FindParent(selected.Id);
-        IReadOnlyList<BindingTargetProperty> properties = CatalogBindingTargetTypes.BindableProperties(
-            PropertyInspectorDescriptorSource.Compose(descriptor, selected, parent));
+        IReadOnlyList<BindingTargetProperty> properties = descriptor is null
+            ? []
+            : CatalogBindingTargetTypes.BindableProperties(PropertyInspectorDescriptorSource.Compose(descriptor, selected, parent));
         BindingsInspection inspection = BindingsInspection.Create(
             snapshot,
             range,
@@ -254,22 +257,21 @@ public partial class InspectorPane
         XamlSourceRange templateRange,
         ClrTypeName type)
     {
-        var location = SetTemplateDataTypeCommand.Locate(snapshot.Xaml, document, map, templateRange);
-        if (location is not { } found)
-        {
-            _status.ReportCommandFailure("setDataType", "This template cannot be changed here; set its x:DataType in the XAML.");
-            return;
-        }
-
         string? assembly = await _bindings.RunAsync(types => types.AssemblyOf(type));
         if (!ReferenceEquals(document, _workspace.Session.Current))
         {
             return;
         }
 
-        _committer.Execute(
-            new SetTemplateDataTypeCommand(found.OwnerId, found.FragmentIndex, found.Path, type, assembly == snapshot.ProjectAssemblyName ? null : assembly),
-            "setDataType");
+        IDocumentCommand? command = SetTemplateDataTypeCommand.For(
+            snapshot.Xaml, document, map, templateRange, type, assembly == snapshot.ProjectAssemblyName ? null : assembly);
+        if (command is null)
+        {
+            _status.ReportCommandFailure("setDataType", "This template cannot be changed here; set its x:DataType in the XAML.");
+            return;
+        }
+
+        _committer.Execute(command, "setDataType");
     }
 
     private View CommandRow(ElementId elementId, CommandBindingRow command)

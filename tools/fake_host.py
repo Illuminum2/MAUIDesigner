@@ -39,6 +39,7 @@ DEVFLOW_PORT = int(os.environ.get("FAKE_HOST_DEVFLOW_PORT", "9323"))
 DEVFLOW_SCREENSHOT_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/screenshot"
 DEVFLOW_TREE_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/tree"
 DEVFLOW_TAP_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/actions/tap"
+DEVFLOW_FILL_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/actions/fill"
 DEVFLOW_LEASE_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/agent/lease"
 DEVFLOW_WRITER = "fake_host"
 
@@ -371,6 +372,16 @@ def devflow_lease(action):
 def devflow_tap(automation_id):
     """Taps an element. The agent refuses (409) while its last tree capture is stale, so this
     recaptures and retries; returns False when another DevFlow session holds the mutation lease."""
+    return devflow_action(DEVFLOW_TAP_URL, {"elementId": automation_id})
+
+
+def devflow_fill(automation_id, text):
+    """Types text into an entry, like devflow_tap."""
+    return devflow_action(DEVFLOW_FILL_URL, {"elementId": automation_id, "text": text})
+
+
+def devflow_action(url, body):
+    automation_id = body["elementId"]
     for attempt in range(10):
         try:
             devflow_tree()
@@ -380,16 +391,16 @@ def devflow_tap(automation_id):
         if not devflow_lease("claim"):
             return False
         try:
-            devflow_post(DEVFLOW_TAP_URL, {"elementId": automation_id})
+            devflow_post(url, body)
             return True
         except urllib.error.HTTPError as error:
             body = error.read().decode("utf-8", "replace")
             if error.code == 409 and '"reason":"lease"' in body:
                 return False
             if error.code != 409 or attempt == 9:
-                raise CheckFailed(f"tapping {automation_id} failed: {error.code} {body[:300]}")
+                raise CheckFailed(f"{url.rsplit('/', 1)[-1]} on {automation_id} failed: {error.code} {body[:300]}")
             time.sleep(0.5)
-    raise CheckFailed(f"tapping {automation_id} failed: the DevFlow agent did not answer")
+    raise CheckFailed(f"{url.rsplit('/', 1)[-1]} on {automation_id} failed: the DevFlow agent did not answer")
 
 
 def bindings_texts(tree):
@@ -424,8 +435,53 @@ def check_bindings(connection, text, file_name):
 
     try:
         check_binding_edits(connection, text, file_name, entry, binding, template)
+        check_template_edits(connection, text)
     finally:
         devflow_lease("release")
+
+
+def check_template_hierarchy(items):
+    """Item templates are hierarchy rows under their items view, with their content below them."""
+    by_id = {item["elementId"]: item for item in items}
+    templates = [item for item in items if item["displayName"].endswith("(DataTemplate)")]
+    check(templates and all(by_id.get(item.get("parentElementId"), {}).get("displayName") == "Collection View"
+                            for item in templates if item["displayName"].startswith("ItemTemplate")),
+          "the hierarchy lists the item template under its CollectionView")
+    check(any(by_id.get(item.get("parentElementId"), {}).get("displayName", "").endswith("(DataTemplate)")
+              for item in items),
+          "the hierarchy lists the template's content under the template")
+
+
+def check_template_edits(connection, text):
+    """Selecting a Label inside the item template, seeing its binding against the template's
+    x:DataType and editing it writes exactly that binding (docs/mvvm.md, open decision 6)."""
+    label = re.search(r'<Label Text="\{Binding Name\}" />', text)
+    check(label and text.rfind("<DataTemplate", 0, label.start()) > 0,
+          "the page has a <Label Text=\"{Binding Name}\" /> in its item template")
+    connection.send({"type": "host.command", "command": "selectAt", "offset": label.start() + 3})
+    connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Label",
+        "selectAt to select the Label in the item template")
+    shown = wait_for_tree(
+        lambda tree: (lambda found: found if "{Binding Name}" in found and any(t.startswith("Product") for t in found)
+                      else None)(bindings_texts(tree)),
+        "the Bindings section to resolve the template Label's binding against the template's x:DataType", 30)
+    check(True, f"the template Label binds to its item type ({' | '.join(shown[:6])})")
+    check(any("string · Name" in t for t in shown), "the binding resolves to Product.Name")
+    if not (devflow_tap("bindings-edit-Text")):
+        print("  skip: another DevFlow session holds the mutation lease, so the template binding is not edited")
+        return
+    wait_for_tree(lambda tree: find_element(tree, "binding-editor-path"), "the binding editor")
+    check(devflow_fill("binding-editor-path", "Price") and devflow_tap("binding-editor-apply"),
+          "the binding editor took the new path")
+    expected = text[:label.start()] + '<Label Text="{Binding Price}" />' + text[label.end():]
+    edited = expect_document_change(connection, "editing the template Label's binding changed only its path",
+                                    lambda xaml: xaml == expected)
+    connection.send({"type": "document.applied", "revision": edited["revision"]})
+    connection.send({"type": "host.command", "command": "undo"})
+    undone = expect_document_change(connection, "undo restored the template Label's binding",
+                                    lambda xaml: xaml == text)
+    connection.send({"type": "document.applied", "revision": undone["revision"]})
 
 
 def check_binding_edits(connection, text, file_name, entry, binding, template):
@@ -452,13 +508,14 @@ def check_binding_edits(connection, text, file_name, entry, binding, template):
         lambda tree: (find_element(tree, "status-binding-problems") or {}).get("isVisible"),
         "the status bar to report the template without x:DataType")
     check(True, "the status bar reports the template without x:DataType")
-    connection.send({"type": "host.command", "command": "selectAt", "offset": untyped.find("<CollectionView") + 3})
+    connection.send({"type": "host.command", "command": "selectAt", "offset": untyped.find("<DataTemplate") + 3})
     connection.expect(
-        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Collection View",
-        "selectAt to select the CollectionView")
+        lambda m: m.get("type") == "designer.selectionChanged"
+        and m["selection"].get("displayName") == "ItemTemplate (DataTemplate)",
+        "selectAt to select the item template")
     wait_for_tree(lambda tree: find_element(tree, "bindings-fix-TemplateWithoutDataType"),
                   "the quick fix for the template")
-    check(True, "the CollectionView offers the quick fix for its item template")
+    check(True, "the item template offers the quick fix for its missing x:DataType")
     if taps and devflow_tap("bindings-fix-TemplateWithoutDataType"):
         fixed = expect_document_change(connection, "the quick fix wrote the template's x:DataType back into the text",
                                        lambda xaml: xaml == text)
@@ -566,6 +623,8 @@ def run(args):
         hierarchies = [m for m in settled if m.get("type") == "designer.hierarchyChanged"]
         check(hierarchies and len(hierarchies[-1]["hierarchyItems"]) > 3,
               "designer.hierarchyChanged describes the loaded page")
+        if "<CollectionView.ItemTemplate>" in xaml:
+            check_template_hierarchy(hierarchies[-1]["hierarchyItems"])
         check(any(m.get("type") == "designer.toolboxChanged" and m["toolboxItems"] for m in settled),
               "designer.toolboxChanged lists toolbox items")
         acknowledge_changes(connection, settled)
