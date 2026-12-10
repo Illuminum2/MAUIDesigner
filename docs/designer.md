@@ -114,7 +114,8 @@ The script is the socket server. It starts the designer, then:
    quick fix. The taps claim the agent's mutation lease as writer `fake_host`; if another
    DevFlow session holds it, the edits are skipped.
 6. Optionally loads project controls: a Windows-targeted manifest must produce
-   `designer.error`; the Mac one must add `FixtureControl`, which it then inserts.
+   `designer.error`; the Mac one must add `FixtureControl`, which it then inserts. With
+   `--project-host` the canvas must show it as a placeholder, since it has no handler.
 7. Drops the connection and checks the reconnect.
 8. Sends `host.activate`.
 9. Sends `host.close` and expects `designer.closed`.
@@ -123,7 +124,8 @@ It prints every message, exits non-zero on any failure, and always kills the des
 
 `screencapture` needs the Screen Recording permission. Without it, the script takes the
 screenshot from the Debug-only DevFlow agent (`/api/v1/ui/screenshot`), which renders
-the designer window itself.
+the designer window itself. The agent listens on port 9323, or on `FAKE_HOST_DEVFLOW_PORT`
+when that is set (for runs side by side).
 
 ## Layout and code structure
 
@@ -278,6 +280,15 @@ Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would othe
   - A corrupt or unreadable startup manifest becomes a diagnostic instead of a crash.
   - The probe mode runs in `Program.Main` before UIKit starts.
   - Nothing assumes a bundle name or `.exe`: the probe relaunches `Environment.ProcessPath`.
+  - **Controls without a working handler (project-host mode).** A project host renders
+    third-party controls for real. Before the canvas or the preview attaches one,
+    `Rendering/DesignerHandlerProbe` creates its handler, measures it and disconnects it
+    again. A control without a registered handler (such as the fixture's bare
+    `FixtureControl : View`, which used to end the process with `HandlerNotFoundException`)
+    or whose handler throws becomes the same design-time placeholder as in a designer
+    without the project's packages, with the reason. XAML, hierarchy and properties are
+    kept. If attaching the canvas still throws, the canvas shows the error instead of
+    ending the process.
 - **DevFlow agent (Debug only).** Standalone it listens on port 9223. A hosted designer
   starts it only when `MAUI_DESIGNER_DEVFLOW_PORT` is set, so several designers (one per
   IDE tab) no longer clash on the port.
@@ -320,10 +331,10 @@ re-verified with `fake_host.py` (see the top-level README).
   designer by PID (`NSRunningApplication`) when the user clicks "Show designer window".
 - **Windows target.** Its C# compiles here (see [Windows compile check](#windows-compile-check)),
   but it has never been built with the WinUI XAML compiler, packaged or run on Windows.
-- **Project-host mode with controls that have no handler.** In this mode (real controls
-  instead of placeholders), a control without a registered MAUI handler (such as the
-  fixture's bare `FixtureControl : View`) crashes the process with
-  `HandlerNotFoundException`. The original designer behaves the same on every platform.
+- **Handler failures after attaching (project-host mode).** The handler probe catches a
+  missing handler and failures while the handler is created, connected and measured. A
+  control that throws later, from UIKit or WinUI callbacks such as arrange or drawing,
+  still ends the process.
 - **Native libraries.** Third-party native libraries (`.dylib` from NuGet `runtimes/`) are
   not resolved by the package load context.
 - **Not Mac-specific: the canvas device size.** It comes from the designer's presets (default

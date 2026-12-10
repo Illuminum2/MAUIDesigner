@@ -197,7 +197,14 @@ def fixture_controls(directory, target):
     }
 
 
-def check_project_controls(connection, directory):
+def check_canvas_text(fragment, description):
+    """Checks through the DevFlow agent (Debug only) that an element's text contains fragment."""
+    wait_for_tree(lambda tree: any(fragment in text for element in tree for text in texts(element)),
+                  description, 15)
+    check(True, description)
+
+
+def check_project_controls(connection, directory, project_host):
     connection.send(fixture_controls(directory, "net10.0-windows10.0.19041.0/win-x64"))
     error = connection.expect(of_type("designer.error"), "designer.error for a Windows manifest", 10)
     check("Mac Catalyst" in error["message"], "a Windows-targeted manifest is rejected with designer.error")
@@ -212,6 +219,10 @@ def check_project_controls(connection, directory):
                      "controlType": "DesignerFixture.Controls.FixtureControl"})
     change = expect_document_change(connection, "inserting the project control changed the document",
                                     lambda text: "FixtureControl" in text)
+    if project_host:
+        # FixtureControl is a bare View without a MAUI handler.
+        check_canvas_text("no MAUI handler is registered for FixtureControl",
+                          "the control without a handler is a design-time placeholder")
     connection.send({"type": "document.applied", "revision": change["revision"]})
     connection.send({"type": "host.command", "command": "undo"})
     undone = expect_document_change(connection, "undo removed the project control",
@@ -619,7 +630,7 @@ def run(args):
             check_bindings(connection, undone["xaml"], xaml_path)
 
         if args.fixture_dir:
-            check_project_controls(connection, args.fixture_dir)
+            check_project_controls(connection, args.fixture_dir, args.project_host)
 
         if args.reconnect:
             connection.close()

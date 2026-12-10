@@ -66,7 +66,25 @@ public partial class CanvasPane : ContentView
     }
 
     /// <summary>Renders the current document.</summary>
-    public void Render() => DesignHost.Content = _materializer.Materialize(_workspace.Session.Current);
+    public void Render()
+    {
+        View content = _materializer.Materialize(_workspace.Session.Current);
+        try
+        {
+            DesignHost.Content = content;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
+        {
+            // Attaching creates the platform views. A control whose handler fails here (and
+            // was not caught by DesignerHandlerProbe) must not end the process.
+            DesignHost.Content = new Label
+            {
+                Text = $"The canvas could not be rendered: {exception.Message}",
+                Margin = 16
+            };
+            _status.Error($"The canvas could not be rendered: {exception.Message}");
+        }
+    }
 
     /// <summary>Centres the canvas on an element and refreshes its selection chrome.</summary>
     public void FocusElement(ElementId elementId)

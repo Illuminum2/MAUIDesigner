@@ -14,19 +14,7 @@ public static class DesignerControlSafetyPolicy
     {
         ArgumentNullException.ThrowIfNull(controlType);
 
-        if (hasProjectResources)
-        {
-            reason = null;
-            return false;
-        }
-
-        if (!string.Equals(
-                controlType.AssemblyName,
-                FrameworkAssemblyName,
-                StringComparison.Ordinal) ||
-            !controlType.FullName.StartsWith(
-                FrameworkTypeNamespace,
-                StringComparison.Ordinal))
+        if (!hasProjectResources && IsThirdParty(controlType))
         {
             reason =
                 "Live preview uses a design-time placeholder because the host " +
@@ -38,4 +26,34 @@ public static class DesignerControlSafetyPolicy
         reason = null;
         return false;
     }
+
+    /// <summary>
+    /// Whether a control must prove that it gets a working handler before the canvas
+    /// attaches it (<see cref="DesignerHandlerProbe"/>): the third-party controls that a
+    /// project host renders for real.
+    /// </summary>
+    public static bool RequiresHandlerProbe(ControlTypeId controlType, bool hasProjectResources)
+    {
+        ArgumentNullException.ThrowIfNull(controlType);
+        return hasProjectResources && IsThirdParty(controlType);
+    }
+
+    /// <summary>
+    /// The placeholder text for a control whose handler is missing (<paramref name="failure"/>
+    /// is null) or failed.
+    /// </summary>
+    public static string HandlerFailureReason(string typeName, string? failure) =>
+        (failure is null
+            ? $"Live preview uses a design-time placeholder because no MAUI handler is registered for {typeName}."
+            : $"Live preview uses a design-time placeholder because the handler of {typeName} failed: {failure.TrimEnd('.')}.") +
+        " XAML, hierarchy, and properties are preserved.";
+
+    private static bool IsThirdParty(ControlTypeId controlType) =>
+        !string.Equals(
+            controlType.AssemblyName,
+            FrameworkAssemblyName,
+            StringComparison.Ordinal) ||
+        !controlType.FullName.StartsWith(
+            FrameworkTypeNamespace,
+            StringComparison.Ordinal);
 }
