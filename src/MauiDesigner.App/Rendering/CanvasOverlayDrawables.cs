@@ -1,3 +1,4 @@
+using MauiDesigner.App.Common;
 using MauiDesigner.App.Viewport;
 using Microsoft.Maui.Graphics;
 
@@ -19,7 +20,7 @@ public sealed class CanvasGridDrawable : IDrawable
             return;
         }
 
-        canvas.StrokeColor = Color.FromArgb("#D9DEE8");
+        canvas.StrokeColor = DesignerPalette.Get("CanvasGridLine");
         canvas.StrokeSize = (float)(1 / _viewport.Zoom);
         for (double x = 0; x <= _viewport.DesignWidth; x += _viewport.GridSize)
         {
@@ -37,7 +38,6 @@ public readonly record struct GridTrackLine(float X1, float Y1, float X2, float 
 
 public sealed class GridTrackOverlayDrawable : IDrawable
 {
-    private static readonly Color TrackColor = Color.FromArgb("#8B5CF6");
     private GridTrackLine[] _lines = [];
     private readonly float[] _dashPattern = new float[2];
     private int _lineCount;
@@ -145,7 +145,7 @@ public sealed class GridTrackOverlayDrawable : IDrawable
         }
 
         canvas.SaveState();
-        canvas.StrokeColor = TrackColor;
+        canvas.StrokeColor = DesignerPalette.Get("SelectionChrome");
         canvas.StrokeSize = _strokeSize;
         canvas.StrokeDashPattern = _dashPattern;
         canvas.StrokeLineCap = LineCap.Round;
@@ -272,7 +272,7 @@ public sealed class CanvasRulerDrawable : IDrawable
         }
 
         canvas.SaveState();
-        canvas.FillColor = Color.FromArgb("#F8FAFC");
+        canvas.FillColor = DesignerPalette.Get("RulerBackground");
         if (drawHorizontal)
         {
             canvas.FillRectangle(horizontalRuler);
@@ -283,9 +283,9 @@ public sealed class CanvasRulerDrawable : IDrawable
             canvas.FillRectangle(verticalRuler);
         }
 
-        canvas.StrokeColor = Color.FromArgb("#CBD5E1");
+        canvas.StrokeColor = DesignerPalette.Get("RulerTick");
         canvas.StrokeSize = 1;
-        canvas.FontColor = Color.FromArgb("#475569");
+        canvas.FontColor = DesignerPalette.Get("RulerText");
         canvas.FontSize = 8;
 
         double majorStep = GetMajorTickStep(_viewport.Zoom);
@@ -363,7 +363,7 @@ public sealed class CanvasRulerDrawable : IDrawable
 
         if (drawHorizontal && drawVertical)
         {
-            canvas.FillColor = Color.FromArgb("#EEF2F7");
+            canvas.FillColor = DesignerPalette.Get("RulerCorner");
             canvas.FillRectangle(
                 verticalRuler.Left,
                 horizontalRuler.Top,

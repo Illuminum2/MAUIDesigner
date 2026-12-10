@@ -55,15 +55,10 @@ public static class PropertyValueText
             string text => text,
             bool flag => flag ? "True" : "False",
             Enum enumValue => enumValue.ToString(),
-            Thickness thickness => Compact(thickness.Left, thickness.Top, thickness.Right, thickness.Bottom),
-            CornerRadius radius => radius.TopLeft == radius.TopRight &&
-                radius.TopLeft == radius.BottomLeft &&
-                radius.TopLeft == radius.BottomRight
-                    ? Number(radius.TopLeft)
-                    : string.Join(",", Number(radius.TopLeft), Number(radius.TopRight),
-                        Number(radius.BottomLeft), Number(radius.BottomRight)),
-            Color color => color.ToArgbHex(includeAlpha: color.Alpha < 1),
-            SolidColorBrush { Color: Color color } => color.ToArgbHex(includeAlpha: color.Alpha < 1),
+            Thickness thickness => BoxValueText.Format(thickness),
+            CornerRadius radius => BoxValueText.Format(radius),
+            Color color => ColorText.Format(color),
+            SolidColorBrush { Color: Color color } => ColorText.Format(color),
             LayoutOptions options => options.Alignment.ToString(),
             GridLength length => Format(length),
             RowDefinitionCollection rows => rows.Count == 0
@@ -86,15 +81,7 @@ public static class PropertyValueText
             _ => Number(length.Value)
         };
 
-    // XAML's Thickness forms: uniform, horizontal,vertical, or left,top,right,bottom.
-    private static string Compact(double left, double top, double right, double bottom) =>
-        left == top && left == right && left == bottom
-            ? Number(left)
-            : left == right && top == bottom
-                ? $"{Number(left)},{Number(top)}"
-                : string.Join(",", Number(left), Number(top), Number(right), Number(bottom));
-
-    private static string Number(double value) => value.ToString(CultureInfo.InvariantCulture);
+    private static string Number(double value) => BoxValueText.Number(value);
 
     private static BindableProperty? FindBindableProperty(Type controlType, string propertyName)
     {

@@ -4,6 +4,7 @@ public enum DesignerStatusKind
 {
     Info,
     Success,
+    Warning,
     Error
 }
 
@@ -28,6 +29,9 @@ public sealed class DesignerStatus
     public void Info(string text) => Show(text, DesignerStatusKind.Info);
 
     public void Success(string text) => Show(text, DesignerStatusKind.Success);
+
+    /// <summary>Something the designer could not show as the app would, such as a missing resource.</summary>
+    public void Warning(string text) => Show(text, DesignerStatusKind.Warning);
 
     public void Error(string text) => Show(text, DesignerStatusKind.Error);
 

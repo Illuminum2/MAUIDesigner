@@ -512,7 +512,7 @@ public sealed class FormattingPreservingXamlWriter
             string inner = indent + _indentUnit;
             foreach (XamlSyntaxFragment fragment in node.PreservedContent)
             {
-                builder.Append(_newline).Append(inner).Append(fragment.Xml);
+                builder.Append(_newline).Append(inner).Append(XamlImplicitNamespaces.RemoveDeclarations(fragment.Xml, _new.ImplicitPrefixes));
             }
 
             foreach (string? groupName in GroupNames(node))
@@ -603,6 +603,11 @@ public sealed class FormattingPreservingXamlWriter
             var additions = new List<(string Name, string Value)>();
             foreach ((string prefix, string uri) in _new.Namespaces.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
+                if (_new.ImplicitPrefixes.Contains(prefix))
+                {
+                    continue;
+                }
+
                 if (_old.Namespaces.TryGetValue(prefix, out string? existing))
                 {
                     if (existing != uri)

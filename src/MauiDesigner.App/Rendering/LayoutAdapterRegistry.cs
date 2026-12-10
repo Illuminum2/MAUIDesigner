@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using MauiDesigner.App.Catalog;
+using MauiDesigner.App.Common;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.Core.Documents;
 using MauiDesigner.Core.Geometry;
@@ -212,7 +213,7 @@ public sealed class LayoutAdapterRegistry
             var indicator = new BoxView
             {
                 InputTransparent = true,
-                Color = Color.FromArgb("#38BDF8"),
+                Color = DesignerPalette.Get("DropTarget"),
                 HeightRequest = parent is HorizontalStackLayout ? -1 : 3,
                 WidthRequest = parent is HorizontalStackLayout ? 3 : -1
             };
@@ -265,8 +266,8 @@ public sealed class LayoutAdapterRegistry
         new()
         {
             InputTransparent = true,
-            BackgroundColor = Color.FromArgb("#3838BDF8"),
-            Stroke = Color.FromArgb("#38BDF8"),
+            BackgroundColor = DesignerPalette.Get("DropTargetFill"),
+            Stroke = DesignerPalette.Get("DropTarget"),
             StrokeThickness = 2,
             ZIndex = int.MaxValue
         };

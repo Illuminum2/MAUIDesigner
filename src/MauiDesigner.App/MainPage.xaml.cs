@@ -24,12 +24,13 @@ namespace MauiDesigner.App;
 /// </summary>
 public partial class MainPage : ContentPage
 {
-    private static readonly IReadOnlyDictionary<DesignerStatusKind, Color> StatusColors =
-        new Dictionary<DesignerStatusKind, Color>
+    private static readonly IReadOnlyDictionary<DesignerStatusKind, string> StatusColorKeys =
+        new Dictionary<DesignerStatusKind, string>
         {
-            [DesignerStatusKind.Info] = Color.FromArgb("#536176"),
-            [DesignerStatusKind.Success] = Color.FromArgb("#16A34A"),
-            [DesignerStatusKind.Error] = Color.FromArgb("#DC2626")
+            [DesignerStatusKind.Info] = "TextSecondary",
+            [DesignerStatusKind.Success] = "Success",
+            [DesignerStatusKind.Warning] = "Warning",
+            [DesignerStatusKind.Error] = "Danger"
         };
 
     private readonly IControlCatalog _catalog;
@@ -48,6 +49,8 @@ public partial class MainPage : ContentPage
     private readonly XamlPane _xaml;
     private readonly DesignerBindings _bindings;
     private readonly DesignerUpdates _updates;
+    private readonly ProjectResources _projectResources;
+    private DateTime? _projectResourcesBuilt;
     private readonly PendingXamlRenderBatch _pendingRender = new();
     private bool _renderScheduled;
     private int _busyOperations;
@@ -73,7 +76,8 @@ public partial class MainPage : ContentPage
         CanvasPane canvas,
         XamlPane xaml,
         DesignerBindings bindings,
-        DesignerUpdates updates)
+        DesignerUpdates updates,
+        ProjectResources projectResources)
     {
         InitializeComponent();
         _catalog = catalog;
@@ -92,6 +96,7 @@ public partial class MainPage : ContentPage
         _xaml = xaml;
         _bindings = bindings;
         _updates = updates;
+        _projectResources = projectResources;
         LibrarySlot.Content = library;
         HierarchySlot.Content = hierarchy;
         CanvasSlot.Content = canvas;
@@ -157,28 +162,44 @@ public partial class MainPage : ContentPage
     private void OnStatusChanged(object? sender, DesignerStatusMessage message)
     {
         StatusLabel.Text = message.Text;
-        StatusLabel.TextColor = StatusColors[message.Kind];
+        StatusLabel.TextColor = DesignerPalette.Get(StatusColorKeys[message.Kind]);
     }
 
     /// <summary>A new binding analysis or project state: the glyphs, the summary and the Bindings section follow.</summary>
     private void OnBindingsChanged(object? sender, EventArgs e)
     {
+        UseProjectResources();
         BindingDiagnostic[] problems = _bindings.Problems(_workspace.Session.Current).Values.SelectMany(found => found).ToArray();
         BindingProblemsLabel.IsVisible = problems.Length > 0;
         if (problems.Length > 0)
         {
             BindingDiagnosticSeverity worst = problems.Max(problem => problem.Severity);
             BindingProblemsLabel.Text = problems.Length == 1 ? "1 binding problem" : $"{problems.Length} binding problems";
-            BindingProblemsLabel.TextColor = worst switch
+            BindingProblemsLabel.TextColor = DesignerPalette.Get(worst switch
             {
-                BindingDiagnosticSeverity.Error => StatusColors[DesignerStatusKind.Error],
-                BindingDiagnosticSeverity.Warning => Color.FromArgb("#B45309"),
-                _ => StatusColors[DesignerStatusKind.Info]
-            };
+                BindingDiagnosticSeverity.Error => "Danger",
+                BindingDiagnosticSeverity.Warning => "Warning",
+                _ => "TextSecondary"
+            });
         }
 
         _hierarchy.Refresh();
         _inspector.RefreshBindings();
+    }
+
+    /// <summary>
+    /// Renders with the resources and images of the document's project (the one the Bindings
+    /// inspector reads), and loads them again after each build, which may have resized images.
+    /// </summary>
+    private void UseProjectResources()
+    {
+        ProjectTypesStatus project = _bindings.Status;
+        bool rebuilt = project.BuiltUtc != _projectResourcesBuilt;
+        _projectResourcesBuilt = project.BuiltUtc;
+        if (_projectResources.UseProject(project.ProjectFile, reload: rebuilt))
+        {
+            RebuildDesigner(suppressXamlWriteback: true);
+        }
     }
 
     /// <summary>Selects the element with the first binding problem and shows its bindings.</summary>
@@ -463,7 +484,12 @@ public partial class MainPage : ContentPage
 
         stopwatch.Stop();
         DesignerPerformance.Report("structural-rematerialization", stopwatch.Elapsed, 50);
-        if (stopwatch.ElapsedMilliseconds >= 100)
+        // A load error stays in the status bar until the XAML loads; resource warnings
+        // stay there rather than the render time.
+        if (!_canvas.IsShowingLoadError
+            && !_projectResources.ReportWarnings()
+            && !_projectResources.HasWarnings
+            && stopwatch.ElapsedMilliseconds >= 100)
         {
             _status.Info($"Rendered in {stopwatch.ElapsedMilliseconds} ms");
         }

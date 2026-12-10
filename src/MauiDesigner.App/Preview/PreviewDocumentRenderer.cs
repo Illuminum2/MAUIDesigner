@@ -8,18 +8,25 @@ namespace MauiDesigner.App.Preview;
 public sealed class PreviewDocumentRenderer
 {
     private readonly IControlCatalog _catalog;
+    private readonly ProjectResources _resources;
     private readonly LayoutAdapterRegistry _layoutAdapters = new();
+    private ResourceDictionary _scope = new();
 
-    public PreviewDocumentRenderer(IControlCatalog catalog)
+    public PreviewDocumentRenderer(IControlCatalog catalog, ProjectResources resources)
     {
         _catalog = catalog;
+        _resources = resources;
     }
 
     public View Materialize(DesignerDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         document.Validate();
-        return Build(document.Root);
+        _scope = _resources.CreateScope(document);
+        View root = Build(document.Root);
+        root.Resources = _scope;
+        _resources.ReportWarnings();
+        return root;
     }
 
     private View Build(DesignerNode node)
@@ -107,27 +114,42 @@ public sealed class PreviewDocumentRenderer
         return view;
     }
 
-    private static void ApplyProperties(
+    private void ApplyProperties(
         View view,
         ControlDescriptor descriptor,
         DesignerNode node)
     {
+        if (!node.Properties.ContainsKey(nameof(VisualElement.Style)))
+        {
+            _resources.ApplyImplicitStyle(view, _scope);
+        }
+
         foreach ((string name, DesignerValue designerValue) in node.Properties)
         {
-            if (!TryGetPreviewText(designerValue, out string text))
-            {
-                continue;
-            }
-
             PropertyDescriptor? propertyDescriptor = descriptor.Properties.FirstOrDefault(
                 property =>
                     string.Equals(property.Name, name, StringComparison.Ordinal) &&
                     !property.IsReadOnly);
-            if (propertyDescriptor is null ||
-                !DesignerValueConverter.TryConvert(
-                    text,
-                    propertyDescriptor.ValueType,
-                    out object? value))
+            if (propertyDescriptor is null)
+            {
+                continue;
+            }
+
+            object? value;
+            if (designerValue.Kind == DesignerValueKind.MarkupExtension &&
+                _resources.TryResolveResource(designerValue.Text, propertyDescriptor.ValueType, _scope, out object? resource))
+            {
+                value = resource;
+            }
+            else if (!TryGetPreviewText(designerValue, out string text))
+            {
+                continue;
+            }
+            else if (typeof(ImageSource).IsAssignableFrom(propertyDescriptor.ValueType) && _resources.ResolveImage(text) is { } image)
+            {
+                value = image;
+            }
+            else if (!DesignerValueConverter.TryConvert(text, propertyDescriptor.ValueType, out value))
             {
                 continue;
             }

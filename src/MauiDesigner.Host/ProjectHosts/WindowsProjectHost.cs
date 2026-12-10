@@ -74,11 +74,12 @@ namespace MauiDesigner.Host.ProjectHosts
             string buildRoot,
             DesignerInstallation designer,
             ProjectControlManifest manifest,
-            string runtimeRoot)
+            string runtimeRoot,
+            IProgress<ProjectHostProgress>? progress)
         {
             var buildOutput = Path.Combine(buildRoot, "bin", "Release", TargetFramework, "win-x64");
             Directory.CreateDirectory(runtimeRoot);
-            LinkRuntimeFiles(designer.AssemblyDirectory, designer.AssemblyDirectory, runtimeRoot);
+            StageRuntimeFiles(designer.AssemblyDirectory, runtimeRoot, TryCreateHardLink, progress);
             File.Copy(
                 Path.Combine(buildOutput, "MauiDesigner.merged.pri"),
                 Path.Combine(runtimeRoot, "MauiDesigner.pri"),
@@ -176,21 +177,59 @@ namespace MauiDesigner.Host.ProjectHosts
             "        MauiDesigner.App.MauiProgram.CreateMauiApp();\r\n" +
             "}\r\n";
 
-        private static void LinkRuntimeFiles(string root, string current, string destinationRoot)
+        /// <summary>
+        /// Puts the designer's files (all but its PRI, which the build replaces) into the host's
+        /// runtime directory: as hard links where <paramref name="tryLink"/> can make them, which
+        /// takes no extra disk space on the same NTFS volume, else as copies. Returns how many of
+        /// each, so a slow first open can be told apart from a slow copy.
+        /// </summary>
+        internal static (int Linked, int Copied) StageRuntimeFiles(
+            string sourceRoot,
+            string destinationRoot,
+            Func<string, string, bool> tryLink,
+            IProgress<ProjectHostProgress>? progress)
+        {
+            var files = RuntimeFiles(sourceRoot, sourceRoot).ToList();
+            int linked = 0, copied = 0;
+            for (var index = 0; index < files.Count; index++)
+            {
+                if (index % 50 == 0)
+                {
+                    progress?.Report(new ProjectHostProgress(
+                        $"Linking the designer runtime ({index} of {files.Count} files)...",
+                        (double)index / files.Count));
+                }
+
+                var file = files[index];
+                var destination = Path.Combine(destinationRoot, file.Substring(sourceRoot.Length).TrimStart(Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                if (tryLink(destination, file))
+                {
+                    linked++;
+                }
+                else
+                {
+                    File.Copy(file, destination, true);
+                    copied++;
+                }
+            }
+
+            progress?.Report(new ProjectHostProgress(
+                copied == 0
+                    ? $"Linked the designer runtime ({files.Count} files)."
+                    : $"Staged the designer runtime ({linked} files linked, {copied} copied).",
+                1));
+            return (linked, copied);
+        }
+
+        private static IEnumerable<string> RuntimeFiles(string root, string current)
         {
             foreach (var file in Directory.EnumerateFiles(current))
             {
                 var relativePath = file.Substring(root.Length).TrimStart(Path.DirectorySeparatorChar);
-                if (relativePath.Equals("MauiDesigner.pri", StringComparison.OrdinalIgnoreCase))
+                if (!relativePath.Equals("MauiDesigner.pri", StringComparison.OrdinalIgnoreCase))
                 {
-                    continue;
-                }
-
-                var destination = Path.Combine(destinationRoot, relativePath);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || !CreateHardLink(destination, file, IntPtr.Zero))
-                {
-                    File.Copy(file, destination, true);
+                    yield return file;
                 }
             }
 
@@ -201,9 +240,17 @@ namespace MauiDesigner.Host.ProjectHosts
                     continue;
                 }
 
-                LinkRuntimeFiles(root, directory, destinationRoot);
+                foreach (var file in RuntimeFiles(root, directory))
+                {
+                    yield return file;
+                }
             }
         }
+
+        /// <summary>A hard link on Windows (the same NTFS volume); <c>false</c> where none can be made.</summary>
+        private static bool TryCreateHardLink(string destination, string existingFile) =>
+            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) &&
+            CreateHardLink(destination, existingFile, IntPtr.Zero);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

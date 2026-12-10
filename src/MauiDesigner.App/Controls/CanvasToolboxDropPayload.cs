@@ -1,6 +1,8 @@
-using System.Text;
+using MauiDesigner.Host.Protocol;
 
 #if WINDOWS
+using System.Runtime.InteropServices;
+
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Streams;
 
@@ -10,37 +12,72 @@ using WindowsDataPackageView =
 
 namespace MauiDesigner.App.Controls;
 
+/// <summary>
+/// Reads an IDE toolbox item dropped on the canvas (<see cref="ToolboxDragPayload"/>).
+/// </summary>
 public static class CanvasToolboxDropPayload
 {
-    public const string DataFormat = "MauiDesigner.ControlType";
+    public const string DataFormat = ToolboxDragPayload.DataFormat;
 
 #if WINDOWS
+    /// <summary>
+    /// Whether the drag may be a toolbox item. Text is accepted too: Visual Studio's custom
+    /// format is listed but often cannot be read from a cross-process OLE drag, while its
+    /// prefixed Unicode text can. Whether the text is a toolbox item is known only on drop.
+    /// </summary>
     public static bool CanRead(WindowsDataPackageView data) =>
-        data.Contains(DataFormat);
+        Contains(data, DataFormat) || Contains(data, StandardDataFormats.Text);
 
+    /// <summary>
+    /// The dropped control type: from the custom format if it can be read, else from the
+    /// prefixed text. Throws <see cref="InvalidDataException"/> naming the formats on offer
+    /// when neither holds a toolbox item.
+    /// </summary>
     public static async Task<string?> ReadControlTypeAsync(
         WindowsDataPackageView data)
     {
-        if (!data.Contains(DataFormat))
+        var failures = new List<string>();
+        if (Contains(data, DataFormat))
         {
-            return null;
+            try
+            {
+                if (await ReadDataAsync(await data.GetDataAsync(DataFormat)) is string controlType)
+                {
+                    return controlType;
+                }
+            }
+            catch (COMException exception)
+            {
+                failures.Add($"{DataFormat}: {exception.Message.Trim()}");
+            }
         }
 
-        object value = await data.GetDataAsync(DataFormat);
-        if (value is string text)
+        if (Contains(data, StandardDataFormats.Text))
         {
-            return Normalize(text);
+            try
+            {
+                if (ParseText(await data.GetTextAsync(), requirePrefix: true) is string controlType)
+                {
+                    return controlType;
+                }
+            }
+            catch (COMException exception)
+            {
+                failures.Add($"{StandardDataFormats.Text}: {exception.Message.Trim()}");
+            }
         }
 
-        if (value is not IRandomAccessStream stream)
-        {
-            return null;
-        }
+        string formats = string.Join(", ", AvailableFormats(data));
+        throw new InvalidDataException(failures.Count > 0
+            ? $"The dropped item could not be read ({string.Join("; ", failures)}). Formats offered: {formats}."
+            : $"The dropped item is not a Toolbox control. Formats offered: {formats}.");
+    }
 
-        if (stream.Size > int.MaxValue)
+    private static async Task<string?> ReadStreamAsync(IRandomAccessStream stream)
+    {
+        if (stream.Size > 64 * 1024)
         {
-            throw new InvalidDataException(
-                "The Toolbox payload is too large.");
+            throw new InvalidDataException("The Toolbox payload is too large.");
         }
 
         using IInputStream input = stream.GetInputStreamAt(0);
@@ -51,28 +88,51 @@ public static class CanvasToolboxDropPayload
         reader.ReadBytes(bytes);
         return ParseUtf8(bytes);
     }
+
+    private static async Task<string?> ReadDataAsync(object value) =>
+        value switch
+        {
+            string text => ParseText(text),
+            IRandomAccessStream stream => await ReadStreamAsync(stream),
+            byte[] bytes => ParseUtf8(bytes),
+            _ => null
+        };
+
+    // Contains and AvailableFormats can fail for a source that went away mid-drag.
+    private static bool Contains(WindowsDataPackageView data, string format)
+    {
+        try
+        {
+            return data.Contains(format);
+        }
+        catch (COMException)
+        {
+            return false;
+        }
+    }
+
+    private static IEnumerable<string> AvailableFormats(WindowsDataPackageView data)
+    {
+        try
+        {
+            return data.AvailableFormats.ToList();
+        }
+        catch (COMException)
+        {
+            return ["(unknown)"];
+        }
+    }
 #endif
 
-    public static string? ParseUtf8(byte[] value) =>
-        Normalize(Encoding.UTF8.GetString(value));
+    public static string? ParseUtf8(byte[] value) => ToolboxDragPayload.DecodeUtf8(value);
 
     /// <summary>
-    /// Reads a plain-text Toolbox payload, used where the host cannot place a custom
-    /// data format on the drag pasteboard (macOS cross-process drags). Accepts either
-    /// <c>MauiDesigner.ControlType:&lt;full type name&gt;</c> or the bare type name.
+    /// Reads a plain-text Toolbox payload: <c>MauiDesigner.ControlType:&lt;full type name&gt;</c>,
+    /// or, unless <paramref name="requirePrefix"/>, the bare type name. macOS hosts use text
+    /// because they cannot put a custom data format on a cross-process drag; on Windows it is
+    /// the fallback for the custom format, and must carry the prefix there, since any dragged
+    /// text arrives in the same format.
     /// </summary>
-    public static string? ParseText(string? value)
-    {
-        string text = value?.Trim() ?? string.Empty;
-        const string prefix = DataFormat + ":";
-        return Normalize(text.StartsWith(prefix, StringComparison.Ordinal)
-            ? text[prefix.Length..]
-            : text);
-    }
-
-    private static string? Normalize(string? value)
-    {
-        string controlType = value?.Trim() ?? string.Empty;
-        return controlType.Length == 0 ? null : controlType;
-    }
+    public static string? ParseText(string? value, bool requirePrefix = false) =>
+        ToolboxDragPayload.DecodeText(value, requirePrefix);
 }

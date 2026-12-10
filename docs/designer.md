@@ -117,7 +117,7 @@ The script is the socket server. It starts the designer, then:
    `selectParent`), and that a failed command's `designer.error` names the command.
    It also selects the page's first Grid and checks the property snapshot (unset `IsVisible`
    and `IsEnabled` with their default `True`, nothing written by selecting); through the
-   DevFlow agent it checks the inspector (the switches show on, dimmed) and taps Padding's
+   DevFlow agent it checks the inspector (the check boxes show on, dimmed) and taps Padding's
    **Reset**, then resets RowSpacing with `setProperty` without a value. Each removes the
    attribute and is undone.
 5. With `--project` (for example `samples/SampleApp/SampleApp.csproj` on
@@ -186,7 +186,7 @@ The window follows Gluon Scene Builder's arrangement:
 
 - **Left column:** **Library** above **Hierarchy**. Both are collapsible sections, and the expanded ones share the height.
 - **Centre:** the canvas, with its toolbar (device size, zoom, fit, 1:1, and the snap, grid and ruler toggles; icons in the style of the main toolbar's). Under it is the selection path (for example "Grid › Border › Label"); click a step to select it.
-- **Right column:** the **Inspector**. Its **Properties** and **Layout** sections form an accordion.
+- **Right column:** the **Inspector**. Its **Properties** and **Bindings** sections form an accordion.
 - **Bottom:** the live XAML panel, toggled from the toolbar, and a status bar for progress and errors.
 
 When the designer is embedded in a Windows IDE tab, only the canvas is shown.
@@ -234,15 +234,32 @@ Scene Builder's shortcuts where the designer has an equivalent, with ⌘ on macO
 
 On macOS they are in the menu bar: Edit (the selection commands), Design (Duplicate, Move Up and Down, Delete Selection, Run Preview), Arrange and View. The Print and Format menus are removed: the designer prints nothing and edits no rich text, and their ⌘P, ⌘+, ⌘-, ⌘U and ⇧⌘[ / ⇧⌘] would collide. The Windows shortcuts are keyboard accelerators (`MainPage.Keyboard.cs`); the arrow keys are handled in `KeyDown`, and only when no list or scroll view used them.
 
-Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would otherwise reach the IDE first and send them as `host.command`s (Visual Studio `NativeDesignerHost.ResolveShortcut`, Rider `ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
+Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would otherwise reach the IDE first and send them as `host.command`s. Visual Studio's key bindings turn Ctrl+Z, Ctrl+Y, Ctrl+X/C/V, Delete and Ctrl+A into its Edit commands, which the designer tab handles (`DesignerPane`'s `IOleCommandTarget`, `DesignerEditCommands`); the rest go through `NativeDesignerHost.ResolveShortcut`, as all of them do in Rider (`ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
+
+The inspector lists the properties in collapsible groups, most useful first: **Common**
+(`x:Name` and the content: Text, Source, ItemsSource...), **Layout** (size requests, Margin,
+Padding, options, Grid placement), **Appearance** (colours, stroke, corner radius, opacity,
+style), **Text** (font, alignment), **Behavior** (IsVisible, IsEnabled, commands) and
+**Other**, which starts collapsed. A table in `InspectorProperties` places the known MAUI
+properties; any other property is placed by its name and type (a `...Color` in Appearance, a
+`...Command` in Behavior) or goes to Other. A filter field narrows the list by name.
+
+Each property is one compact row (name, editor, reset). Booleans are check boxes, short
+choices segmented buttons (LayoutOptions, TextAlignment, FontAttributes as toggles), other
+enums a dropdown. Thickness and CornerRadius take their whole XAML value in one field and
+open a box model with a field per side or corner; colours and brushes have a swatch, a field
+for hex (`#RRGGBB`, `#AARRGGBB`) or a colour name, and a picker with preset colours and hue,
+saturation, value and alpha sliders. Editors write the shortest XAML form (`8`, `8,4` or
+`l,t,r,b`). A value written as markup (`{StaticResource ...}`, a property element) is shown as
+written; **Override** replaces it with the literal editor, and a binding opens in Bindings.
 
 The inspector shows every property with the value it really has. One the XAML does not set
-shows its default, dimmed: a switch or picker at half opacity, a text field with the default as
-its placeholder. One the XAML sets has a bold name and a **Reset** button, which removes the
+shows its default, dimmed: an editor at half opacity, a text field with the default as its
+placeholder. One the XAML sets has a bold name and a reset button (↺), which removes the
 attribute (undoable). Opening the inspector or re-rendering writes nothing; only an edit does,
 and an edit that picks the default still writes it. Clearing a text field also removes the
-attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
-[`PROTOCOL.md`](PROTOCOL.md)).
+attribute. The IDE hosts get the same information (`isSet`, `defaultValue`, `category` is the
+group, [`PROTOCOL.md`](PROTOCOL.md)).
 
 | Code | Role |
 |---|---|
@@ -253,7 +270,8 @@ attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
 | `MainPage.Updates.cs`, `Updates/` | Standalone updates: the checks, the status bar notice, the update panel, the menu items ([Updates](#updates)) |
 | `Panes/` | `LibraryPane`, `HierarchyPane`, `InspectorPane`, `CanvasPane` and `XamlPane`, each a XAML `ContentView` created by dependency injection |
 | `Controls/PaneSection`, `PaneStack` | Collapsible titled sections, and the stack (or accordion) that shares the height among them |
-| `PropertyEditing/InspectorProperties` | Which properties are editable, plus their order, group and section. Used by the inspector and the IDE property snapshots alike |
+| `PropertyEditing/InspectorProperties` | Which properties are editable, plus their group and order. Used by the inspector and the IDE property snapshots alike |
+| `PropertyEditing/PropertyEditorRegistry` and the `*PropertyEditor` files | The inspector's editors; `BoxValueText` and `ColorText` read and write Thickness, CornerRadius and colour text |
 | `PropertyEditing/PropertyCommitter` | Validates a property value and applies it as one undoable change; a null value removes the attribute |
 | `PropertyEditing/PropertyDefaultValues`, `PropertyValueText` | The default an unset property shows, read from a fresh instance of the control (not the canvas, whose controls carry design-time values) or the `BindableProperty` default, as XAML text |
 | `Common/DesignerStatus` | The status bar message that any pane can set |
@@ -430,6 +448,11 @@ relaunched designer is started by `open`, so it has neither environment variable
     `MauiDesigner.ControlType:<full type name>` or a bare type name
     (`CanvasToolboxDropPayload.ParseText`). An IDE toolbox can use this because AWT cannot
     put a custom pasteboard type on a cross-process drag.
+- **Toolbox drops (Windows).** The canvas reads an IDE toolbox item from the
+  `MauiDesigner.ControlType` format if WinUI can read it, else from Unicode text with the
+  `MauiDesigner.ControlType:` prefix (other dragged text is not a toolbox item). Visual
+  Studio's toolbox drag lists the custom format, but WinUI cannot always read it from another
+  process. A drop nothing can be read from reports the formats it offered.
 - **Sidebar resize (Mac).** A UIKit handler for `SidebarResizeHandle`: drag to resize,
   double-click to collapse or expand, and the AppKit resize cursor on hover.
 - **Keyboard shortcuts (Mac).** See [Keyboard shortcuts](#keyboard-shortcuts).
@@ -462,6 +485,28 @@ relaunched designer is started by `open`, so it has neither environment variable
 - **No re-serialization on `manifests.push`.** Loading project controls re-renders but no
   longer writes back the unchanged document. The original sent a reformatted
   `document.changed` whenever `manifests.push` arrived after `document.load`.
+- **Implicit XAML namespaces.** Pages without `xmlns` and `xmlns:x` (.NET 11's `dotnet new maui`:
+  `<ContentPage x:Class="App.MainPage">`) are read with MAUI's implicit default and `x:`
+  namespaces declared (`Core/Xaml/XamlImplicitNamespaces`); the document records them as
+  implicit (`DesignerDocument.ImplicitPrefixes`) and neither writer declares them. The
+  implicit default namespace is read as the MAUI namespace. Not handled: project-level
+  prefixes (`XmlnsPrefix`) and project types in the global namespace without a prefix.
+- **Undo history.** Loading the host's text (`document.load`) or opening a file starts a new
+  history, so undo stops at the loaded text instead of going back to the empty start-up
+  document; a standalone file changed on disk is reloaded as an undoable change. Undo and redo
+  are written by the formatting-preserving writer like any edit, and restore the selection.
+- **The project's resources** (`Preview/ProjectResources`). The canvas and the preview render
+  with the resources of the project's `App.xaml` (the project the Bindings inspector reads),
+  including merged dictionaries such as `Resources/Styles/Colors.xaml` and `Styles.xaml`, and
+  the page's own `<ContentPage.Resources>`: `{StaticResource}`, `{DynamicResource}` (resolved
+  once) and implicit styles apply. Each resource is inflated with MAUI's runtime XAML loader;
+  one that fails (a type of the project's own) is skipped with a warning. The designer's own
+  implicit styles are kept off the page: what they set and the project's style does not is
+  set back to MAUI's default. Images such as `dotnet_bot.png` come from the build's resized
+  PNGs (`obj/<Configuration>/<TFM>[/<RID>]/resizetizer/r/`), else the source file; an SVG
+  the build has not resized yet shows a placeholder. Missing resources and images are
+  warnings in the status bar and on stderr. Resources are reloaded after each build of the
+  project, not when App.xaml is edited without a build.
 - **Formatting-preserving XAML writes** (`src/MauiDesigner.Core/Xaml/FormattingPreservingXamlWriter.cs`,
   all platforms). The original regenerated the whole file on every designer edit: attributes
   sorted onto one line, indentation reset, the XML declaration and entity references

@@ -141,7 +141,7 @@ public sealed record SetTemplateDataTypeCommand(
         ArgumentNullException.ThrowIfNull(xaml);
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(map);
-        XElement root = XDocument.Parse(xaml, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo).Root!;
+        XElement root = XamlImplicitNamespaces.Parse(xaml, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo).Root!;
         var scanner = new XamlSourceScanner(xaml);
         XElement? element = root.DescendantsAndSelf().FirstOrDefault(candidate =>
         {

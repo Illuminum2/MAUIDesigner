@@ -12,6 +12,12 @@ public sealed record DesignerDocument(
             new DesignerNode(new ElementId("root"), rootType),
             ImmutableDictionary<string, string>.Empty.Add(string.Empty, rootType.XamlNamespace));
 
+    /// <summary>
+    /// The prefixes of <see cref="Namespaces"/> that the XAML relies on without declaring them
+    /// (MAUI's implicit namespaces, <c>Xaml.XamlImplicitNamespaces</c>). Writers do not declare them.
+    /// </summary>
+    public ImmutableHashSet<string> ImplicitPrefixes { get; init; } = ImmutableHashSet<string>.Empty;
+
     public DesignerNode? Find(ElementId id) => Root.Find(id);
 
     public DesignerNode? FindParent(ElementId id) => FindParent(Root, id);

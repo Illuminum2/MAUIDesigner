@@ -44,7 +44,7 @@ public sealed class BindingAnalyzer
     public BindingAnalysis Analyze(string xaml)
     {
         ArgumentNullException.ThrowIfNull(xaml);
-        XElement root = XDocument.Parse(xaml, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo).Root
+        XElement root = XamlImplicitNamespaces.Parse(xaml, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo).Root
             ?? throw new System.Xml.XmlException("The XAML document has no root element.");
         PageDataContext context = PageDataContext.Resolve(root, _types);
         var run = new Run(this, new XamlSourceScanner(xaml));

@@ -2,6 +2,7 @@ using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Hosting;
 using MauiDesigner.App.PropertyEditing;
 using MauiDesigner.App.Workspace;
+using MauiDesigner.App.Xaml;
 using MauiDesigner.Core.Documents;
 using MauiDesigner.Core.Xaml;
 using MauiDesigner.Host.Manifests;
@@ -62,20 +63,34 @@ public partial class MainPage
 
     private void OnXamlTextApplied(object? sender, string xaml)
     {
+        ClearLoadError();
         if (_hostDocumentLoaded)
         {
             DocumentOwner?.SendDocumentChanged(xaml);
         }
     }
 
-    private void LoadHostedDocument(string xaml)
+    /// <summary>
+    /// Loads the owner's text. The IDE's text starts a new undo history: undo never goes back
+    /// past it (to the empty start-up document, or to text the IDE's own undo owns). The same
+    /// text again (a reconnect replays it) changes nothing and keeps the history. A file
+    /// changed on disk in standalone mode is reloaded as an undoable change (<paramref name="undoable"/>).
+    /// </summary>
+    private void LoadHostedDocument(string xaml, bool undoable = false)
     {
+        if (_hostDocumentLoaded &&
+            string.Equals(XamlTextIdentity.Normalize(xaml), XamlTextIdentity.Normalize(_xamlWorkspace.Text), StringComparison.Ordinal))
+        {
+            return;
+        }
+
         _hostDocumentLoaded = false;
         XamlReadResult result = _xamlWorkspace.Parse(xaml);
         if (!result.Success || result.Document is null)
         {
             XamlDiagnostic diagnostic = result.Diagnostics.First();
             _xaml.ShowError(diagnostic.Message);
+            _canvas.ShowLoadError(diagnostic);
             ReportHostedError(diagnostic.Line is null
                 ? $"The XAML could not be loaded: {diagnostic.Message}"
                 : $"The XAML could not be loaded (line {diagnostic.Line}, column {diagnostic.Column}): {diagnostic.Message}");
@@ -85,13 +100,32 @@ public partial class MainPage
         _loadingHostDocument = true;
         try
         {
-            _workspace.ReplaceDocument(result.Document);
+            if (undoable)
+            {
+                _workspace.ReplaceDocument(result.Document);
+            }
+            else
+            {
+                _workspace.OpenDocument(result.Document);
+            }
+
             _hostDocumentLoaded = true;
+            ClearLoadError();
             _xaml.ShowLoaded(xaml, _hostBridge.IsHosted ? "Connected to the IDE" : "Reloaded from the file");
         }
         finally
         {
             _loadingHostDocument = false;
+        }
+    }
+
+    // The XAML loaded: the canvas and the status bar stop showing the last load error.
+    private void ClearLoadError()
+    {
+        if (_canvas.IsShowingLoadError)
+        {
+            _canvas.HideLoadError();
+            _status.Info("The XAML loaded");
         }
     }
 

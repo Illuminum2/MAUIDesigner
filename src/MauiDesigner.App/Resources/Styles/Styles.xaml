@@ -27,13 +27,13 @@
         <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
         <Setter Property="BorderColor" Value="{StaticResource Primary}" />
         <Setter Property="BorderWidth" Value="1" />
-        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="CornerRadius" Value="5" />
         <Setter Property="FontFamily" Value="OpenSansSemibold" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="HeightRequest" Value="36" />
-        <Setter Property="MinimumHeightRequest" Value="32" />
-        <Setter Property="MinimumWidthRequest" Value="36" />
-        <Setter Property="Padding" Value="14,0" />
+        <Setter Property="HeightRequest" Value="30" />
+        <Setter Property="MinimumHeightRequest" Value="28" />
+        <Setter Property="MinimumWidthRequest" Value="30" />
+        <Setter Property="Padding" Value="12,0" />
         <Setter Property="TextColor" Value="{StaticResource White}" />
         <Setter Property="VisualStateManager.VisualStateGroups">
             <VisualStateGroupList>
@@ -53,8 +53,7 @@
                     </VisualState>
                     <VisualState x:Name="Focused">
                         <VisualState.Setters>
-                            <Setter Property="BorderColor" Value="{StaticResource AccentBlue}" />
-                            <Setter Property="BorderWidth" Value="2" />
+                            <Setter Property="BorderColor" Value="{StaticResource PrimaryPressed}" />
                         </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Disabled">
@@ -71,44 +70,43 @@
 
     <Style TargetType="Button" BasedOn="{StaticResource BaseButton}" />
 
+    <!-- A secondary button: white with a 1px border, neutral grey under the pointer. -->
     <Style x:Key="ToolbarButton" TargetType="Button">
         <Setter Property="BackgroundColor" Value="{StaticResource Surface}" />
         <Setter Property="BorderColor" Value="{StaticResource Border}" />
         <Setter Property="BorderWidth" Value="1" />
-        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="CornerRadius" Value="5" />
         <Setter Property="FontFamily" Value="OpenSansSemibold" />
         <Setter Property="FontSize" Value="11" />
-        <Setter Property="HeightRequest" Value="32" />
-        <Setter Property="MinimumHeightRequest" Value="32" />
-        <Setter Property="MinimumWidthRequest" Value="34" />
-        <Setter Property="Padding" Value="11,0" />
-        <Setter Property="TextColor" Value="{StaticResource TextSecondary}" />
+        <Setter Property="HeightRequest" Value="30" />
+        <Setter Property="MinimumHeightRequest" Value="28" />
+        <Setter Property="MinimumWidthRequest" Value="30" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
         <Setter Property="VisualStateManager.VisualStateGroups">
             <VisualStateGroupList>
                 <VisualStateGroup x:Name="CommonStates">
                     <VisualState x:Name="Normal" />
                     <VisualState x:Name="PointerOver">
                         <VisualState.Setters>
-                            <Setter Property="BackgroundColor" Value="{StaticResource AccentSoft}" />
-                            <Setter Property="BorderColor" Value="{StaticResource AccentBorder}" />
-                            <Setter Property="TextColor" Value="{StaticResource PrimaryPressed}" />
+                            <Setter Property="BackgroundColor" Value="{StaticResource ControlHover}" />
+                            <Setter Property="BorderColor" Value="{StaticResource BorderStrong}" />
                         </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Pressed">
                         <VisualState.Setters>
-                            <Setter Property="BackgroundColor" Value="#E5DFFD" />
-                            <Setter Property="BorderColor" Value="{StaticResource Primary}" />
+                            <Setter Property="BackgroundColor" Value="{StaticResource ControlPressed}" />
+                            <Setter Property="BorderColor" Value="{StaticResource BorderStrong}" />
                         </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Focused">
                         <VisualState.Setters>
                             <Setter Property="BorderColor" Value="{StaticResource AccentBlue}" />
-                            <Setter Property="BorderWidth" Value="2" />
                         </VisualState.Setters>
                     </VisualState>
                     <VisualState x:Name="Disabled">
                         <VisualState.Setters>
-                            <Setter Property="BackgroundColor" Value="{StaticResource SurfaceMuted}" />
+                            <Setter Property="BackgroundColor" Value="{StaticResource Surface}" />
                             <Setter Property="BorderColor" Value="{StaticResource Border}" />
                             <Setter Property="TextColor" Value="{StaticResource Gray400}" />
                             <Setter Property="Opacity" Value="0.55" />
@@ -119,27 +117,76 @@
         </Setter>
     </Style>
 
+    <!-- A toolbar button whose background shows only under the pointer, as in an IDE toolbar. -->
+    <Style x:Key="FlatToolbarButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+        <Setter Property="BackgroundColor" Value="Transparent" />
+        <Setter Property="BorderColor" Value="Transparent" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="VisualStateManager.VisualStateGroups">
+            <VisualStateGroupList>
+                <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="PointerOver">
+                        <VisualState.Setters>
+                            <Setter Property="BackgroundColor" Value="{StaticResource ControlHover}" />
+                            <Setter Property="BorderColor" Value="{StaticResource ControlHover}" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Pressed">
+                        <VisualState.Setters>
+                            <Setter Property="BackgroundColor" Value="{StaticResource ControlPressed}" />
+                            <Setter Property="BorderColor" Value="{StaticResource ControlPressed}" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Focused">
+                        <VisualState.Setters>
+                            <Setter Property="BorderColor" Value="{StaticResource AccentBlue}" />
+                        </VisualState.Setters>
+                    </VisualState>
+                    <VisualState x:Name="Disabled">
+                        <VisualState.Setters>
+                            <Setter Property="TextColor" Value="{StaticResource Gray400}" />
+                            <Setter Property="Opacity" Value="0.45" />
+                        </VisualState.Setters>
+                    </VisualState>
+                </VisualStateGroup>
+            </VisualStateGroupList>
+        </Setter>
+    </Style>
+
     <Style x:Key="ToolbarPrimaryButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-        <Setter Property="HeightRequest" Value="34" />
-        <Setter Property="Padding" Value="14,0" />
+        <Setter Property="HeightRequest" Value="30" />
+        <Setter Property="Padding" Value="12,0" />
     </Style>
 
     <Style x:Key="CompactToolbarButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Padding" Value="8,0" />
-        <Setter Property="MinimumWidthRequest" Value="34" />
+        <Setter Property="MinimumWidthRequest" Value="30" />
     </Style>
 
     <!-- Icon and label buttons of the canvas toolbar, narrower so it fits one row beside the sidebars. -->
-    <Style x:Key="CanvasToolbarButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
-        <Setter Property="Padding" Value="8,0" />
+    <Style x:Key="CanvasToolbarButton" TargetType="Button" BasedOn="{StaticResource FlatToolbarButton}">
+        <Setter Property="HeightRequest" Value="28" />
+        <Setter Property="MinimumHeightRequest" Value="28" />
+        <Setter Property="MinimumWidthRequest" Value="28" />
+        <Setter Property="Padding" Value="7,0" />
     </Style>
 
     <Style x:Key="TabButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontFamily" Value="OpenSansSemibold" />
-        <Setter Property="HeightRequest" Value="36" />
+        <Setter Property="HeightRequest" Value="32" />
         <Setter Property="HorizontalOptions" Value="Fill" />
+    </Style>
+
+    <!-- The 1px divider between toolbar groups. -->
+    <Style x:Key="ToolbarSeparator" TargetType="BoxView">
+        <Setter Property="Color" Value="{StaticResource Border}" />
+        <Setter Property="Margin" Value="4,0" />
+        <Setter Property="HeightRequest" Value="18" />
+        <Setter Property="WidthRequest" Value="1" />
+        <Setter Property="VerticalOptions" Value="Center" />
     </Style>
 
     <Style TargetType="Entry">
@@ -162,11 +209,11 @@
 
     <Style TargetType="SearchBar">
         <Setter Property="BackgroundColor" Value="{StaticResource Surface}" />
-        <Setter Property="CancelButtonColor" Value="{StaticResource Primary}" />
+        <Setter Property="CancelButtonColor" Value="{StaticResource TextMuted}" />
         <Setter Property="FontFamily" Value="OpenSansRegular" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="HeightRequest" Value="38" />
-        <Setter Property="MinimumHeightRequest" Value="38" />
+        <Setter Property="HeightRequest" Value="34" />
+        <Setter Property="MinimumHeightRequest" Value="34" />
         <Setter Property="PlaceholderColor" Value="{StaticResource TextMuted}" />
         <Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
     </Style>
@@ -175,8 +222,8 @@
         <Setter Property="BackgroundColor" Value="{StaticResource Surface}" />
         <Setter Property="FontFamily" Value="OpenSansRegular" />
         <Setter Property="FontSize" Value="11" />
-        <Setter Property="HeightRequest" Value="34" />
-        <Setter Property="MinimumHeightRequest" Value="34" />
+        <Setter Property="HeightRequest" Value="30" />
+        <Setter Property="MinimumHeightRequest" Value="30" />
         <Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
         <Setter Property="TitleColor" Value="{StaticResource TextSecondary}" />
     </Style>

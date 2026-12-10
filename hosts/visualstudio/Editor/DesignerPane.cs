@@ -6,7 +6,6 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -35,9 +34,14 @@ namespace MauiDesigner.VisualStudio
     public sealed class DesignerPane :
         WindowPane,
         IVsWindowFrameNotify3,
-        IVsToolboxUser
+        IVsToolboxUser,
+        IOleCommandTarget
     {
         private const string LegacyToolboxTabName = "MAUI Designer";
+        private static readonly string[] LegacyToolboxCategories =
+        {
+            "Layouts", "Input", "Display", "Data and collections", "Other"
+        };
         private static readonly HashSet<string> ToolboxTabNames =
             new HashSet<string>(StringComparer.Ordinal);
         private static WeakReference<DesignerPane>? s_toolboxOwner;
@@ -114,8 +118,10 @@ namespace MauiDesigner.VisualStudio
             _session.BuildRequested += OnBuildRequested;
             _session.SymbolRevealRequested += OnSymbolRevealRequested;
             _session.DiagnosticsChanged += OnDiagnosticsChanged;
-            _session.ErrorReported += (_, message) => WriteToOutput(message);
-            _session.CommandFailed += (_, message) => ShowInStatusBar(message);
+            // Every designer.error, a failed command or XAML the designer cannot load: the
+            // output pane keeps it, the status bar shows it where the user is looking.
+            _session.ErrorReported += (_, message) => ReportError(message);
+            _control.StartFailed += (_, message) => ReportError(message);
         }
 
         /// <inheritdoc />
@@ -157,6 +163,7 @@ namespace MauiDesigner.VisualStudio
                 await _control.InitializeAsync(
                     NativeDesignerLocator.ExecutablePath,
                     _documentMoniker,
+                    Path.GetFileNameWithoutExtension(projectFile ?? _documentMoniker),
                     _projectControls);
                 await _joinableTaskFactory.SwitchToMainThreadAsync();
                 RegisterFrameNotifications();
@@ -193,23 +200,18 @@ namespace MauiDesigner.VisualStudio
                 return;
             }
 
-            if (s_toolboxOwner is not null &&
-                s_toolboxOwner.TryGetTarget(out DesignerPane? owner) &&
-                ReferenceEquals(owner, this) &&
-                ReferenceEquals(items, _populatedToolboxItems))
+            if (OwnsToolbox && ReferenceEquals(items, _populatedToolboxItems))
             {
                 return;
             }
 
-            foreach (string tabName in ToolboxTabNames)
+            RemoveToolboxTabs(toolbox);
+            toolbox.RemoveTab(LegacyToolboxTabName);
+            foreach (string category in LegacyToolboxCategories.Concat(items.Select(item => item.Category)))
             {
-                toolbox.RemoveTab(tabName);
+                toolbox.RemoveTab(DesignerToolboxCategories.LegacyTabName(category));
             }
 
-            toolbox.RemoveTab(LegacyToolboxTabName);
-            ToolboxTabNames.Clear();
-            _toolboxDataObjects.Clear();
-            _populatedToolboxItems = null;
             s_toolboxOwner = new WeakReference<DesignerPane>(this);
             var iconHandles = new Dictionary<string, IntPtr>(StringComparer.Ordinal);
             try
@@ -229,13 +231,7 @@ namespace MauiDesigner.VisualStudio
                                  candidate => candidate.DisplayName,
                                  StringComparer.Ordinal))
                     {
-                        var data = new OleDataObject();
-                        data.SetData(
-                            DesignerToolboxPayload.DataFormat,
-                            autoConvert: false,
-                            new MemoryStream(
-                                Encoding.UTF8.GetBytes(item.ControlType),
-                                writable: false));
+                        OleDataObject data = DesignerToolboxPayload.Create(item.ControlType);
                         _toolboxDataObjects.Add(data);
                         var itemInfo = new[]
                         {
@@ -272,6 +268,29 @@ namespace MauiDesigner.VisualStudio
                 _toolWindowsShown = true;
             }
         }
+
+        /// <summary>
+        /// Removes the designer's toolbox tabs. Their items carry text (for WinUI's drop), which
+        /// the XAML text editor would accept too, so they are shown only with a designer tab.
+        /// </summary>
+        private void RemoveToolboxTabs(IVsToolbox toolbox)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            foreach (string tabName in ToolboxTabNames)
+            {
+                toolbox.RemoveTab(tabName);
+            }
+
+            ToolboxTabNames.Clear();
+            _toolboxDataObjects.Clear();
+            _populatedToolboxItems = null;
+            s_toolboxOwner = null;
+        }
+
+        private bool OwnsToolbox =>
+            s_toolboxOwner is not null &&
+            s_toolboxOwner.TryGetTarget(out DesignerPane? owner) &&
+            ReferenceEquals(owner, this);
 
         private void ShowToolWindow(Guid persistenceSlot, bool dock = false)
         {
@@ -406,13 +425,18 @@ namespace MauiDesigner.VisualStudio
         }
 
         int IVsToolboxUser.IsSupported(IOleDataObject dataObject) =>
-            TryGetToolboxControlType(dataObject, out _)
+            DesignerToolboxPayload.TryRead(dataObject, out _)
                 ? VSConstants.S_OK
                 : VSConstants.S_FALSE;
 
+        /// <summary>
+        /// A double-click (or Enter) on a designer toolbox item: the designer inserts the
+        /// control into the selected container, as a click in its own toolbox does. This
+        /// also works where dragging onto the embedded window does not.
+        /// </summary>
         int IVsToolboxUser.ItemPicked(IOleDataObject dataObject)
         {
-            if (!TryGetToolboxControlType(dataObject, out string? controlType) ||
+            if (!DesignerToolboxPayload.TryRead(dataObject, out string? controlType) ||
                 controlType is null)
             {
                 return VSConstants.S_FALSE;
@@ -422,27 +446,81 @@ namespace MauiDesigner.VisualStudio
             return VSConstants.S_OK;
         }
 
-        private static bool TryGetToolboxControlType(
-            IOleDataObject dataObject,
-            out string? controlType)
+        /// <summary>
+        /// Visual Studio's Edit commands for this tab. Its key bindings turn Ctrl+Z, Ctrl+Y,
+        /// Ctrl+X/C/V, Delete and Ctrl+A into these commands before the embedded designer
+        /// window sees the keys, so they go to the designer as host.commands, enabled from its
+        /// selection snapshot. While a designer text box has the focus they are left alone.
+        /// Everything else is handled as <see cref="WindowPane"/> does: by the pane's menu
+        /// command service.
+        /// </summary>
+        int IOleCommandTarget.QueryStatus(ref Guid commandGroup, uint commandCount, OLECMD[] commands, IntPtr commandText)
         {
-            var managed = new OleDataObject(dataObject);
-            if (!managed.GetDataPresent(DesignerToolboxPayload.DataFormat))
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (commandCount == 1 && RoutedEditCommand(commandGroup, commands[0].cmdID) is string command)
             {
-                controlType = null;
-                return false;
+                commands[0].cmdf = (uint)OLECMDF.OLECMDF_SUPPORTED;
+                if (DesignerEditCommands.IsEnabled(command, _lastSelection))
+                {
+                    commands[0].cmdf |= (uint)OLECMDF.OLECMDF_ENABLED;
+                }
+
+                return VSConstants.S_OK;
             }
 
-            object? payload = managed.GetData(
-                DesignerToolboxPayload.DataFormat,
-                autoConvert: false);
-            controlType = payload switch
+            return GetService(typeof(System.ComponentModel.Design.IMenuCommandService)) is IOleCommandTarget target
+                ? target.QueryStatus(ref commandGroup, commandCount, commands, commandText)
+                : (int)Microsoft.VisualStudio.OLE.Interop.Constants.OLECMDERR_E_NOTSUPPORTED;
+        }
+
+        int IOleCommandTarget.Exec(ref Guid commandGroup, uint commandId, uint options, IntPtr input, IntPtr output)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (RoutedEditCommand(commandGroup, commandId) is string command)
             {
-                string text => text,
-                Stream stream => DesignerToolboxPayload.Decode(stream),
-                _ => null
-            };
-            return !string.IsNullOrWhiteSpace(controlType);
+                PostDesignerCommand(command);
+                return VSConstants.S_OK;
+            }
+
+            return GetService(typeof(System.ComponentModel.Design.IMenuCommandService)) is IOleCommandTarget target
+                ? target.Exec(ref commandGroup, commandId, options, input, output)
+                : (int)Microsoft.VisualStudio.OLE.Interop.Constants.OLECMDERR_E_NOTSUPPORTED;
+        }
+
+        private string? RoutedEditCommand(Guid commandGroup, uint commandId)
+        {
+            string? command = EditCommand(commandGroup, commandId);
+            return command is not null && DesignerEditCommands.IsRoutedToDesigner(command, _control.TextInputFocused)
+                ? command
+                : null;
+        }
+
+        private static string? EditCommand(Guid commandGroup, uint commandId)
+        {
+            if (commandGroup != VSConstants.GUID_VSStandardCommandSet97)
+            {
+                return null;
+            }
+
+            switch ((VSConstants.VSStd97CmdID)commandId)
+            {
+                case VSConstants.VSStd97CmdID.Undo:
+                    return DesignerEditCommands.Undo;
+                case VSConstants.VSStd97CmdID.Redo:
+                    return DesignerEditCommands.Redo;
+                case VSConstants.VSStd97CmdID.Cut:
+                    return DesignerEditCommands.Cut;
+                case VSConstants.VSStd97CmdID.Copy:
+                    return DesignerEditCommands.Copy;
+                case VSConstants.VSStd97CmdID.Paste:
+                    return DesignerEditCommands.Paste;
+                case VSConstants.VSStd97CmdID.Delete:
+                    return DesignerEditCommands.Delete;
+                case VSConstants.VSStd97CmdID.SelectAll:
+                    return DesignerEditCommands.SelectAll;
+                default:
+                    return null;
+            }
         }
 
         private static IntPtr CreateToolboxIcon(string category)
@@ -817,13 +895,26 @@ namespace MauiDesigner.VisualStudio
             }).FileAndForget("vs/mauidesigner/output");
         }
 
+        private void ReportError(string message)
+        {
+            WriteToOutput(message);
+            ShowInStatusBar(message);
+        }
+
         /// <summary>
-        /// Shows a failed designer command in the status bar: the user is looking at the
-        /// designer rather than the output window, and the designer's own status bar is
+        /// Shows a designer error in the status bar (its first line): the user is looking at
+        /// the designer rather than the output window, and the designer's own status bar is
         /// hidden while it is embedded.
         /// </summary>
         private void ShowInStatusBar(string message)
         {
+            message = message.Trim();
+            int lineEnd = message.IndexOfAny(new[] { '\r', '\n' });
+            if (lineEnd >= 0)
+            {
+                message = message.Substring(0, lineEnd) + " (see Output \u203a General)";
+            }
+
             _joinableTaskFactory.RunAsync(async () =>
             {
                 await _joinableTaskFactory.SwitchToMainThreadAsync();
@@ -852,6 +943,13 @@ namespace MauiDesigner.VisualStudio
             if (show == (int)__FRAMESHOW.FRAMESHOW_WinClosed)
             {
                 DisposeResources();
+            }
+            else if (show == (int)__FRAMESHOW.FRAMESHOW_TabDeactivated)
+            {
+                if (OwnsToolbox && GetService(typeof(SVsToolbox)) is IVsToolbox toolbox)
+                {
+                    RemoveToolboxTabs(toolbox);
+                }
             }
             else if (show == (int)__FRAMESHOW.FRAMESHOW_WinShown ||
                      show == (int)__FRAMESHOW.FRAMESHOW_TabActivated ||
@@ -976,18 +1074,9 @@ namespace MauiDesigner.VisualStudio
                 _textBuffer = null;
             }
 
-            if (s_toolboxOwner is not null &&
-                s_toolboxOwner.TryGetTarget(out DesignerPane? owner) &&
-                ReferenceEquals(owner, this) &&
-                GetService(typeof(SVsToolbox)) is IVsToolbox toolbox)
+            if (OwnsToolbox && GetService(typeof(SVsToolbox)) is IVsToolbox toolbox)
             {
-                foreach (string tabName in ToolboxTabNames)
-                {
-                    toolbox.RemoveTab(tabName);
-                }
-
-                ToolboxTabNames.Clear();
-                s_toolboxOwner = null;
+                RemoveToolboxTabs(toolbox);
             }
 
             _populatedToolboxItems = null;

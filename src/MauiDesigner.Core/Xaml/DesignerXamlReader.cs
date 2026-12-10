@@ -29,7 +29,7 @@ public sealed class DesignerXamlReader
         XDocument xml;
         try
         {
-            xml = XDocument.Parse(xaml, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo);
+            xml = XamlImplicitNamespaces.Parse(xaml, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo);
         }
         catch (XmlException exception)
         {
@@ -89,7 +89,10 @@ public sealed class DesignerXamlReader
             return new XamlReadResult(null, diagnostics);
         }
 
-        var document = new DesignerDocument(visualRoot, namespaces, metadata);
+        var document = new DesignerDocument(visualRoot, namespaces, metadata)
+        {
+            ImplicitPrefixes = XamlImplicitNamespaces.Of(xml)
+        };
         document.Validate();
         return new XamlReadResult(document, []);
     }

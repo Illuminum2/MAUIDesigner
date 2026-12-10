@@ -1,3 +1,5 @@
+using MauiDesigner.App.Common;
+
 namespace MauiDesigner.App.Controls;
 
 public sealed class ControlIconView : GraphicsView
@@ -63,7 +65,7 @@ public static class ControlIconClassifier
 
 internal sealed class ControlIconDrawable(ControlIconKind kind) : IDrawable
 {
-    private static readonly Color Ink = Color.FromArgb("#6554C0");
+    private static Color Ink => DesignerPalette.Get("TextSecondary");
 
     // The icons are drawn on a 20 x 20 grid and scaled to the view's size.
     private const float DesignSize = 20;

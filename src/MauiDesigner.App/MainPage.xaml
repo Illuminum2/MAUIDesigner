@@ -48,7 +48,7 @@
                             ImageSource="toolbar_open.png"
                             Clicked="OnOpenClicked"
                             SemanticProperties.Description="Open a XAML file"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Open" />
                         <Button
                             x:Name="SaveButton"
@@ -57,9 +57,9 @@
                             ImageSource="toolbar_save.png"
                             Clicked="OnSaveClicked"
                             SemanticProperties.Description="Save the XAML file"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Save" />
-                        <BoxView x:Name="FileToolbarSeparator" Margin="3,9" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                        <BoxView x:Name="FileToolbarSeparator" Style="{StaticResource ToolbarSeparator}" />
                         <Button
                             x:Name="UndoButton"
                             AutomationId="toolbar-undo"
@@ -67,7 +67,7 @@
                             ImageSource="toolbar_undo.png"
                             Clicked="OnUndoClicked"
                             SemanticProperties.Description="Undo the last change"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Undo" />
                         <Button
                             x:Name="RedoButton"
@@ -76,16 +76,16 @@
                             ImageSource="toolbar_redo.png"
                             Clicked="OnRedoClicked"
                             SemanticProperties.Description="Redo the last undone change"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Redo" />
-                        <BoxView Margin="3,9" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                        <BoxView Style="{StaticResource ToolbarSeparator}" />
                         <Button
                             AutomationId="toolbar-cut"
                             ContentLayout="Left,6"
                             ImageSource="toolbar_cut.png"
                             Clicked="OnCutClicked"
                             SemanticProperties.Description="Cut the selected control"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Cut" />
                         <Button
                             AutomationId="toolbar-copy"
@@ -93,7 +93,7 @@
                             ImageSource="toolbar_copy.png"
                             Clicked="OnCopyClicked"
                             SemanticProperties.Description="Copy the selected control"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Copy" />
                         <Button
                             AutomationId="toolbar-paste"
@@ -101,7 +101,7 @@
                             ImageSource="toolbar_paste.png"
                             Clicked="OnPasteClicked"
                             SemanticProperties.Description="Paste controls from the clipboard"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Paste" />
                         <Button
                             AutomationId="toolbar-duplicate"
@@ -109,7 +109,7 @@
                             ImageSource="toolbar_duplicate.png"
                             Clicked="OnDuplicateClicked"
                             SemanticProperties.Description="Duplicate the selected control"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Duplicate" />
                         <Button
                             AutomationId="toolbar-delete"
@@ -117,16 +117,16 @@
                             ImageSource="toolbar_delete.png"
                             Clicked="OnDeleteClicked"
                             SemanticProperties.Description="Delete the selected control"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Delete" />
-                        <BoxView Margin="3,9" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                        <BoxView Style="{StaticResource ToolbarSeparator}" />
                         <Button
                             AutomationId="toolbar-load-controls"
                             ContentLayout="Left,6"
                             ImageSource="toolbar_load_controls.png"
                             Clicked="OnLoadControlsClicked"
                             SemanticProperties.Description="Load controls from an assembly"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="Load controls" />
                         <Button
                             x:Name="XamlButton"
@@ -135,7 +135,7 @@
                             ImageSource="toolbar_xaml.png"
                             Clicked="OnToggleXamlClicked"
                             SemanticProperties.Description="Show or hide the live XAML editor"
-                            Style="{StaticResource ToolbarButton}"
+                            Style="{StaticResource FlatToolbarButton}"
                             Text="XAML" />
                         <Button
                             AutomationId="toolbar-run-preview"
@@ -237,7 +237,7 @@
             x:Name="BusyOverlay"
             Grid.RowSpan="4"
             AutomationId="busy-overlay"
-            BackgroundColor="#66F8FAFC"
+            BackgroundColor="{StaticResource Scrim}"
             InputTransparent="False"
             IsVisible="False">
             <Border
@@ -246,8 +246,8 @@
                 VerticalOptions="Center"
                 BackgroundColor="{StaticResource Surface}"
                 Stroke="{StaticResource BorderStrong}"
-                StrokeShape="RoundRectangle 12"
-                Shadow="{Shadow Brush=#475569, Opacity=0.2, Radius=22, Offset='0,8'}">
+                StrokeShape="RoundRectangle 8"
+                Shadow="{Shadow Brush=#1E1F22, Opacity=0.16, Radius=20, Offset='0,8'}">
                 <VerticalStackLayout MinimumWidthRequest="220" Spacing="12">
                     <ActivityIndicator
                         x:Name="BusyIndicator"
