@@ -38,6 +38,7 @@ import dev.mauidesigner.rider.session.SessionState
 import dev.mauidesigner.rider.settings.MauiDesignerSettings
 import dev.mauidesigner.rider.settings.ToolLocator
 import dev.mauidesigner.rider.toolwindow.ToolWindowIds
+import dev.mauidesigner.rider.updates.DesignerUpdateService
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
@@ -199,7 +200,8 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
     }
 
     /** What to start: the plain designer or a project-specific host (`build-host`, see MauiDesigner.Host ProjectHostBuilder). */
-    private data class LaunchPlan(val executable: Path, val projectHost: Boolean, val hostFailure: String?)
+    /** [designer]: the designer [executable] is (or, for a project host, was built from). */
+    private data class LaunchPlan(val executable: Path, val projectHost: Boolean, val hostFailure: String?, val designer: Path = executable)
 
     private fun resolveHost(indicator: ProgressIndicator, designer: Path, manifest: ManifestCli.Result, manifestPath: Path): LaunchPlan {
         val plain = LaunchPlan(designer, projectHost = false, hostFailure = null)
@@ -222,7 +224,7 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
         }
         val executable = host.executable?.let { ToolLocator().resolveExecutable(it) }
             ?: return plain.copy(hostFailure = "The project designer host ${host.executable} does not exist.")
-        return LaunchPlan(executable, host.usesProjectPackages, null)
+        return LaunchPlan(executable, host.usesProjectPackages, null, designer)
     }
 
     private fun computeManifest(indicator: ProgressIndicator, outFile: Path): ManifestCli.Result {
@@ -307,6 +309,7 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
             view.setStatus("Starting the designer…", busy = true)
             newSession.startServer()
             val process = newSession.launch(executable, manifestPath, plan.projectHost)
+            DesignerUpdateService.getInstance().designerStarted(project, plan.designer, process.process)
             view.setStatus(
                 if (SystemInfo.isWindows) "Waiting for the designer…" else "Waiting for the designer window…",
                 busy = true,
