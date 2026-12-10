@@ -20,7 +20,7 @@ internal sealed class TestXamlResolver : IXamlTypeResolver
     {
         bool container = localName is "Grid" or "VerticalStackLayout";
         bool known = container || localName is "ContentPage" or "ScrollView" or "Label" or
-            "Button" or "Entry" or "AvatarView" or "CollectionView";
+            "Button" or "Entry" or "Image" or "AvatarView" or "CollectionView";
         if (!known)
         {
             resolution = null;

@@ -17,8 +17,11 @@ public sealed class DesignerXamlWriter
             ? visualRoot
             : WriteWrapper(document.XamlMetadata, visualRoot, document.Namespaces);
         AddNamespaces(outputRoot, document.Namespaces);
-        return new XDocument(new XDeclaration("1.0", "utf-8", null), outputRoot)
+        string xaml = new XDocument(new XDeclaration("1.0", "utf-8", null), outputRoot)
             .ToString(SaveOptions.None);
+
+        // LINQ to XML declares every namespace it writes, so the implicit ones are taken out after.
+        return XamlImplicitNamespaces.RemoveDeclarations(xaml, document.ImplicitPrefixes);
     }
 
     private static XElement WriteNode(
