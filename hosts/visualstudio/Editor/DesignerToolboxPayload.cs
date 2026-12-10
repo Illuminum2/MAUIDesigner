@@ -1,36 +1,68 @@
 using System.IO;
-using System.Text;
+using System.Runtime.InteropServices;
+
+using MauiDesigner.Host.Protocol;
+
+using Microsoft.VisualStudio.Shell;
+
+using IOleDataObject = Microsoft.VisualStudio.OLE.Interop.IDataObject;
+using WinFormsDataFormats = System.Windows.Forms.DataFormats;
 
 namespace MauiDesigner.VisualStudio
 {
+    /// <summary>
+    /// The data of a designer toolbox item (<see cref="ToolboxDragPayload"/>): the control
+    /// type in the custom format, and as prefixed Unicode text, which WinUI can read from a
+    /// cross-process OLE drag when it cannot read the custom format.
+    /// </summary>
     internal static class DesignerToolboxPayload
     {
-        public const string DataFormat = "MauiDesigner.ControlType";
-
-        public static string Decode(Stream stream)
+        public static OleDataObject Create(string controlType)
         {
-            long originalPosition = stream.CanSeek ? stream.Position : 0;
+            var data = new OleDataObject();
+            data.SetData(
+                ToolboxDragPayload.DataFormat,
+                autoConvert: false,
+                new MemoryStream(ToolboxDragPayload.EncodeUtf8(controlType), writable: false));
+            data.SetData(
+                WinFormsDataFormats.UnicodeText,
+                autoConvert: true,
+                ToolboxDragPayload.EncodeText(controlType));
+            return data;
+        }
+
+        /// <summary>
+        /// The control type of a toolbox item, from whichever of its formats can be read;
+        /// <c>false</c> for items that are not the designer's.
+        /// </summary>
+        public static bool TryRead(IOleDataObject dataObject, out string? controlType)
+        {
+            var data = new OleDataObject(dataObject);
+            controlType = Read(data, ToolboxDragPayload.DataFormat, requirePrefix: false) ??
+                          Read(data, WinFormsDataFormats.UnicodeText, requirePrefix: true);
+            return controlType is not null;
+        }
+
+        private static string? Read(OleDataObject data, string format, bool requirePrefix)
+        {
             try
             {
-                if (stream.CanSeek)
+                if (!data.GetDataPresent(format, autoConvert: false))
                 {
-                    stream.Position = 0;
+                    return null;
                 }
 
-                using var reader = new StreamReader(
-                    stream,
-                    Encoding.UTF8,
-                    detectEncodingFromByteOrderMarks: true,
-                    bufferSize: 1024,
-                    leaveOpen: true);
-                return reader.ReadToEnd();
-            }
-            finally
-            {
-                if (stream.CanSeek)
+                return data.GetData(format, autoConvert: false) switch
                 {
-                    stream.Position = originalPosition;
-                }
+                    string text => ToolboxDragPayload.DecodeText(text, requirePrefix),
+                    Stream stream => ToolboxDragPayload.DecodeStream(stream),
+                    _ => null
+                };
+            }
+            catch (ExternalException)
+            {
+                // A format the data object lists but cannot render; the next one may work.
+                return null;
             }
         }
     }

@@ -234,7 +234,7 @@ Scene Builder's shortcuts where the designer has an equivalent, with ⌘ on macO
 
 On macOS they are in the menu bar: Edit (the selection commands), Design (Duplicate, Move Up and Down, Delete Selection, Run Preview), Arrange and View. The Print and Format menus are removed: the designer prints nothing and edits no rich text, and their ⌘P, ⌘+, ⌘-, ⌘U and ⇧⌘[ / ⇧⌘] would collide. The Windows shortcuts are keyboard accelerators (`MainPage.Keyboard.cs`); the arrow keys are handled in `KeyDown`, and only when no list or scroll view used them.
 
-Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would otherwise reach the IDE first and send them as `host.command`s (Visual Studio `NativeDesignerHost.ResolveShortcut`, Rider `ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
+Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would otherwise reach the IDE first and send them as `host.command`s. Visual Studio's key bindings turn Ctrl+Z, Ctrl+Y, Ctrl+X/C/V, Delete and Ctrl+A into its Edit commands, which the designer tab handles (`DesignerPane`'s `IOleCommandTarget`, `DesignerEditCommands`); the rest go through `NativeDesignerHost.ResolveShortcut`, as all of them do in Rider (`ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
 
 The inspector shows every property with the value it really has. One the XAML does not set
 shows its default, dimmed: a switch or picker at half opacity, a text field with the default as
@@ -430,6 +430,11 @@ relaunched designer is started by `open`, so it has neither environment variable
     `MauiDesigner.ControlType:<full type name>` or a bare type name
     (`CanvasToolboxDropPayload.ParseText`). An IDE toolbox can use this because AWT cannot
     put a custom pasteboard type on a cross-process drag.
+- **Toolbox drops (Windows).** The canvas reads an IDE toolbox item from the
+  `MauiDesigner.ControlType` format if WinUI can read it, else from Unicode text with the
+  `MauiDesigner.ControlType:` prefix (other dragged text is not a toolbox item). Visual
+  Studio's toolbox drag lists the custom format, but WinUI cannot always read it from another
+  process. A drop nothing can be read from reports the formats it offered.
 - **Sidebar resize (Mac).** A UIKit handler for `SidebarResizeHandle`: drag to resize,
   double-click to collapse or expand, and the AppKit resize cursor on hover.
 - **Keyboard shortcuts (Mac).** See [Keyboard shortcuts](#keyboard-shortcuts).

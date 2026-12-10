@@ -71,7 +71,12 @@ namespace MauiDesigner.Host.ProjectHosts
 
         string BuildArguments(ProjectControlManifest manifest);
 
-        void StageRuntime(string buildRoot, DesignerInstallation designer, ProjectControlManifest manifest, string runtimeRoot);
+        void StageRuntime(
+            string buildRoot,
+            DesignerInstallation designer,
+            ProjectControlManifest manifest,
+            string runtimeRoot,
+            IProgress<ProjectHostProgress>? progress);
     }
 
     /// <summary>
@@ -82,12 +87,19 @@ namespace MauiDesigner.Host.ProjectHosts
     {
         private static readonly TimeSpan LockTimeout = TimeSpan.FromMinutes(30);
 
+        /// <summary>
+        /// The designer host for the project's packages: the designer itself when there are
+        /// none, else the cached project host, built first if needed. <c>progress</c> receives
+        /// the steps of that build, on any thread, so an IDE can show them; nothing is reported
+        /// for a cache hit.
+        /// </summary>
         public static ProjectHostResult Resolve(
             DesignerPlatform platform,
             string designerPath,
             ProjectControlManifest projectControls,
             string? cacheRoot = null,
-            TextWriter? log = null)
+            TextWriter? log = null,
+            IProgress<ProjectHostProgress>? progress = null)
         {
             var host = ForPlatform(platform);
             var designer = host.Locate(designerPath);
@@ -118,19 +130,23 @@ namespace MauiDesigner.Host.ProjectHosts
             }
 
             // Several IDE windows, or IDEs, may ask for the same host at once.
-            using (AcquireLock(hostRoot + ".lock"))
+            using (AcquireLock(
+                       hostRoot + ".lock",
+                       () => progress?.Report(new ProjectHostProgress(
+                           "Waiting for another window that is preparing the same designer host..."))))
             {
                 if (!File.Exists(executablePath) || !File.Exists(completionMarker))
                 {
                     var buildRoot = Path.Combine(hostRoot, "build");
+                    progress?.Report(new ProjectHostProgress("Writing the designer host project..."));
                     host.PrepareProject(buildRoot, designer, projectControls);
-                    RunBuild(buildRoot, host.BuildArguments(projectControls), log);
+                    RunBuild(buildRoot, host.BuildArguments(projectControls), log, progress);
                     if (Directory.Exists(runtimeRoot))
                     {
                         Directory.Delete(runtimeRoot, true);
                     }
 
-                    host.StageRuntime(buildRoot, designer, projectControls, runtimeRoot);
+                    host.StageRuntime(buildRoot, designer, projectControls, runtimeRoot, progress);
                     File.WriteAllText(
                         completionMarker,
                         DateTimeOffset.UtcNow.ToString("O"),
@@ -276,10 +292,11 @@ namespace MauiDesigner.Host.ProjectHosts
             }
         }
 
-        private static FileStream AcquireLock(string path)
+        private static FileStream AcquireLock(string path, Action onWait)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var stopwatch = Stopwatch.StartNew();
+            var waiting = false;
             while (true)
             {
                 try
@@ -288,12 +305,41 @@ namespace MauiDesigner.Host.ProjectHosts
                 }
                 catch (IOException) when (stopwatch.Elapsed < LockTimeout)
                 {
+                    if (!waiting)
+                    {
+                        waiting = true;
+                        onWait();
+                    }
+
                     Thread.Sleep(500);
                 }
             }
         }
 
-        private static void RunBuild(string buildRoot, string arguments, TextWriter? log)
+        /// <summary>
+        /// The step a line of <c>dotnet build</c> output starts, or <c>null</c>: the build first
+        /// restores the project's packages, then compiles.
+        /// </summary>
+        internal static string? BuildStep(string line)
+        {
+            if (line.IndexOf("Determining projects to restore", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return RestoreStep;
+            }
+
+            return line.TrimStart().StartsWith("Restored ", StringComparison.OrdinalIgnoreCase) ||
+                   line.IndexOf("up-to-date for restore", StringComparison.OrdinalIgnoreCase) >= 0
+                ? "Building the designer host with the project's controls..."
+                : null;
+        }
+
+        private const string RestoreStep = "Restoring the project's NuGet packages...";
+
+        private static void RunBuild(
+            string buildRoot,
+            string arguments,
+            TextWriter? log,
+            IProgress<ProjectHostProgress>? progress)
         {
             var startInfo = new ProcessStartInfo
             {
@@ -330,11 +376,16 @@ namespace MauiDesigner.Host.ProjectHosts
                 {
                     lines.Add(line.Data);
                     log?.WriteLine(line.Data);
+                    if (BuildStep(line.Data) is string step)
+                    {
+                        progress?.Report(new ProjectHostProgress(step));
+                    }
                 }
             };
             process.OutputDataReceived += collect;
             process.ErrorDataReceived += collect;
             log?.WriteLine($"dotnet {arguments}  (in {buildRoot})");
+            progress?.Report(new ProjectHostProgress(RestoreStep));
             process.Start();
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();

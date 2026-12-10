@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The extension's menu commands (MauiDesignerCommands.cs). Compiled into Menus.ctmenu by the
+  VSSDK's VSCT compiler, which only runs on Windows; RegistrationMetadataTests checks that the
+  GUIDs and IDs here match the C# side.
+-->
+<CommandTable xmlns="http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable" xmlns:xs="http://www.w3.org/2001/XMLSchema">
+
+  <Extern href="stdidcmd.h" />
+  <Extern href="vsshlids.h" />
+
+  <Commands package="guidMauiDesignerPackage">
+    <Groups>
+      <!-- Solution Explorer: the context menu of a project item (a file). -->
+      <Group guid="guidMauiDesignerCommandSet" id="grpXamlItemContext" priority="0x0100">
+        <Parent guid="guidSHLMainMenu" id="IDM_VS_CTXT_ITEMNODE" />
+      </Group>
+    </Groups>
+
+    <Buttons>
+      <!--
+        Shown for a single selected .xaml file (guidXamlFileSelectedContext) before the package
+        is loaded; once it is, BeforeQueryStatus keeps it only for files of MAUI projects.
+      -->
+      <Button guid="guidMauiDesignerCommandSet" id="cmdidOpenInDesigner" priority="0x0100" type="Button">
+        <Parent guid="guidMauiDesignerCommandSet" id="grpXamlItemContext" />
+        <CommandFlag>DynamicVisibility</CommandFlag>
+        <CommandFlag>DefaultInvisible</CommandFlag>
+        <Strings>
+          <ButtonText>Open in MAUI Designer</ButtonText>
+        </Strings>
+      </Button>
+
+      <!-- View > Other Windows -->
+      <Button guid="guidMauiDesignerCommandSet" id="cmdidShowHierarchy" priority="0x0100" type="Button">
+        <Parent guid="guidSHLMainMenu" id="IDG_VS_WNDO_OTRWNDWS1" />
+        <Strings>
+          <ButtonText>MAUI Designer Hierarchy</ButtonText>
+        </Strings>
+      </Button>
+    </Buttons>
+  </Commands>
+
+  <VisibilityConstraints>
+    <VisibilityItem guid="guidMauiDesignerCommandSet" id="cmdidOpenInDesigner" context="guidXamlFileSelectedContext" />
+  </VisibilityConstraints>
+
+  <Symbols>
+    <!-- MauiDesignerPackage.PackageGuidString -->
+    <GuidSymbol name="guidMauiDesignerPackage" value="{48eb1fd3-0bc0-4338-bb58-7c24e056e813}" />
+
+    <!-- MauiDesignerCommands.CommandSetGuidString, OpenInDesignerId and ShowHierarchyId -->
+    <GuidSymbol name="guidMauiDesignerCommandSet" value="{54e61da6-8528-44b2-a4e1-2de397893cac}">
+      <IDSymbol name="grpXamlItemContext" value="0x1020" />
+      <IDSymbol name="cmdidOpenInDesigner" value="0x0100" />
+      <IDSymbol name="cmdidShowHierarchy" value="0x0101" />
+    </GuidSymbol>
+
+    <!-- MauiDesignerCommands.XamlFileSelectedContextGuidString (ProvideUIContextRule) -->
+    <GuidSymbol name="guidXamlFileSelectedContext" value="{2546e37f-1151-4cad-81b7-2f3ce7c592fd}" />
+  </Symbols>
+
+</CommandTable>

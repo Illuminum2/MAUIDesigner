@@ -65,6 +65,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="Commands\MauiDesignerCommands.cs" />
     <Compile Include="Editor\DesignerControl.cs" />
     <Compile Include="Editor\DesignerEditorFactory.cs" />
     <Compile Include="Editor\GridDefinitionsEditor.cs" />
@@ -93,6 +94,10 @@
     <None Include="source.extension.vsixmanifest">
       <SubType>Designer</SubType>
     </None>
+    <!-- Menus.ctmenu: Solution Explorer's "Open in MAUI Designer" and View > Other Windows. -->
+    <VSCTCompile Include="MauiDesignerPackage.vsct">
+      <ResourceName>Menus.ctmenu</ResourceName>
+    </VSCTCompile>
     <EmbeddedResource Include="VsPackage.resx">
       <SubType>Designer</SubType>
       <MergeWithCTO>true</MergeWithCTO>

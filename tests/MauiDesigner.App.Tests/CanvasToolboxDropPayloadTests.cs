@@ -34,4 +34,16 @@ public sealed class CanvasToolboxDropPayloadTests
     [InlineData("MauiDesigner.ControlType: ")]
     public void Rejects_incomplete_plain_text_payload(string? value) =>
         Assert.Null(CanvasToolboxDropPayload.ParseText(value));
+
+    [Fact]
+    public void Reads_the_text_visual_studio_puts_beside_its_custom_format() =>
+        Assert.Equal(
+            "Microsoft.Maui.Controls.Button",
+            CanvasToolboxDropPayload.ParseText(
+                MauiDesigner.Host.Protocol.ToolboxDragPayload.EncodeText("Microsoft.Maui.Controls.Button"),
+                requirePrefix: true));
+
+    [Fact]
+    public void Ignores_ordinary_dragged_text_where_the_prefix_is_required() =>
+        Assert.Null(CanvasToolboxDropPayload.ParseText("Microsoft.Maui.Controls.Button", requirePrefix: true));
 }

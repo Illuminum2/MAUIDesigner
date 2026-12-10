@@ -32,7 +32,12 @@ namespace MauiDesigner.VisualStudio
     {
         private readonly JoinableTaskFactory _joinableTaskFactory;
         private readonly NativeDesignerHost _nativeHost;
-        private readonly TextBlock _status;
+        private readonly Border _status;
+        private readonly TextBlock _statusTitle;
+        private readonly TextBlock _statusStep;
+        private readonly ProgressBar _statusProgress;
+        private ProjectHostProgress? _latestPreparation;
+        private bool _hostWindowCreated;
         private readonly Dictionary<string, Button> _commandButtons =
             new Dictionary<string, Button>(StringComparer.Ordinal);
         private readonly LinkedList<string> _pending = new LinkedList<string>();
@@ -55,12 +60,41 @@ namespace MauiDesigner.VisualStudio
             _joinableTaskFactory = joinableTaskFactory ??
                 throw new ArgumentNullException(nameof(joinableTaskFactory));
             _nativeHost = new NativeDesignerHost();
-            _status = new TextBlock
+            _statusTitle = new TextBlock
             {
-                Text = "Starting the native MAUI Designer...",
+                FontWeight = FontWeights.SemiBold,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            };
+            _statusStep = new TextBlock
+            {
+                Margin = new Thickness(0, 8, 0, 0),
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            };
+            _statusProgress = new ProgressBar
+            {
+                Margin = new Thickness(0, 12, 0, 0),
+                Height = 4,
+                Width = 320,
+                Minimum = 0,
+                Maximum = 1
+            };
+            var statusContent = new StackPanel
+            {
+                MaxWidth = 520,
+                Margin = new Thickness(24),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            statusContent.Children.Add(_statusTitle);
+            statusContent.Children.Add(_statusStep);
+            statusContent.Children.Add(_statusProgress);
+            _status = new Border { Child = statusContent };
+            _status.SetResourceReference(Border.BackgroundProperty, EnvironmentColors.ToolWindowBackgroundBrushKey);
+            _statusTitle.SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
+            _statusStep.SetResourceReference(TextBlock.ForegroundProperty, EnvironmentColors.ToolWindowTextBrushKey);
+            ShowStatus("Starting the MAUI Designer...");
             _nativeHost.ShortcutRequested += OnShortcutRequested;
 
             var root = new Grid();
@@ -78,6 +112,12 @@ namespace MauiDesigner.VisualStudio
         }
 
         public event EventHandler<string>? MessageReceived;
+
+        /// <summary>The designer could not be started; the message is also shown in the tab.</summary>
+        public event EventHandler<string>? StartFailed;
+
+        /// <summary>A designer text box has the focus, so the designer handles edit keys itself.</summary>
+        public bool TextInputFocused => _nativeHost.TextInputFocused;
 
         private void OnShortcutRequested(object? sender, string command) =>
             PostMessage(DesignerProtocol.HostCommand(command));
@@ -181,26 +221,46 @@ namespace MauiDesigner.VisualStudio
             }
         }
 
+        /// <param name="projectName">Shown while the project's designer host is built.</param>
         public async Task InitializeAsync(
             string executablePath,
             string documentPath,
+            string projectName,
             ProjectControlManifest projectControls)
         {
             if (!File.Exists(executablePath))
             {
-                ShowStatus($"The native MAUI Designer was not found at {executablePath}.");
+                ReportStartFailure($"The native MAUI Designer was not found at {executablePath}.");
                 return;
             }
 
             try
             {
-                ShowStatus("Preparing the project-specific MAUI Designer host...");
-                // The first build of a project host takes minutes; keep it off the UI thread.
+                // The host window must exist before ShowStatus hides it (a hidden HwndHost
+                // might not create it). Its static window would otherwise cover the status.
+                await _nativeHost.WaitForHandleAsync();
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+                _hostWindowCreated = true;
+                ShowStatus("Starting the MAUI Designer...");
+
+                // The first build of a project host takes a while (NuGet restore, a build and
+                // staging the runtime); keep it off the UI thread and show its steps.
+                var preparation = new PreparationProgress(this, projectName);
                 ProjectHostResult designerHost = await Task.Run(() =>
                     ProjectHostBuilder.Resolve(
                         DesignerPlatform.Windows,
                         executablePath,
-                        projectControls)).ConfigureAwait(false);
+                        projectControls,
+                        progress: preparation)).ConfigureAwait(false);
+                if (preparation.Reported)
+                {
+                    await _joinableTaskFactory.SwitchToMainThreadAsync();
+                    // Progress updates still queued for the UI thread show nothing now.
+                    Volatile.Write(ref _latestPreparation, null);
+                    ShowStatus($"Starting the MAUI Designer for {projectName}...");
+                    await TaskScheduler.Default;
+                }
+
                 string pipeName = $"MauiDesigner.{Process.GetCurrentProcess().Id}.{Guid.NewGuid():N}";
                 _startupManifestPath = WriteStartupManifest(projectControls);
                 _pipe = new NamedPipeServerStream(
@@ -234,7 +294,7 @@ namespace MauiDesigner.VisualStudio
                     TimeSpan.FromSeconds(20));
                 CreatePipeStreams();
                 _isConnected = true;
-                _status.Visibility = Visibility.Collapsed;
+                HideStatus();
                 FlushPending();
 
                 _joinableTaskFactory.RunAsync(ReadMessagesAsync)
@@ -248,10 +308,51 @@ namespace MauiDesigner.VisualStudio
                 TimeoutException ||
                 error is ObjectDisposedException && _disposed)
             {
-                ShowStatus($"The native MAUI Designer could not start: {error.Message}");
                 _pipe?.Dispose();
                 _pipe = null;
                 DisposeProcess();
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+                ReportStartFailure($"The native MAUI Designer could not start: {error.Message}");
+            }
+        }
+
+        private void ReportStartFailure(string message)
+        {
+            ShowStatus(message);
+            StartFailed?.Invoke(this, message);
+        }
+
+        /// <summary>
+        /// Shows the project host build's steps in the tab. Reports arrive on build threads;
+        /// the tab shows the latest one.
+        /// </summary>
+        private sealed class PreparationProgress : IProgress<ProjectHostProgress>
+        {
+            private readonly DesignerControl _owner;
+            private readonly string _projectName;
+            private int _reported;
+
+            public PreparationProgress(DesignerControl owner, string projectName)
+            {
+                _owner = owner;
+                _projectName = projectName;
+            }
+
+            public bool Reported => Volatile.Read(ref _reported) != 0;
+
+            public void Report(ProjectHostProgress value)
+            {
+                Volatile.Write(ref _reported, 1);
+                Interlocked.Exchange(ref _owner._latestPreparation, value);
+                _owner._joinableTaskFactory.RunAsync(async () =>
+                {
+                    await _owner._joinableTaskFactory.SwitchToMainThreadAsync();
+                    ProjectHostProgress? latest = Volatile.Read(ref _owner._latestPreparation);
+                    if (!_owner._disposed && latest is not null)
+                    {
+                        _owner.ShowPreparation(_projectName, latest);
+                    }
+                }).FileAndForget("vs/mauidesigner/hostprogress");
             }
         }
 
@@ -482,7 +583,7 @@ namespace MauiDesigner.VisualStudio
             }
 
             await _joinableTaskFactory.SwitchToMainThreadAsync();
-            _status.Visibility = Visibility.Collapsed;
+            HideStatus();
             FlushPending();
             return true;
         }
@@ -595,10 +696,42 @@ namespace MauiDesigner.VisualStudio
             }).FileAndForget("vs/mauidesigner/native-write");
         }
 
+        /// <summary>
+        /// Covers the tab with a message. The designer's window is hidden meanwhile: a native
+        /// child window is always drawn over WPF content, so the message would not be seen
+        /// (before the host window exists there is nothing to hide).
+        /// </summary>
         private void ShowStatus(string message)
         {
-            _status.Text = message;
+            _statusTitle.Text = message;
+            _statusStep.Visibility = Visibility.Collapsed;
+            _statusProgress.Visibility = Visibility.Collapsed;
             _status.Visibility = Visibility.Visible;
+            if (_hostWindowCreated)
+            {
+                _nativeHost.Visibility = Visibility.Hidden;
+            }
+        }
+
+        private void ShowPreparation(string projectName, ProjectHostProgress progress)
+        {
+            _statusTitle.Text = $"Preparing the designer for {projectName}\u2026 (first open only)";
+            _statusStep.Text = progress.Step;
+            _statusStep.Visibility = Visibility.Visible;
+            _statusProgress.IsIndeterminate = progress.Fraction is null;
+            _statusProgress.Value = progress.Fraction ?? 0;
+            _statusProgress.Visibility = Visibility.Visible;
+            _status.Visibility = Visibility.Visible;
+            if (_hostWindowCreated)
+            {
+                _nativeHost.Visibility = Visibility.Hidden;
+            }
+        }
+
+        private void HideStatus()
+        {
+            _status.Visibility = Visibility.Collapsed;
+            _nativeHost.Visibility = Visibility.Visible;
         }
 
         public string? RequestFinalXaml(TimeSpan timeout)

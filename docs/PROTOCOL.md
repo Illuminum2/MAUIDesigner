@@ -99,7 +99,9 @@ ignored.
 
 ### `host.command` names
 
-`insertControl` (`controlType`), `setProperty` (`elementId`, `propertyName`, `value`; without
+`insertControl` (`controlType`; inserts the control where a click on the item in the
+designer's own toolbox would, relative to the selection; hosts send it when a toolbox item
+is double-clicked), `setProperty` (`elementId`, `propertyName`, `value`; without
 `value` it removes the attribute, so the property takes its default again),
 `selectElement` (`elementId`), `reparentElement` (`elementId`, `value` = new parent id),
 `selectAt` (`offset`: the caret offset in the document text; selects the innermost element
@@ -241,6 +243,22 @@ designer's arguments; if false, `executablePath` is the designer itself. The fir
 takes a while (NuGet restore and an app build); later calls are cache hits (~0.1 s). Cache:
 `~/Library/Caches/MauiDesigner/ProjectHosts/<key>` on macOS,
 `%LOCALAPPDATA%\MauiDesigner\ProjectHosts\<key>` on Windows.
+
+### Toolbox drags (not a message)
+
+A host whose toolbox can drag items onto the embedded designer (Visual Studio) puts the
+control's full type name on the drag in two formats (`ToolboxDragPayload` in
+`MauiDesigner.Host`):
+
+| format | content |
+|---|---|
+| `MauiDesigner.ControlType` (registered clipboard format) | the type name, UTF-8 |
+| Unicode text (`CF_UNICODETEXT`) | `MauiDesigner.ControlType:<type name>` |
+
+The designer reads the custom format if it can, else the text, which must carry the prefix
+on Windows. WinUI lists a custom format of a cross-process OLE drag but cannot always read
+it; text it always can. On macOS, where a host cannot put a custom type on a cross-process
+drag, the designer also accepts a bare type name as text.
 
 ## 5. Window placement
 
