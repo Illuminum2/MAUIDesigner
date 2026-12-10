@@ -35,8 +35,14 @@
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\PropertyEditorRegistry.cs" Link="App\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\GridDefinitionsPropertyEditor.cs" Link="App\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\PropertyValueText.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\EditorStyle.cs" Link="App\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\BoxValueText.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\BoxValuePropertyEditor.cs" Link="App\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\ColorText.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\ColorPropertyEditor.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\SegmentedPropertyEditor.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\InspectorProperties.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\PropertyInspectorDescriptorSource.cs" Link="App\%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

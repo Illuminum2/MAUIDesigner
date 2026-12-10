@@ -7,6 +7,17 @@ namespace MauiDesigner.App.PropertyEditing;
 
 public static class PropertyInspectorDescriptorSource
 {
+    public const string NameProperty = "x:Name";
+
+    // Every element can be named, so the inspector always offers x:Name.
+    private static readonly PropertyDescriptor Name = new(
+        NameProperty,
+        typeof(string),
+        IsBindable: false,
+        IsContent: false,
+        IsAttached: false,
+        IsReadOnly: false);
+
     private static readonly ImmutableArray<PropertyDescriptor> GridPlacementProperties =
     [
         AttachedInteger("Grid.Row"),
@@ -23,6 +34,10 @@ public static class PropertyInspectorDescriptorSource
         var properties = descriptor.Properties.ToList();
         var names = properties.Select(property => property.Name)
             .ToHashSet(StringComparer.Ordinal);
+        if (names.Add(NameProperty))
+        {
+            properties.Add(Name);
+        }
 
         if (parent?.ControlType.XamlName == nameof(Grid))
         {
@@ -68,6 +83,12 @@ public static class PropertyInspectorDescriptorSource
     {
         normalized = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         error = null;
+        if (property.Name == NameProperty && normalized is not null && !IsIdentifier(normalized))
+        {
+            error = $"x:Name must be an identifier (letters, digits and _, not starting with a digit): {normalized}";
+            return false;
+        }
+
         int minimum = property.Name switch
         {
             "Grid.Row" or "Grid.Column" => 0,
@@ -98,4 +119,8 @@ public static class PropertyInspectorDescriptorSource
             IsContent: false,
             IsAttached: true,
             IsReadOnly: false);
+
+    private static bool IsIdentifier(string text) =>
+        (char.IsLetter(text[0]) || text[0] == '_') &&
+        text.All(character => char.IsLetterOrDigit(character) || character == '_');
 }

@@ -153,7 +153,7 @@ public sealed class GridDefinitionsPropertyEditor : IPropertyEditor
     }
 }
 
-public sealed class GridDefinitionCollectionEditor : ContentView
+public sealed class GridDefinitionCollectionEditor : ContentView, IWidePropertyEditor
 {
     private static readonly string[] UnitNames = ["Auto", "Star", "Absolute"];
     private readonly PropertyEditorContext _context;
@@ -172,20 +172,18 @@ public sealed class GridDefinitionCollectionEditor : ContentView
         }
 
         _definitions = [.. parsed];
-        _trackList = new VerticalStackLayout { Spacing = 5 };
-        var addButton = new Button
-        {
-            AutomationId = $"{EditorAutomationId}-add",
-            FontSize = 11,
-            HeightRequest = 32,
-            HorizontalOptions = LayoutOptions.Start,
-            Text = rows ? "+ Add row" : "+ Add column"
-        };
+        _trackList = new VerticalStackLayout { Spacing = 3 };
+        Button addButton = EditorStyle.FlatButton(
+            rows ? "+ Add row" : "+ Add column",
+            $"property-{context.Property.Name}-add",
+            rows ? "Add a row" : "Add a column");
+        addButton.HorizontalOptions = LayoutOptions.Start;
+        addButton.Padding = new Thickness(6, 0);
         addButton.Clicked += (_, _) => AddTrack();
 
         Content = new VerticalStackLayout
         {
-            Spacing = 6,
+            Spacing = 3,
             Children = { _trackList, addButton }
         };
         RebuildRows();
@@ -226,15 +224,15 @@ public sealed class GridDefinitionCollectionEditor : ContentView
                 ColumnDefinitions =
                 {
                     new ColumnDefinition(new GridLength(54)),
-                    new ColumnDefinition(new GridLength(88)),
+                    new ColumnDefinition(new GridLength(84)),
                     new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(new GridLength(34))
+                    new ColumnDefinition(new GridLength(22))
                 },
-                ColumnSpacing = 5
+                ColumnSpacing = 4
             };
             row.Add(new Label
             {
-                FontSize = 10,
+                FontSize = EditorStyle.SmallFontSize,
                 Text = $"{(_rows ? "Row" : "Column")} {index + 1}",
                 VerticalTextAlignment = TextAlignment.Center
             });
@@ -242,8 +240,9 @@ public sealed class GridDefinitionCollectionEditor : ContentView
             var unitPicker = new Picker
             {
                 AutomationId = $"{EditorAutomationId}-{index}-type",
-                FontSize = 10,
-                HeightRequest = 34,
+                FontSize = EditorStyle.FontSize,
+                HeightRequest = EditorStyle.RowHeight,
+                MinimumHeightRequest = EditorStyle.RowHeight,
                 ItemsSource = UnitNames,
                 SelectedIndex = (int)definition.UnitType
             };
@@ -252,8 +251,9 @@ public sealed class GridDefinitionCollectionEditor : ContentView
             var valueEntry = new Entry
             {
                 AutomationId = $"{EditorAutomationId}-{index}-value",
-                FontSize = 10,
-                HeightRequest = 34,
+                FontSize = EditorStyle.FontSize,
+                HeightRequest = EditorStyle.RowHeight,
+                MinimumHeightRequest = EditorStyle.RowHeight,
                 IsEnabled = definition.UnitType != GridTrackUnitType.Auto,
                 Keyboard = Keyboard.Numeric,
                 Placeholder = definition.UnitType == GridTrackUnitType.Star ? "Weight" : "Pixels",
@@ -261,14 +261,11 @@ public sealed class GridDefinitionCollectionEditor : ContentView
             };
             row.Add(valueEntry, 2);
 
-            var removeButton = new Button
-            {
-                AutomationId = $"{EditorAutomationId}-{index}-remove",
-                FontSize = 13,
-                HeightRequest = 32,
-                Padding = 0,
-                Text = "−"
-            };
+            Button removeButton = EditorStyle.FlatButton(
+                "−",
+                $"{EditorAutomationId}-{index}-remove",
+                $"Remove {(_rows ? "row" : "column")} {index + 1}");
+            removeButton.FontSize = 13;
             row.Add(removeButton, 3);
 
             unitPicker.SelectedIndexChanged += (_, _) =>
