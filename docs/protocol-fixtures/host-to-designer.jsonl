@@ -1,5 +1,6 @@
 {"type":"host.ready","host":"rider","fileName":"/work/App/MainPage.xaml"}
 {"type":"host.ready","host":"visual-studio"}
+{"type":"host.ready","host":"rider","fileName":"/work/App/MainPage.xaml","features":["requestBuild","revealSymbol","diagnostics"]}
 {"type":"document.load","xaml":"<ContentPage xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\">\n  <Label Text=\"Grüße &amp; more\" />\n</ContentPage>\n","fileName":"/work/App/MainPage.xaml"}
 {"type":"document.load","xaml":"<Grid />"}
 {"type":"document.applied","revision":42}
@@ -7,6 +8,8 @@
 {"type":"manifests.push","target":"","manifests":[],"assemblies":[],"packages":[],"startupMethods":[],"diagnostics":[]}
 {"type":"project.info","projectFile":"/work/App/App.csproj","assemblyPath":"/work/App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/App.dll","targetFramework":"net10.0-maccatalyst","referencePaths":["/work/App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64","/Users/me/.nuget/packages/communitytoolkit.mvvm/8.4.2/lib/net8.0/CommunityToolkit.Mvvm.dll"]}
 {"type":"project.info","projectFile":"C:\\work\\App\\App.csproj"}
+{"type":"project.built","projectFile":"/work/App/App.csproj","succeeded":true}
+{"type":"project.built","projectFile":"/work/App/App.csproj","succeeded":false,"message":"Build failed: 2 errors."}
 {"type":"host.command","command":"undo"}
 {"type":"host.command","command":"insertControl","controlType":"Microsoft.Maui.Controls.Button"}
 {"type":"host.command","command":"setProperty","elementId":"e3","propertyName":"Text","value":"Save"}

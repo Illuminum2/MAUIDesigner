@@ -18,12 +18,16 @@ namespace MauiDesigner.Host.Protocol
         private string? _pendingXaml;
         private DesignerProjectInfo? _projectInfo;
 
+        private readonly IReadOnlyList<string>? _features;
+
         /// <param name="post">Sends a JSON payload to the designer.</param>
         /// <param name="hostKind">The <c>host</c> of <c>host.ready</c>, e.g. <c>visual-studio</c>.</param>
-        public DesignerSession(Action<string> post, string hostKind)
+        /// <param name="features">The <see cref="HostFeatures"/> the host handles, sent in <c>host.ready</c>.</param>
+        public DesignerSession(Action<string> post, string hostKind, IReadOnlyList<string>? features = null)
         {
             _post = post ?? throw new ArgumentNullException(nameof(post));
             _hostKind = hostKind;
+            _features = features;
         }
 
         /// <summary>Path of the document currently shown in the designer.</summary>
@@ -62,6 +66,22 @@ namespace MauiDesigner.Host.Protocol
 
         /// <summary>The user selected an element in the designer; show this range of the document text.</summary>
         public event EventHandler<DesignerSourceRange>? SourceRevealRequested;
+
+        /// <summary>
+        /// The designer asks for a build of the project (<c>designer.requestBuild</c>, with the
+        /// project file). Answer with <see cref="ReportBuildFinished"/>.
+        /// </summary>
+        public event EventHandler<string>? BuildRequested;
+
+        /// <summary>The user asked to see a ViewModel type or member in the source (<c>designer.revealSymbol</c>).</summary>
+        public event EventHandler<DesignerSymbol>? SymbolRevealRequested;
+
+        /// <summary>The document's binding problems changed (<c>designer.diagnostics</c>); an empty list clears them.</summary>
+        public event EventHandler<IReadOnlyList<DesignerBindingDiagnostic>>? DiagnosticsChanged;
+
+        /// <summary>The binding problems of the latest <c>designer.diagnostics</c>.</summary>
+        public IReadOnlyList<DesignerBindingDiagnostic> Diagnostics { get; private set; } =
+            new List<DesignerBindingDiagnostic>();
 
         /// <summary>
         /// Queues (or sends, once the designer is ready) the document to edit.
@@ -105,6 +125,19 @@ namespace MauiDesigner.Host.Protocol
             if (_designerReady)
             {
                 _post(DesignerProtocol.HostSelectAt(offset));
+            }
+        }
+
+        /// <summary>
+        /// Tells the designer that a build of <paramref name="projectFile"/> finished
+        /// (<c>project.built</c>), the answer to <see cref="BuildRequested"/>. The designer
+        /// reloads the rebuilt assembly itself.
+        /// </summary>
+        public void ReportBuildFinished(string projectFile, bool succeeded, string? message = null)
+        {
+            if (_designerReady)
+            {
+                _post(DesignerProtocol.ProjectBuilt(projectFile, succeeded, message));
             }
         }
 
@@ -179,7 +212,7 @@ namespace MauiDesigner.Host.Protocol
             {
                 case MessageTypes.DesignerReady:
                     _designerReady = true;
-                    _post(DesignerProtocol.HostReady(_hostKind, FileName));
+                    _post(DesignerProtocol.HostReady(_hostKind, FileName, _features));
                     if (_pendingXaml is not null)
                     {
                         _post(DesignerProtocol.DocumentLoad(_pendingXaml, FileName));
@@ -244,6 +277,27 @@ namespace MauiDesigner.Host.Protocol
                         SourceRevealRequested?.Invoke(this, message.SourceRange);
                     }
 
+                    break;
+
+                case MessageTypes.DesignerRequestBuild:
+                    if (!string.IsNullOrWhiteSpace(message.ProjectFile))
+                    {
+                        BuildRequested?.Invoke(this, message.ProjectFile!);
+                    }
+
+                    break;
+
+                case MessageTypes.DesignerRevealSymbol:
+                    if (!string.IsNullOrWhiteSpace(message.Symbol?.TypeName))
+                    {
+                        SymbolRevealRequested?.Invoke(this, message.Symbol!);
+                    }
+
+                    break;
+
+                case MessageTypes.DesignerDiagnostics:
+                    Diagnostics = message.BindingDiagnostics ?? new List<DesignerBindingDiagnostic>();
+                    DiagnosticsChanged?.Invoke(this, Diagnostics);
                     break;
 
                 case MessageTypes.DesignerError:

@@ -58,7 +58,7 @@ ignored.
 
 1. Designer connects, sends `{"type":"designer.ready"}` then `{"type":"manifests.request"}`.
 2. Host replies `{"type":"host.ready","host":"rider","fileName":"<abs path>"}` (`host` is
-   `rider` or `visual-studio`), then
+   `rider` or `visual-studio`; `features` lists the optional requests it handles, section 8), then
    `{"type":"document.load","xaml":"<full text>","fileName":"<abs path>"}`, then
    `project.info` if it knows the document's project (section 7), and answers
    each `manifests.request` with `manifests.push` (section 4). Hosts push only on request.
@@ -69,7 +69,7 @@ ignored.
 
 | type | fields | meaning |
 |---|---|---|
-| `host.ready` | `host`, `fileName` | Hello. Designer may ignore it. |
+| `host.ready` | `host`, `fileName`, `features?` | Hello. `features`: the optional designer requests the host handles (`requestBuild`, `revealSymbol`, `diagnostics`; section 8); missing means none. |
 | `document.load` | `xaml`, `fileName?` | Replace the designer document. Sent on connect and whenever the user edits the XAML text in the IDE (debounced ~250 ms, skipped while the text equals the last XAML the designer sent). Clears the designer's unacknowledged change. |
 | `document.applied` | `revision` | Ack: the host applied the designer's `document.changed` with this revision (or newer). |
 | `manifests.push` | `target`, `manifests`, `assemblies`, `startupMethods`, `diagnostics` | Project controls (section 4). |
@@ -77,6 +77,7 @@ ignored.
 | `host.close` | `requestId` | Editor tab is closing. Designer answers `designer.closed` then may exit. |
 | `host.activate` | — | Bring the designer window to the front (macOS companion-window mode). |
 | `project.info` | `projectFile`, `assemblyPath?`, `targetFramework?`, `referencePaths?` | Where the document's project is built, so the designer can read its ViewModels (section 7). Sent after `document.load` and again whenever it changes. |
+| `project.built` | `projectFile`, `succeeded`, `message?` | A build of the project finished: the answer to `designer.requestBuild` (section 8). |
 
 ### Designer → host
 
@@ -92,6 +93,9 @@ ignored.
 | `designer.closed` | `requestId`, `xaml?` | Reply to `host.close` with the final XAML. |
 | `designer.error` | `message`, `command?` | Error to show in the host. With `command` (the name of the command, such as `wrapIn`; the `host.command` name where there is one), a command failed, whether the host or the designer's own UI ran it: show it where the user is working (Rider: a balloon; Visual Studio: the status bar). Without, it concerns the document or the session (XAML that cannot be loaded, project-control diagnostics). |
 | `designer.revealSource` | `sourceRange: {start, end}` | The user selected an element in the designer (canvas, designer hierarchy, or the host's `selectElement`). The host shows `[start, end)` of the document text: moves the caret to `start`, scrolls it into view and may highlight the range. Not sent for selections caused by `selectAt`, `document.load` or the designer's own XAML panel, so the caret never jumps while the user types. Sent once the text that contains the element has been sent (after the `document.changed` of an edit that created it). |
+| `designer.requestBuild` | `projectFile` | Build this project (feature `requestBuild`, section 8). |
+| `designer.revealSymbol` | `projectFile?`, `symbol: {typeName, assemblyName?, memberName?, sourceMemberName?, sourceMemberKind?}` | Show a ViewModel type or member in the source (feature `revealSymbol`, section 8). |
+| `designer.diagnostics` | `bindingDiagnostics: [{code, severity, message, sourceRange: {start, end}}]` | The document's binding problems, all of them; `[]` clears them (feature `diagnostics`, section 8). |
 
 ### `host.command` names
 
@@ -277,3 +281,30 @@ so any target framework will do.
   `.csproj` above `--designer-file`.
 - Rider sends `projectFile` only; Visual Studio adds `assemblyPath` when its project reports a
   `TargetPath` that exists. Designers that do not know the message ignore it.
+
+## 8. Build, ViewModel navigation and binding problems
+
+Optional designer requests for the MVVM support ([`mvvm.md`](mvvm.md)). A host lists those it
+handles in `host.ready`'s `features`; the designer offers them only then (a host without
+`features` gets none), so older hosts keep working.
+
+| feature | designer sends | host does |
+|---|---|---|
+| `requestBuild` | `designer.requestBuild` when the user clicks *Build* next to "ViewModel info is from the last build" | Builds `projectFile` (the project whose build the designer reads) with the IDE's build, then answers `project.built` with `succeeded` and, on failure, a short `message`. The designer reloads the rebuilt assembly through its watcher, not because of `project.built`; it uses the answer only to show the build's state. A host may also send `project.built` after builds the designer did not ask for. |
+| `revealSymbol` | `designer.revealSymbol` when the user clicks *Go to* on a binding, command, command parameter or data context | Opens the C# declaration of `symbol`, trying in order `sourceMemberName`, `memberName`, then the type itself, and brings the IDE to the front. |
+| `diagnostics` | `designer.diagnostics` after every analysis whose problems differ from the last ones sent, and once after each handshake | Shows the problems (Rider: highlights in the XAML editor; Visual Studio: the Error List) if the user turned that on; hosts default to off because the IDE checks MAUI XAML itself. |
+
+`symbol`:
+
+| field | meaning |
+|---|---|
+| `typeName` | Required. Metadata name of the type that declares the member: `Namespace.Outer+Inner`, generic types with their arity (``Namespace.Box`1``). C# source writes it `Namespace.Outer.Inner` / `Namespace.Box` (`DesignerSymbols.SourceTypeName`). |
+| `assemblyName` | The assembly that declares the type, when the designer knows it. |
+| `memberName` | The member bindings name (`SaveCommand`, `Title`); none for the type itself (the data context row). |
+| `sourceMemberName`, `sourceMemberKind` | For a member CommunityToolkit.Mvvm generates, what it is generated from: the `[ObservableProperty]` `field` (`_title`) or partial `property`, or the `[RelayCommand]` `method` (`SaveAsync`). Read from the compiled assembly's attributes, so it is exact. |
+
+`bindingDiagnostics[]`: `code` is the analyzer's (`UnknownMember`, `UnresolvedDataType`,
+`MissingDataType`, `TemplateWithoutDataType`, `TypeMismatch`; mvvm.md section 7), `severity` is
+`error`, `warning` or `info`, `sourceRange` the text to mark in the offsets of section 6. They
+refer to the text the designer last sent or received; a host drops them when its text has
+changed since, and the designer sends new ones after the next analysis.
