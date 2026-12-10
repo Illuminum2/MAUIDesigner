@@ -217,6 +217,26 @@ public sealed class DesignerWorkspace
     public void SetBounds(ElementId elementId, RectD bounds) =>
         Session.Execute(new SetBoundsCommand(elementId, bounds));
 
+    /// <summary>Sets WidthRequest and HeightRequest (null leaves one as it is) as one undoable change.</summary>
+    public void SetRequestedSize(ElementId elementId, double? width, double? height)
+    {
+        IDocumentCommand[] commands = new (string Name, double? Value)[]
+            {
+                (nameof(VisualElement.WidthRequest), width),
+                (nameof(VisualElement.HeightRequest), height)
+            }
+            .Where(request => request.Value is not null)
+            .Select(request => (IDocumentCommand)new SetPropertyCommand(
+                elementId,
+                request.Name,
+                DesignerValue.Literal(request.Value!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))))
+            .ToArray();
+        if (commands.Length > 0)
+        {
+            Session.Execute(new CompositeDocumentCommand(commands, "Resize"));
+        }
+    }
+
     public void SetDropTarget(ElementId? id, LayoutPlacement? placement = null)
     {
         if (DropTargetId == id && DropPlacement == placement)

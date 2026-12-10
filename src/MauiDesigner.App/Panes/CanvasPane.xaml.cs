@@ -43,6 +43,7 @@ public partial class CanvasPane : ContentView
         DevicePicker.ItemsSource = _viewport.Devices.ToList();
         DevicePicker.SelectedItem = _viewport.SelectedDevice;
         GridSizeStepper.Value = _viewport.GridSize;
+        _materializer.AttachSelectionHandleLayer(SelectionHandleLayer);
         UpdateViewportVisuals();
     }
 
@@ -222,14 +223,13 @@ public partial class CanvasPane : ContentView
 
     private void OnMarqueeRequested(object? sender, CanvasMarqueeEventArgs e)
     {
-        double x = Math.Min(e.StartX, e.CurrentX);
-        double y = Math.Min(e.StartY, e.CurrentY);
-        double width = Math.Abs(e.CurrentX - e.StartX);
-        double height = Math.Abs(e.CurrentY - e.StartY);
-        MarqueeSelection.TranslationX = x;
-        MarqueeSelection.TranslationY = y;
-        MarqueeSelection.WidthRequest = Math.Max(1, width);
-        MarqueeSelection.HeightRequest = Math.Max(1, height);
+        RectD marquee = CanvasGeometry.RectFromCorners(
+            new PointD(e.StartX, e.StartY),
+            new PointD(e.CurrentX, e.CurrentY));
+        MarqueeSelection.TranslationX = marquee.X;
+        MarqueeSelection.TranslationY = marquee.Y;
+        MarqueeSelection.WidthRequest = Math.Max(1, marquee.Width);
+        MarqueeSelection.HeightRequest = Math.Max(1, marquee.Height);
         MarqueeSelection.IsVisible = e.StatusType is GestureStatus.Started or GestureStatus.Running;
 
         if (e.StatusType != GestureStatus.Completed)
@@ -237,8 +237,7 @@ public partial class CanvasPane : ContentView
             return;
         }
 
-        if (width < MarqueeSelectionPolicy.MinimumDragDistance ||
-            height < MarqueeSelectionPolicy.MinimumDragDistance)
+        if (!CanvasGeometry.IsMarqueeDrag(marquee))
         {
             if (!e.Additive)
             {
@@ -248,11 +247,9 @@ public partial class CanvasPane : ContentView
             return;
         }
 
-        var windowBounds = new RectD(
-            Math.Min(e.WindowStartX, e.WindowCurrentX),
-            Math.Min(e.WindowStartY, e.WindowCurrentY),
-            Math.Abs(e.WindowCurrentX - e.WindowStartX),
-            Math.Abs(e.WindowCurrentY - e.WindowStartY));
+        RectD windowBounds = CanvasGeometry.RectFromCorners(
+            new PointD(e.WindowStartX, e.WindowStartY),
+            new PointD(e.WindowCurrentX, e.WindowCurrentY));
         _workspace.SetSelection(_materializer.FindElementsInside(windowBounds), e.Additive);
     }
 
@@ -267,11 +264,11 @@ public partial class CanvasPane : ContentView
     private void OnToolboxDropRequested(object? sender, CanvasToolboxDropEventArgs e) =>
         ToolboxItemDropped?.Invoke(
             this,
-            (e.ControlType, new LayoutPlacement(Bounds: new RectD(
-                Math.Max(0, (e.X - _viewport.PanX) / _viewport.Zoom),
-                Math.Max(0, (e.Y - _viewport.PanY) / _viewport.Zoom),
-                0,
-                0))));
+            (e.ControlType, new LayoutPlacement(Bounds: DropBounds(
+                _viewport.Transform.ViewportToDesign(new PointD(e.X, e.Y))))));
+
+    private static RectD DropBounds(PointD design) =>
+        new(Math.Max(0, design.X), Math.Max(0, design.Y), 0, 0);
 
     private void OnToolboxDropFailed(object? sender, CanvasToolboxDropFailedEventArgs e) =>
         _status.ReportCommandFailure("insertControl", $"The Toolbox item could not be dropped: {e.Message}");
@@ -298,7 +295,7 @@ public partial class CanvasPane : ContentView
         GridSizeLabel.Text = _viewport.GridSize.ToString(System.Globalization.CultureInfo.InvariantCulture) + " px";
         GridOverlay.Invalidate();
         RulerOverlay.Invalidate();
-        _materializer.RefreshGridTrackOverlays();
+        _materializer.RefreshViewport();
     }
 
     private Label Crumb(string text, ElementId? elementId, bool current)

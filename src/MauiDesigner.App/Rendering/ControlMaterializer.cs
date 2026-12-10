@@ -14,8 +14,6 @@ public sealed class ControlMaterializer
     private readonly Dictionary<ElementId, Border> _outlines = [];
     private readonly Dictionary<ElementId, View> _views = [];
     private readonly Dictionary<ElementId, Grid> _chromes = [];
-    private readonly Dictionary<ElementId, View> _moveHandles = [];
-    private readonly Dictionary<ElementId, View> _resizeHandles = [];
     private readonly Dictionary<ElementId, GraphicsView> _gridTrackOverlays = [];
     private readonly Dictionary<ElementId, (View View, ILayoutAdapter Adapter)> _targets = [];
     private readonly List<Action> _gridTrackUpdates = [];
@@ -25,6 +23,9 @@ public sealed class ControlMaterializer
     private readonly ElementContextMenu _contextMenu;
     private View? _activeDropPreview;
     private ManualDragState? _manualDrag;
+    private AbsoluteLayout? _handleLayer;
+    private SelectionHandles? _handles;
+    private bool _handlePositionPending;
 
     public ControlMaterializer(
         IControlCatalog catalog,
@@ -43,8 +44,7 @@ public sealed class ControlMaterializer
         _outlines.Clear();
         _views.Clear();
         _chromes.Clear();
-        _moveHandles.Clear();
-        _resizeHandles.Clear();
+        RemoveSelectionHandles();
         _gridTrackOverlays.Clear();
         _targets.Clear();
         _gridTrackUpdates.Clear();
@@ -53,12 +53,23 @@ public sealed class ControlMaterializer
         return Build(document.Root, isRoot: true);
     }
 
-    public void RefreshGridTrackOverlays()
+    /// <summary>
+    /// The unzoomed layer over the canvas that holds the selection handles. Handles live
+    /// there, not in the zoomed element chrome, so that they keep their size at every zoom
+    /// and can be hit outside the element and the page: UIKit only hit-tests subviews that
+    /// lie inside their parent.
+    /// </summary>
+    public void AttachSelectionHandleLayer(AbsoluteLayout layer) => _handleLayer = layer;
+
+    /// <summary>Updates what depends on the zoom and pan: grid tracks and selection handles.</summary>
+    public void RefreshViewport()
     {
         foreach (Action update in _gridTrackUpdates)
         {
             update();
         }
+
+        SchedulePositionSelectionHandles();
     }
 
     public void UpdateInteraction()
@@ -82,15 +93,16 @@ public sealed class ControlMaterializer
             {
                 chrome.Remove(outline);
             }
+        }
 
-            if (id == _workspace.SelectedId)
-            {
-                EnsureSelectionHandles(chrome, id);
-            }
-            else
-            {
-                RemoveSelectionHandles(chrome, id);
-            }
+        if (_handles?.Id != _workspace.SelectedId)
+        {
+            RemoveSelectionHandles();
+        }
+
+        if (_chromes.TryGetValue(_workspace.SelectedId, out Grid? selectedChrome))
+        {
+            EnsureSelectionHandles(selectedChrome, _workspace.SelectedId);
         }
 
         if (_workspace.DropTargetId is not ElementId targetId ||
@@ -149,14 +161,20 @@ public sealed class ControlMaterializer
         return _chromes
             .Where(pair =>
                 TryGetWindowBounds(pair.Value, out RectD bounds) &&
-                MarqueeSelectionPolicy.Contains(windowBounds, bounds))
+                CanvasGeometry.MarqueeSelects(windowBounds, bounds))
             .Select(pair => pair.Key)
             .ToArray();
     }
 
-    public void BeginManualDrag(View source, ElementId? movingId)
+    /// <summary>
+    /// Starts dragging <paramref name="source"/> (a toolbox item, or the chrome of the
+    /// element <paramref name="movingId"/>) over the drop targets on the canvas, driven by
+    /// the pan recognizer of <paramref name="gestureView"/> (default: the source).
+    /// </summary>
+    public void BeginManualDrag(View source, ElementId? movingId, View? gestureView = null)
     {
-        if (!TryGetWindowBounds(source, out RectD sourceBounds))
+        if (!TryGetWindowBounds(source, out RectD sourceBounds) ||
+            !TryGetWindowBounds(gestureView ?? source, out RectD gestureViewBounds))
         {
             _manualDrag = null;
             return;
@@ -178,17 +196,28 @@ public sealed class ControlMaterializer
             new PointD(
                 sourceBounds.X + sourceBounds.Width / 2,
                 sourceBounds.Y + sourceBounds.Height / 2),
+            // A moved element keeps its offset from the pointer; a new one starts at it.
+            movingId is null
+                ? default
+                : new PointD(sourceBounds.Width / 2, sourceBounds.Height / 2),
+            GestureViewScale(gestureView ?? source, gestureViewBounds),
             targets);
     }
 
-    public ElementId? UpdateManualDrag(double totalX, double totalY)
+    /// <summary>
+    /// Follows the drag to <paramref name="panTotalX"/>, <paramref name="panTotalY"/>: the
+    /// pan translation as the platform reports it for the dragged view.
+    /// </summary>
+    public ElementId? UpdateManualDrag(double panTotalX, double panTotalY)
     {
         if (_manualDrag is not ManualDragState drag)
         {
             return null;
         }
 
-        var pointer = new PointD(drag.Start.X + totalX, drag.Start.Y + totalY);
+        var pointer = new PointD(
+            drag.Start.X + CanvasGeometry.PanToWindowDelta(panTotalX, PanSpace, drag.GestureViewScale),
+            drag.Start.Y + CanvasGeometry.PanToWindowDelta(panTotalY, PanSpace, drag.GestureViewScale));
         ManualDropTarget? target = drag.Targets.FirstOrDefault(candidate =>
             candidate.Bounds.Contains(pointer));
         DesignerNode? parentNode = target is null
@@ -203,17 +232,19 @@ public sealed class ControlMaterializer
         LayoutPlacement placement = target.Adapter.ResolveDrop(
             target.View,
             parentNode,
-            new PointD(
-                (pointer.X - target.Bounds.X) / _viewport.Zoom,
-                (pointer.Y - target.Bounds.Y) / _viewport.Zoom));
+            CanvasGeometry.WindowToTarget(pointer, target.Bounds, _viewport.Zoom));
         if (placement.Bounds is RectD bounds)
         {
+            PointD origin = CanvasGeometry.WindowToTarget(
+                new PointD(pointer.X - drag.GrabOffset.X, pointer.Y - drag.GrabOffset.Y),
+                target.Bounds,
+                _viewport.Zoom);
             placement = placement with
             {
                 Bounds = bounds with
                 {
-                    X = _viewport.Snap(bounds.X),
-                    Y = _viewport.Snap(bounds.Y)
+                    X = Math.Max(0, _viewport.Snap(origin.X)),
+                    Y = Math.Max(0, _viewport.Snap(origin.Y))
                 }
             };
         }
@@ -352,22 +383,11 @@ public sealed class ControlMaterializer
             }
             else if (args.StatusType == GestureStatus.Running)
             {
-                _ = UpdateManualDrag(
-                    PanToWindowDelta(args.TotalX),
-                    PanToWindowDelta(args.TotalY));
+                _ = UpdateManualDrag(args.TotalX, args.TotalY);
             }
             else if (args.StatusType == GestureStatus.Completed)
             {
-                _manualDrag = null;
-                if (_workspace.DropTargetId is ElementId targetId &&
-                    _workspace.DropPlacement is LayoutPlacement placement)
-                {
-                    _workspace.Reparent(node.Id, targetId, placement);
-                }
-                else
-                {
-                    _workspace.ClearDropTarget();
-                }
+                CompleteManualMove(node.Id);
             }
             else if (args.StatusType == GestureStatus.Canceled)
             {
@@ -411,32 +431,93 @@ public sealed class ControlMaterializer
 
     private void EnsureSelectionHandles(Grid chrome, ElementId id)
     {
-        if (_moveHandles.ContainsKey(id) || _resizeHandles.ContainsKey(id))
+        if (_handleLayer is null || _handles?.Id == id && _handles.Chrome == chrome)
         {
             return;
         }
 
+        RemoveSelectionHandles();
         DesignerNode? node = _workspace.Session.Current.Find(id);
         if (node is null)
         {
             return;
         }
 
-        _moveHandles[id] = AddMoveHandle(chrome, node);
-        _resizeHandles[id] = AddResizeHandle(chrome, node);
+        var handles = new SelectionHandles(id, chrome, CreateMoveHandle(chrome, node), CreateResizeHandle(chrome, node));
+        _handles = handles;
+        _handleLayer.Add(handles.Move);
+        _handleLayer.Add(handles.Resize);
+        chrome.SizeChanged += OnSelectedChromeLayoutChanged;
+        chrome.PropertyChanged += OnSelectedChromePropertyChanged;
+        SchedulePositionSelectionHandles();
     }
 
-    private void RemoveSelectionHandles(Grid chrome, ElementId id)
+    private void RemoveSelectionHandles()
     {
-        if (_moveHandles.Remove(id, out View? moveHandle))
+        if (_handles is not SelectionHandles handles)
         {
-            chrome.Remove(moveHandle);
+            return;
         }
 
-        if (_resizeHandles.Remove(id, out View? resizeHandle))
+        _handles = null;
+        handles.Chrome.SizeChanged -= OnSelectedChromeLayoutChanged;
+        handles.Chrome.PropertyChanged -= OnSelectedChromePropertyChanged;
+        _handleLayer?.Remove(handles.Move);
+        _handleLayer?.Remove(handles.Resize);
+    }
+
+    private void OnSelectedChromeLayoutChanged(object? sender, EventArgs e) => SchedulePositionSelectionHandles();
+
+    private void OnSelectedChromePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(VisualElement.X) or nameof(VisualElement.Y))
         {
-            chrome.Remove(resizeHandle);
+            SchedulePositionSelectionHandles();
         }
+    }
+
+    // MAUI raises SizeChanged (and sets transforms) before the platform view takes its new
+    // frame, so the handles are placed once the current layout pass is over.
+    private void SchedulePositionSelectionHandles()
+    {
+        if (_handlePositionPending || _handleLayer is null)
+        {
+            return;
+        }
+
+        _handlePositionPending = true;
+        _handleLayer.Dispatcher.Dispatch(() =>
+        {
+            _handlePositionPending = false;
+            PositionSelectionHandles();
+        });
+    }
+
+    // Puts the handles on the selected element's corners, in the handle layer's points.
+    private void PositionSelectionHandles()
+    {
+        if (_handles is not SelectionHandles handles || _handleLayer is null)
+        {
+            return;
+        }
+
+        RectD layer = default;
+        bool placed = TryGetWindowBounds(handles.Chrome, out RectD element) &&
+            TryGetWindowBounds(_handleLayer, out layer);
+        handles.Move.IsVisible = placed;
+        handles.Resize.IsVisible = placed;
+        if (!placed)
+        {
+            return;
+        }
+
+        RectD local = element with { X = element.X - layer.X, Y = element.Y - layer.Y };
+        PointD move = CanvasGeometry.MoveHandleOrigin(local);
+        AbsoluteLayout.SetLayoutBounds(
+            handles.Move,
+            new Rect(move.X, move.Y, AbsoluteLayout.AutoSize, CanvasGeometry.MoveHandleHeight));
+        RectD resize = CanvasGeometry.ResizeHandle(local);
+        AbsoluteLayout.SetLayoutBounds(handles.Resize, new Rect(resize.X, resize.Y, resize.Width, resize.Height));
     }
 
     private Grid CreateGridTrackSurface(Grid content, ElementId elementId)
@@ -475,24 +556,25 @@ public sealed class ControlMaterializer
         surface.Add(overlay);
     }
 
-    // MAUI's WinUI pan recognizer reports pointer deltas in window space, while the
-    // UIKit one reports them in the dragged view's own coordinate space, which already
-    // sits inside the zoomed canvas transform.
-    private double PanToDesignDelta(double panDelta) =>
+    // How MAUI's pan recognizer reports translations: UIKit in the dragged view's own
+    // coordinates (translationInView: of the recognizer's view), WinUI in window points.
+    private static PanTranslationSpace PanSpace =>
 #if MACCATALYST
-        panDelta;
+        PanTranslationSpace.GestureView;
 #else
-        _viewport.ToDesignDelta(panDelta);
+        PanTranslationSpace.Window;
 #endif
 
-    private double PanToWindowDelta(double panDelta) =>
-#if MACCATALYST
-        panDelta * _viewport.Zoom;
-#else
-        panDelta;
-#endif
+    // The scale from the window to a view: the zoom for elements on the canvas (times any
+    // scale of their ancestors), 1 for the handle layer and the toolbox.
+    private static double GestureViewScale(View view, RectD windowBounds) =>
+        view.Width > 0 ? windowBounds.Width / view.Width : 1;
 
-    private View AddMoveHandle(Grid chrome, DesignerNode node)
+    // The handle layer is not zoomed: its pans are window movements on every platform.
+    private double HandleDeltaToDesign(double panDelta) =>
+        CanvasGeometry.PanToDesignDelta(panDelta, PanSpace, gestureViewScale: 1, _viewport.Zoom);
+
+    private View CreateMoveHandle(Grid chrome, DesignerNode node)
     {
         _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor);
         string selectionLabel = SelectionChromePresentation.LabelFor(node, descriptor);
@@ -528,11 +610,8 @@ public sealed class ControlMaterializer
         {
             AutomationId = $"move-{node.Id.Value}",
             MinimumWidthRequest = 28,
-            HeightRequest = 20,
-            HorizontalOptions = LayoutOptions.Start,
-            VerticalOptions = LayoutOptions.Start,
-            TranslationX = -4,
-            TranslationY = -24,
+            HeightRequest = CanvasGeometry.MoveHandleHeight,
+            IsVisible = false,
             BackgroundColor = Color.FromArgb("#7C5CFF"),
             StrokeThickness = 0,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
@@ -541,99 +620,188 @@ public sealed class ControlMaterializer
             },
             Content = handleContent
         };
-        RectD start = node.Bounds ?? new RectD(0, 0, 160, 48);
-        double totalX = 0;
-        double totalY = 0;
+
+        // In an AbsoluteLayout the handle moves the element. Elsewhere the layout places it,
+        // so the handle drags it to another place, as dragging the element itself does.
+        RectD? start = null;
+        double designX = 0;
+        double designY = 0;
         var pan = new PanGestureRecognizer();
         pan.PanUpdated += (_, args) =>
         {
-            if (args.StatusType == GestureStatus.Running)
+            switch (args.StatusType)
             {
-                totalX = args.TotalX;
-                totalY = args.TotalY;
-                chrome.TranslationX = PanToDesignDelta(totalX);
-                chrome.TranslationY = PanToDesignDelta(totalY);
-            }
-            else if (args.StatusType == GestureStatus.Completed)
-            {
-                chrome.TranslationX = 0;
-                chrome.TranslationY = 0;
-                _workspace.SetBounds(node.Id, start with
-                {
-                    X = Math.Max(0, _viewport.Snap(
-                        start.X + PanToDesignDelta(totalX))),
-                    Y = Math.Max(0, _viewport.Snap(
-                        start.Y + PanToDesignDelta(totalY)))
-                });
-            }
-            else if (args.StatusType == GestureStatus.Canceled)
-            {
-                chrome.TranslationX = 0;
-                chrome.TranslationY = 0;
+                case GestureStatus.Started:
+                    start = AbsoluteBounds(chrome, node);
+                    designX = 0;
+                    designY = 0;
+                    if (start is null)
+                    {
+                        BeginManualDrag(chrome, node.Id, gestureView: handle);
+                    }
+
+                    break;
+                case GestureStatus.Running:
+                    double windowX = CanvasGeometry.PanToWindowDelta(args.TotalX, PanSpace, gestureViewScale: 1);
+                    double windowY = CanvasGeometry.PanToWindowDelta(args.TotalY, PanSpace, gestureViewScale: 1);
+                    if (start is null)
+                    {
+                        handle.TranslationX = windowX;
+                        handle.TranslationY = windowY;
+                        _ = UpdateManualDrag(args.TotalX, args.TotalY);
+                        break;
+                    }
+
+                    designX = HandleDeltaToDesign(args.TotalX);
+                    designY = HandleDeltaToDesign(args.TotalY);
+                    TranslateDraggedElement(chrome, designX, designY);
+                    break;
+                case GestureStatus.Completed when start is RectD bounds:
+                    TranslateDraggedElement(chrome, 0, 0);
+                    _workspace.SetBounds(node.Id, CanvasGeometry.Move(bounds, designX, designY, _viewport.Snap));
+                    break;
+                case GestureStatus.Completed:
+                    TranslateDraggedElement(chrome, 0, 0);
+                    CompleteManualMove(node.Id);
+                    break;
+                case GestureStatus.Canceled:
+                    TranslateDraggedElement(chrome, 0, 0);
+                    CancelManualDrag();
+                    break;
             }
         };
         handle.GestureRecognizers.Add(pan);
-        chrome.Add(handle);
         return handle;
     }
 
-    private View AddResizeHandle(Grid chrome, DesignerNode node)
+    private View CreateResizeHandle(Grid chrome, DesignerNode node)
     {
         var handle = new Border
         {
             AutomationId = $"resize-{node.Id.Value}",
-            WidthRequest = 12,
-            HeightRequest = 12,
-            HorizontalOptions = LayoutOptions.End,
-            VerticalOptions = LayoutOptions.End,
-            TranslationX = 6,
-            TranslationY = 6,
+            WidthRequest = CanvasGeometry.ResizeHandleSize,
+            HeightRequest = CanvasGeometry.ResizeHandleSize,
+            IsVisible = false,
             BackgroundColor = Color.FromArgb("#7C5CFF"),
             Stroke = Colors.White,
             StrokeThickness = 1,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
             {
-                CornerRadius = new CornerRadius(6)
+                CornerRadius = new CornerRadius(CanvasGeometry.ResizeHandleSize / 2)
             }
         };
-        RectD start = node.Bounds ?? new RectD(0, 0, 160, 48);
-        double totalX = 0;
-        double totalY = 0;
+
+        // In an AbsoluteLayout resizing edits the layout bounds. Elsewhere it sets
+        // WidthRequest and HeightRequest, each only if the drag changed it.
+        RectD? absoluteStart = null;
+        var start = new SizeD();
+        var resized = new SizeD();
+        double startWidthRequest = -1;
+        double startHeightRequest = -1;
         var pan = new PanGestureRecognizer();
         pan.PanUpdated += (_, args) =>
         {
-            if (args.StatusType == GestureStatus.Running)
+            switch (args.StatusType)
             {
-                totalX = args.TotalX;
-                totalY = args.TotalY;
-                double width = Math.Max(
-                    24,
-                    _viewport.Snap(start.Width + PanToDesignDelta(totalX)));
-                double height = Math.Max(
-                    24,
-                    _viewport.Snap(start.Height + PanToDesignDelta(totalY)));
-                chrome.WidthRequest = width;
-                chrome.HeightRequest = height;
-            }
-            else if (args.StatusType == GestureStatus.Completed)
-            {
-                double width = Math.Max(
-                    24,
-                    _viewport.Snap(start.Width + PanToDesignDelta(totalX)));
-                double height = Math.Max(
-                    24,
-                    _viewport.Snap(start.Height + PanToDesignDelta(totalY)));
-                _workspace.SetBounds(node.Id, start with { Width = width, Height = height });
-            }
-            else if (args.StatusType == GestureStatus.Canceled)
-            {
-                chrome.WidthRequest = start.Width;
-                chrome.HeightRequest = start.Height;
+                case GestureStatus.Started:
+                    absoluteStart = AbsoluteBounds(chrome, node);
+                    start = absoluteStart is RectD bounds
+                        ? new SizeD(bounds.Width, bounds.Height)
+                        : new SizeD(chrome.Width, chrome.Height);
+                    resized = start;
+                    startWidthRequest = chrome.WidthRequest;
+                    startHeightRequest = chrome.HeightRequest;
+                    break;
+                case GestureStatus.Running:
+                    resized = CanvasGeometry.Resize(
+                        start,
+                        HandleDeltaToDesign(args.TotalX),
+                        HandleDeltaToDesign(args.TotalY),
+                        _viewport.Snap);
+                    PreviewSize(chrome, absoluteStart, resized);
+                    handle.TranslationX = (resized.Width - start.Width) * _viewport.Zoom;
+                    handle.TranslationY = (resized.Height - start.Height) * _viewport.Zoom;
+                    break;
+                case GestureStatus.Completed:
+                    handle.TranslationX = 0;
+                    handle.TranslationY = 0;
+                    if (absoluteStart is RectD absolute)
+                    {
+                        _workspace.SetBounds(node.Id, absolute with { Width = resized.Width, Height = resized.Height });
+                        break;
+                    }
+
+                    chrome.WidthRequest = startWidthRequest;
+                    chrome.HeightRequest = startHeightRequest;
+                    _workspace.SetRequestedSize(
+                        node.Id,
+                        CanvasGeometry.ResizedRequest(start.Width, resized.Width, _viewport.Snap),
+                        CanvasGeometry.ResizedRequest(start.Height, resized.Height, _viewport.Snap));
+                    break;
+                case GestureStatus.Canceled:
+                    handle.TranslationX = 0;
+                    handle.TranslationY = 0;
+                    if (absoluteStart is RectD original)
+                    {
+                        PreviewSize(chrome, original, start);
+                        break;
+                    }
+
+                    chrome.WidthRequest = startWidthRequest;
+                    chrome.HeightRequest = startHeightRequest;
+                    break;
             }
         };
         handle.GestureRecognizers.Add(pan);
-        chrome.Add(handle);
         return handle;
+    }
+
+    // The element's bounds when its parent is an AbsoluteLayout: the document's, or where it
+    // is laid out now for an auto-sized or proportional child. Null for other parents.
+    private static RectD? AbsoluteBounds(Grid chrome, DesignerNode node) =>
+        chrome.Parent is AbsoluteLayout
+            ? node.Bounds ?? new RectD(chrome.X, chrome.Y, chrome.Width, chrome.Height)
+            : null;
+
+    // An AbsoluteLayout sizes its children by their layout bounds, not their size requests.
+    private static void PreviewSize(Grid chrome, RectD? absoluteStart, SizeD size)
+    {
+        if (absoluteStart is RectD bounds)
+        {
+            AbsoluteLayout.SetLayoutBounds(chrome, new Rect(bounds.X, bounds.Y, size.Width, size.Height));
+        }
+        else
+        {
+            chrome.WidthRequest = size.Width;
+            chrome.HeightRequest = size.Height;
+        }
+    }
+
+    // Moves the element and its handles while the move handle is dragged.
+    private void TranslateDraggedElement(Grid chrome, double designX, double designY)
+    {
+        chrome.TranslationX = designX;
+        chrome.TranslationY = designY;
+        if (_handles is { } handles)
+        {
+            double zoom = _viewport.Zoom;
+            handles.Move.TranslationX = handles.Resize.TranslationX = designX * zoom;
+            handles.Move.TranslationY = handles.Resize.TranslationY = designY * zoom;
+        }
+    }
+
+    private void CompleteManualMove(ElementId elementId)
+    {
+        _manualDrag = null;
+        if (_workspace.DropTargetId is ElementId targetId &&
+            _workspace.DropPlacement is LayoutPlacement placement)
+        {
+            _workspace.Reparent(elementId, targetId, placement);
+        }
+        else
+        {
+            _workspace.ClearDropTarget();
+        }
     }
 
     private static bool TryGetWindowBounds(View view, out RectD bounds)
@@ -902,7 +1070,14 @@ public sealed class ControlMaterializer
         ILayoutAdapter Adapter,
         RectD Bounds);
 
+    /// <param name="Start">Window point that stands for the pointer: the source's centre.</param>
+    /// <param name="GrabOffset">Window offset from the source's top-left corner to <paramref name="Start"/>.</param>
+    /// <param name="GestureViewScale">Scale from the window to the source, for <see cref="PanSpace"/>.</param>
     private sealed record ManualDragState(
         PointD Start,
+        PointD GrabOffset,
+        double GestureViewScale,
         IReadOnlyList<ManualDropTarget> Targets);
+
+    private sealed record SelectionHandles(ElementId Id, Grid Chrome, View Move, View Resize);
 }

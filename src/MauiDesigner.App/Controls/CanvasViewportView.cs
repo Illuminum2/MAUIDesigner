@@ -26,6 +26,14 @@ public sealed partial class CanvasViewportView : Grid
 
     public event EventHandler<CanvasToolboxDropFailedEventArgs>? ToolboxDropFailed;
 
+    // Element chrome ("chrome-<id>") and the selection handles ("move-<id>", "resize-<id>")
+    // handle their own pointer input; the canvas's marquee and pan leave them alone.
+    private static bool IsDesignerChromeId(string? automationId) =>
+        automationId is not null &&
+        (automationId.StartsWith("chrome-", StringComparison.Ordinal) ||
+         automationId.StartsWith("move-", StringComparison.Ordinal) ||
+         automationId.StartsWith("resize-", StringComparison.Ordinal));
+
     protected override void OnHandlerChanged()
     {
 #if WINDOWS
@@ -295,9 +303,7 @@ public sealed partial class CanvasViewportView : Grid
              current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
         {
             if (current is Microsoft.UI.Xaml.FrameworkElement element &&
-                Microsoft.UI.Xaml.Automation.AutomationProperties
-                    .GetAutomationId(element)
-                    .StartsWith("chrome-", StringComparison.Ordinal))
+                IsDesignerChromeId(Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(element)))
             {
                 return true;
             }
