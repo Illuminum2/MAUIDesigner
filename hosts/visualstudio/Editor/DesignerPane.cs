@@ -118,8 +118,10 @@ namespace MauiDesigner.VisualStudio
             _session.BuildRequested += OnBuildRequested;
             _session.SymbolRevealRequested += OnSymbolRevealRequested;
             _session.DiagnosticsChanged += OnDiagnosticsChanged;
-            _session.ErrorReported += (_, message) => WriteToOutput(message);
-            _session.CommandFailed += (_, message) => ShowInStatusBar(message);
+            // Every designer.error, a failed command or XAML the designer cannot load: the
+            // output pane keeps it, the status bar shows it where the user is looking.
+            _session.ErrorReported += (_, message) => ReportError(message);
+            _control.StartFailed += (_, message) => ReportError(message);
         }
 
         /// <inheritdoc />
@@ -893,13 +895,26 @@ namespace MauiDesigner.VisualStudio
             }).FileAndForget("vs/mauidesigner/output");
         }
 
+        private void ReportError(string message)
+        {
+            WriteToOutput(message);
+            ShowInStatusBar(message);
+        }
+
         /// <summary>
-        /// Shows a failed designer command in the status bar: the user is looking at the
-        /// designer rather than the output window, and the designer's own status bar is
+        /// Shows a designer error in the status bar (its first line): the user is looking at
+        /// the designer rather than the output window, and the designer's own status bar is
         /// hidden while it is embedded.
         /// </summary>
         private void ShowInStatusBar(string message)
         {
+            message = message.Trim();
+            int lineEnd = message.IndexOfAny(new[] { '\r', '\n' });
+            if (lineEnd >= 0)
+            {
+                message = message.Substring(0, lineEnd) + " (see Output \u203a General)";
+            }
+
             _joinableTaskFactory.RunAsync(async () =>
             {
                 await _joinableTaskFactory.SwitchToMainThreadAsync();
