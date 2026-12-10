@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:controls="clr-namespace:MauiDesigner.App.Controls">
     <Grid RowDefinitions="Auto,Auto,*" BackgroundColor="{StaticResource Surface}">
-        <VerticalStackLayout Padding="12,10,12,4" Spacing="1">
+        <VerticalStackLayout Padding="10,8,10,4" Spacing="0">
             <Label
                 x:Name="SelectionTitle"
                 AutomationId="selection-label"
@@ -19,23 +19,23 @@
                 LineBreakMode="TailTruncation"
                 TextColor="{StaticResource TextMuted}" />
         </VerticalStackLayout>
-        <SearchBar
+        <Entry
             x:Name="Search"
             Grid.Row="1"
             Margin="8,2,8,6"
             AutomationId="property-search"
-            Placeholder="Search properties"
-            SemanticProperties.Description="Search properties for the selected control"
-            TextChanged="OnSearchChanged" />
+            ClearButtonVisibility="WhileEditing"
+            FontSize="11"
+            HeightRequest="26"
+            MinimumHeightRequest="26"
+            Placeholder="Filter properties"
+            SemanticProperties.Description="Filter the properties of the selected control by name"
+            TextChanged="OnSearchChanged"
+            VerticalTextAlignment="Center" />
         <controls:PaneStack Grid.Row="2" IsAccordion="True">
             <controls:PaneSection x:Name="PropertiesSection" Title="Properties" AutomationId="inspector-properties">
                 <ScrollView>
-                    <VerticalStackLayout x:Name="PropertiesHost" Padding="12,4,12,12" Spacing="8" />
-                </ScrollView>
-            </controls:PaneSection>
-            <controls:PaneSection x:Name="LayoutSection" Title="Layout" AutomationId="inspector-layout" IsExpanded="False">
-                <ScrollView>
-                    <VerticalStackLayout x:Name="LayoutHost" Padding="12,4,12,12" Spacing="8" />
+                    <VerticalStackLayout x:Name="PropertiesHost" Padding="8,2,8,12" Spacing="0" />
                 </ScrollView>
             </controls:PaneSection>
             <controls:PaneSection x:Name="BindingsSection" Title="Bindings" AutomationId="inspector-bindings" IsExpanded="False">

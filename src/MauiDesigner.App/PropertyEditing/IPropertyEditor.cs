@@ -9,6 +9,18 @@ public interface IPropertyEditor
     View Create(PropertyEditorContext context);
 }
 
+/// <summary>
+/// An editor with a panel the inspector shows under the property's row, across its whole width,
+/// such as a colour picker or a box-model editor. The editor shows and hides it.
+/// </summary>
+public interface IPropertyEditorPanel
+{
+    View Panel { get; }
+}
+
+/// <summary>An editor the inspector places under the property's name, across its whole width.</summary>
+public interface IWidePropertyEditor;
+
 /// <param name="Value">The property's XAML text, or null when the XAML does not set it.</param>
 /// <param name="DefaultValue">
 /// The value the property has when unset, as XAML text, or null if unknown. Editors show it,

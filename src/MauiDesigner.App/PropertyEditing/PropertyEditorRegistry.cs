@@ -10,8 +10,9 @@ public sealed class PropertyEditorRegistry
     private readonly List<IPropertyEditor> _editors =
     [
         new BooleanPropertyEditor(),
+        new SegmentedPropertyEditor(),
         new EnumPropertyEditor(),
-        new ThicknessPropertyEditor(),
+        new BoxValuePropertyEditor(),
         new GridDefinitionsPropertyEditor(),
         new GridLengthPropertyEditor(),
         new ColorPropertyEditor(),
@@ -41,19 +42,24 @@ public sealed class PropertyEditorRegistry
 
     private sealed class BooleanPropertyEditor : IPropertyEditor
     {
-        public bool CanEdit(PropertyDescriptor property) =>
-            (Nullable.GetUnderlyingType(property.ValueType) ?? property.ValueType) == typeof(bool);
+        public bool CanEdit(PropertyDescriptor property) => EditorStyle.ValueType(property) == typeof(bool);
 
         public View Create(PropertyEditorContext context)
         {
-            var editor = new Switch
+            var editor = new CheckBox
             {
                 AutomationId = AutomationId(context),
                 HorizontalOptions = LayoutOptions.Start,
-                IsToggled = bool.TryParse(context.DisplayValue, out bool value) && value,
+                VerticalOptions = LayoutOptions.Center,
+                WidthRequest = EditorStyle.RowHeight,
+                HeightRequest = EditorStyle.RowHeight,
+                MinimumWidthRequest = 0,
+                MinimumHeightRequest = 0,
+                IsChecked = bool.TryParse(context.DisplayValue, out bool value) && value,
                 Opacity = Opacity(context)
             };
-            editor.Toggled += (_, args) => context.Commit(args.Value ? "True" : "False");
+            SemanticProperties.SetDescription(editor, context.Property.Name);
+            editor.CheckedChanged += (_, args) => context.Commit(args.Value ? "True" : "False");
             return editor;
         }
     }
@@ -70,8 +76,9 @@ public sealed class PropertyEditorRegistry
             var editor = new Picker
             {
                 AutomationId = AutomationId(context),
-                FontSize = 11,
-                HeightRequest = 36,
+                FontSize = EditorStyle.FontSize,
+                HeightRequest = EditorStyle.RowHeight,
+                MinimumHeightRequest = EditorStyle.RowHeight,
                 ItemsSource = names,
                 Opacity = Opacity(context)
             };
@@ -90,96 +97,6 @@ public sealed class PropertyEditorRegistry
         }
     }
 
-    private sealed class ThicknessPropertyEditor : IPropertyEditor
-    {
-        public bool CanEdit(PropertyDescriptor property) =>
-            (Nullable.GetUnderlyingType(property.ValueType) ?? property.ValueType) == typeof(Thickness);
-
-        public View Create(PropertyEditorContext context)
-        {
-            double[] values = ParseThickness(context.DisplayValue);
-            var grid = new Grid
-            {
-                Opacity = Opacity(context),
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star)
-                },
-                ColumnSpacing = 5
-            };
-            string[] labels = ["L", "T", "R", "B"];
-            var entries = new Entry[4];
-            for (int index = 0; index < entries.Length; index++)
-            {
-                var entry = new Entry
-                {
-                    AutomationId = $"{AutomationId(context)}-{labels[index].ToLowerInvariant()}",
-                    FontSize = 10,
-                    HeightRequest = 34,
-                    Keyboard = Keyboard.Numeric,
-                    Placeholder = labels[index],
-                    Text = values[index].ToString(System.Globalization.CultureInfo.InvariantCulture)
-                };
-                entries[index] = entry;
-                grid.Add(entry, index);
-            }
-
-            string[] shown = entries.Select(entry => entry.Text).ToArray();
-            void Commit()
-            {
-                // Leaving the fields untouched writes nothing, not even a reformatted value.
-                if (entries.Select(entry => entry.Text).SequenceEqual(shown))
-                {
-                    return;
-                }
-
-                if (entries.Any(entry =>
-                        !double.TryParse(
-                            entry.Text,
-                            System.Globalization.NumberStyles.Float,
-                            System.Globalization.CultureInfo.InvariantCulture,
-                            out _)))
-                {
-                    context.ShowError($"{context.Property.Name} requires four numbers.");
-                    return;
-                }
-
-                context.Commit(string.Join(",", entries.Select(entry => entry.Text)));
-                shown = entries.Select(entry => entry.Text).ToArray();
-            }
-
-            foreach (Entry entry in entries)
-            {
-                entry.Completed += (_, _) => Commit();
-                entry.Unfocused += (_, _) => Commit();
-            }
-
-            return grid;
-        }
-
-        private static double[] ParseThickness(string? text)
-        {
-            double[] parsed = (text ?? "0")
-                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                .Select(value => double.TryParse(
-                    value,
-                    System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out double number) ? number : 0)
-                .ToArray();
-            return parsed.Length switch
-            {
-                1 => [parsed[0], parsed[0], parsed[0], parsed[0]],
-                2 => [parsed[0], parsed[1], parsed[0], parsed[1]],
-                4 => parsed,
-                _ => [0, 0, 0, 0]
-            };
-        }
-    }
-
     private sealed class GridLengthPropertyEditor : IPropertyEditor
     {
         public bool CanEdit(PropertyDescriptor property) =>
@@ -187,49 +104,6 @@ public sealed class PropertyEditorRegistry
 
         public View Create(PropertyEditorContext context) =>
             CreateEntry(context, "Auto, *, 2*, or pixels", Keyboard.Default);
-    }
-
-    private sealed class ColorPropertyEditor : IPropertyEditor
-    {
-        public bool CanEdit(PropertyDescriptor property)
-        {
-            Type type = Nullable.GetUnderlyingType(property.ValueType) ?? property.ValueType;
-            return type == typeof(Color) || typeof(Brush).IsAssignableFrom(type);
-        }
-
-        public View Create(PropertyEditorContext context)
-        {
-            var grid = new Grid
-            {
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition(new GridLength(24)),
-                    new ColumnDefinition(GridLength.Star)
-                },
-                ColumnSpacing = 8
-            };
-            var swatch = new Border
-            {
-                WidthRequest = 22,
-                HeightRequest = 22,
-                VerticalOptions = LayoutOptions.Center,
-                Stroke = Color.FromArgb("#4B5266"),
-                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
-                {
-                    CornerRadius = new CornerRadius(5)
-                }
-            };
-            if (Color.TryParse(context.DisplayValue, out Color? color))
-            {
-                swatch.BackgroundColor = color;
-                swatch.Opacity = Opacity(context);
-            }
-
-            Entry entry = CreateEntry(context, "#RRGGBB or named color", Keyboard.Default);
-            grid.Add(swatch);
-            grid.Add(entry, 1);
-            return grid;
-        }
     }
 
     private sealed class NumericPropertyEditor : IPropertyEditor
@@ -258,7 +132,7 @@ public sealed class PropertyEditorRegistry
         }
 
         public View Create(PropertyEditorContext context) =>
-            CreateEntry(context, context.Property.ValueType.Name, Keyboard.Default);
+            CreateEntry(context, context.Property.ValueType == typeof(string) ? string.Empty : context.Property.ValueType.Name, Keyboard.Default);
     }
 
     // An unset property shows its default as the (dimmed) placeholder, so typing replaces it.
@@ -269,15 +143,11 @@ public sealed class PropertyEditorRegistry
         Keyboard keyboard)
     {
         string shown = context.Value ?? string.Empty;
-        var editor = new Entry
-        {
-            AutomationId = AutomationId(context),
-            FontSize = 11,
-            HeightRequest = 34,
-            Keyboard = keyboard,
-            Placeholder = context.IsSet ? placeholder : context.DefaultValue ?? placeholder,
-            Text = shown
-        };
+        Entry editor = EditorStyle.Entry(
+            AutomationId(context),
+            shown,
+            context.IsSet ? placeholder : context.DefaultValue ?? placeholder,
+            keyboard);
         void Commit()
         {
             // The inspector is not rebuilt after a commit applied to the live control, so the
@@ -294,9 +164,7 @@ public sealed class PropertyEditorRegistry
         return editor;
     }
 
-    private static string AutomationId(PropertyEditorContext context) =>
-        $"property-{context.Property.Name}";
+    private static string AutomationId(PropertyEditorContext context) => EditorStyle.AutomationId(context);
 
-    private static double Opacity(PropertyEditorContext context) =>
-        context.IsSet ? 1 : UnsetOpacity;
+    private static double Opacity(PropertyEditorContext context) => EditorStyle.Opacity(context);
 }
