@@ -651,6 +651,12 @@ def check_command_errors(connection):
     check(error.get("command") == "selectElement", "the designer.error names the failed command")
 
 
+def first_grid_sets_padding_and_row_spacing(text):
+    """Whether the page has what check_property_defaults needs (ComplexToolkitPage does)."""
+    grid = text.find("<Grid")
+    return grid >= 0 and ' Padding="24"' in text[grid:text.find(">", grid)] and "RowSpacing=" in text
+
+
 def check_property_defaults(connection, text):
     """Unset properties show their defaults; Reset (inspector) and setProperty without a value
     (host) remove the attribute, and only an edit writes anything."""
@@ -1011,7 +1017,7 @@ def run(args):
         if "<Entry" in undone["xaml"]:
             check_source_navigation(connection, undone["xaml"])
 
-        if "<Grid" in undone["xaml"]:
+        if first_grid_sets_padding_and_row_spacing(undone["xaml"]):
             check_property_defaults(connection, undone["xaml"])
 
         if "<Border" in undone["xaml"]:
