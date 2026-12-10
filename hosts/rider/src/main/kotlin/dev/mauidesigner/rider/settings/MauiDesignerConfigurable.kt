@@ -32,7 +32,8 @@ class MauiDesignerConfigurable : BoundConfigurable("MAUI Designer") {
                         .align(AlignX.FILL)
                         .comment(
                             "An executable or a macOS <code>.app</code> bundle. Empty: " +
-                                "<code>${ToolLocator.ENV_DESIGNER}</code>, the designer bundled with the plugin, then the development root.<br>" +
+                                "<code>${ToolLocator.ENV_DESIGNER}</code>, the newer of the designer bundled with the plugin and one " +
+                                "downloaded from GitHub releases, then the development root.<br>" +
                                 resolved(settings.designer()),
                         )
                 }
@@ -77,6 +78,7 @@ class MauiDesignerConfigurable : BoundConfigurable("MAUI Designer") {
                         .comment("Checked against the project's last build. Off by default because Rider checks MAUI XAML itself.")
                 }
             }
+            designerUpdatesGroup(settings)
             group("macOS") {
                 row {
                     checkBox("Bring the designer window to the front when its editor tab is selected")

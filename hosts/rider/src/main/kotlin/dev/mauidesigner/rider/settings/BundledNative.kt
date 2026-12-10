@@ -60,7 +60,7 @@ class BundledNative(
                 if (marker.exists()) return target
                 val staging = Files.createTempDirectory(cacheRoot, "$designerRid-extracting-")
                 try {
-                    unzip(archive, staging)
+                    extractZip(archive, staging, isWindows)
                     deleteTree(target)
                     Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
                     Files.writeString(marker, stamp)
@@ -73,32 +73,6 @@ class BundledNative(
         return target
     }
 
-    private fun unzip(archive: Path, into: Path) {
-        if (!isWindows) {
-            val process = ProcessBuilder("/usr/bin/ditto", "-x", "-k", archive.toString(), into.toString())
-                .redirectErrorStream(true)
-                .start()
-            val output = process.inputStream.bufferedReader().readText()
-            if (!process.waitFor(5, TimeUnit.MINUTES) || process.exitValue() != 0) {
-                throw IOException("Extracting the MAUI Designer failed: ditto ${process.exitValue()}: ${output.trim()}")
-            }
-            return
-        }
-        ZipFile(archive.toFile()).use { zip ->
-            val root = into.normalize()
-            for (entry in zip.entries()) {
-                val destination = root.resolve(entry.name).normalize()
-                if (!destination.startsWith(root)) throw IOException("Unsafe path in ${archive.name}: ${entry.name}")
-                if (entry.isDirectory) {
-                    Files.createDirectories(destination)
-                } else {
-                    Files.createDirectories(destination.parent)
-                    zip.getInputStream(entry).use { Files.copy(it, destination, StandardCopyOption.REPLACE_EXISTING) }
-                }
-            }
-        }
-    }
-
     /** Earlier extractions; one still in use (Windows locks a running designer's files) stays. */
     private fun removeOldVersions(keep: Path) {
         val old = try {
@@ -109,15 +83,46 @@ class BundledNative(
         old.forEach(::deleteTree)
     }
 
-    private fun deleteTree(path: Path) {
-        if (!path.exists()) return
-        try {
-            Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
-        } catch (_: IOException) {
-        }
-    }
-
     companion object {
         const val COMPLETE_MARKER = ".complete"
+
+        /**
+         * Extracts the zip [archive] into the directory [into]: with `ditto` on macOS, which keeps
+         * an app bundle's symlinks, executable bits and code signature, else with java.util.zip.
+         */
+        fun extractZip(archive: Path, into: Path, isWindows: Boolean) {
+            if (!isWindows) {
+                val process = ProcessBuilder("/usr/bin/ditto", "-x", "-k", archive.toString(), into.toString())
+                    .redirectErrorStream(true)
+                    .start()
+                val output = process.inputStream.bufferedReader().readText()
+                if (!process.waitFor(5, TimeUnit.MINUTES) || process.exitValue() != 0) {
+                    throw IOException("Extracting the MAUI Designer failed: ditto ${process.exitValue()}: ${output.trim()}")
+                }
+                return
+            }
+            ZipFile(archive.toFile()).use { zip ->
+                val root = into.normalize()
+                for (entry in zip.entries()) {
+                    val destination = root.resolve(entry.name).normalize()
+                    if (!destination.startsWith(root)) throw IOException("Unsafe path in ${archive.name}: ${entry.name}")
+                    if (entry.isDirectory) {
+                        Files.createDirectories(destination)
+                    } else {
+                        Files.createDirectories(destination.parent)
+                        zip.getInputStream(entry).use { Files.copy(it, destination, StandardCopyOption.REPLACE_EXISTING) }
+                    }
+                }
+            }
+        }
+
+        /** Deletes [path] and everything below it, as far as it can (a running designer's files may be locked). */
+        fun deleteTree(path: Path) {
+            if (!path.exists()) return
+            try {
+                Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) } }
+            } catch (_: IOException) {
+            }
+        }
     }
 }
