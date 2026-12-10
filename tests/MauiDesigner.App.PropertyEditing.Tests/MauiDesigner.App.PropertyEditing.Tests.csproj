@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests the designer's property editors and default values on any OS. These files only
+    need MAUI's controls, not a platform, so they are compiled here directly against the
+    plain net10.0 Microsoft.Maui.Controls instead of referencing the platform-specific app.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.90" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Microsoft.Maui" />
+    <Using Include="Microsoft.Maui.Controls" />
+    <Using Include="Microsoft.Maui.Graphics" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MauiDesigner.Core\MauiDesigner.Core.csproj" />
+    <Compile Include="..\..\src\MauiDesigner.App\Catalog\ControlDescriptor.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\IPropertyEditor.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\PropertyEditorRegistry.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\GridDefinitionsPropertyEditor.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\PropertyValueText.cs" Link="App\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

@@ -4,6 +4,9 @@ namespace MauiDesigner.App.PropertyEditing;
 
 public sealed class PropertyEditorRegistry
 {
+    /// <summary>The opacity of an editor that shows a default because the XAML does not set the property.</summary>
+    public const double UnsetOpacity = 0.5;
+
     private readonly List<IPropertyEditor> _editors =
     [
         new BooleanPropertyEditor(),
@@ -47,7 +50,8 @@ public sealed class PropertyEditorRegistry
             {
                 AutomationId = AutomationId(context),
                 HorizontalOptions = LayoutOptions.Start,
-                IsToggled = bool.TryParse(context.Value, out bool value) && value
+                IsToggled = bool.TryParse(context.DisplayValue, out bool value) && value,
+                Opacity = Opacity(context)
             };
             editor.Toggled += (_, args) => context.Commit(args.Value ? "True" : "False");
             return editor;
@@ -68,9 +72,13 @@ public sealed class PropertyEditorRegistry
                 AutomationId = AutomationId(context),
                 FontSize = 11,
                 HeightRequest = 36,
-                ItemsSource = names
+                ItemsSource = names,
+                Opacity = Opacity(context)
             };
-            editor.SelectedIndex = Math.Max(0, Array.IndexOf(names, context.Value));
+            // An unknown value selects nothing rather than the first name.
+            editor.SelectedIndex = Array.FindIndex(
+                names,
+                name => string.Equals(name, context.DisplayValue?.Trim(), StringComparison.OrdinalIgnoreCase));
             editor.SelectedIndexChanged += (_, _) =>
             {
                 if (editor.SelectedItem is string value)
@@ -89,9 +97,10 @@ public sealed class PropertyEditorRegistry
 
         public View Create(PropertyEditorContext context)
         {
-            double[] values = ParseThickness(context.Value);
+            double[] values = ParseThickness(context.DisplayValue);
             var grid = new Grid
             {
+                Opacity = Opacity(context),
                 ColumnDefinitions =
                 {
                     new ColumnDefinition(GridLength.Star),
@@ -118,8 +127,15 @@ public sealed class PropertyEditorRegistry
                 grid.Add(entry, index);
             }
 
+            string[] shown = entries.Select(entry => entry.Text).ToArray();
             void Commit()
             {
+                // Leaving the fields untouched writes nothing, not even a reformatted value.
+                if (entries.Select(entry => entry.Text).SequenceEqual(shown))
+                {
+                    return;
+                }
+
                 if (entries.Any(entry =>
                         !double.TryParse(
                             entry.Text,
@@ -132,6 +148,7 @@ public sealed class PropertyEditorRegistry
                 }
 
                 context.Commit(string.Join(",", entries.Select(entry => entry.Text)));
+                shown = entries.Select(entry => entry.Text).ToArray();
             }
 
             foreach (Entry entry in entries)
@@ -202,9 +219,10 @@ public sealed class PropertyEditorRegistry
                     CornerRadius = new CornerRadius(5)
                 }
             };
-            if (Color.TryParse(context.Value, out Color? color))
+            if (Color.TryParse(context.DisplayValue, out Color? color))
             {
                 swatch.BackgroundColor = color;
+                swatch.Opacity = Opacity(context);
             }
 
             Entry entry = CreateEntry(context, "#RRGGBB or named color", Keyboard.Default);
@@ -243,21 +261,34 @@ public sealed class PropertyEditorRegistry
             CreateEntry(context, context.Property.ValueType.Name, Keyboard.Default);
     }
 
+    // An unset property shows its default as the (dimmed) placeholder, so typing replaces it.
+    // Clearing a set value removes the attribute.
     private static Entry CreateEntry(
         PropertyEditorContext context,
         string placeholder,
         Keyboard keyboard)
     {
+        string shown = context.Value ?? string.Empty;
         var editor = new Entry
         {
             AutomationId = AutomationId(context),
             FontSize = 11,
             HeightRequest = 34,
             Keyboard = keyboard,
-            Placeholder = placeholder,
-            Text = context.Value ?? string.Empty
+            Placeholder = context.IsSet ? placeholder : context.DefaultValue ?? placeholder,
+            Text = shown
         };
-        void Commit() => context.Commit(string.IsNullOrWhiteSpace(editor.Text) ? null : editor.Text);
+        void Commit()
+        {
+            // The inspector is not rebuilt after a commit applied to the live control, so the
+            // committed text is what the field shows from now on.
+            if ((editor.Text ?? string.Empty) != shown)
+            {
+                shown = editor.Text ?? string.Empty;
+                context.Commit(string.IsNullOrWhiteSpace(shown) ? null : shown);
+            }
+        }
+
         editor.Completed += (_, _) => Commit();
         editor.Unfocused += (_, _) => Commit();
         return editor;
@@ -265,4 +296,7 @@ public sealed class PropertyEditorRegistry
 
     private static string AutomationId(PropertyEditorContext context) =>
         $"property-{context.Property.Name}";
+
+    private static double Opacity(PropertyEditorContext context) =>
+        context.IsSet ? 1 : UnsetOpacity;
 }

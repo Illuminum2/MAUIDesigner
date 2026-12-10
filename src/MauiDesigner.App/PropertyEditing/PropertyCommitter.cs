@@ -39,6 +39,10 @@ public sealed class PropertyCommitter
         return incremental;
     }
 
+    /// <summary>
+    /// Sets the property to <paramref name="text"/>, or with null removes its attribute so it
+    /// takes its default again.
+    /// </summary>
     public void Commit(ElementId elementId, PropertyDescriptor property, string? text)
     {
         DesignerNode? selected = _workspace.Session.Current.Find(elementId);
@@ -74,7 +78,7 @@ public sealed class PropertyCommitter
         _workspace.Session.Execute(new SetPropertyCommand(selected.Id, property.Name, newValue));
         stopwatch.Stop();
         DesignerPerformance.Report("literal-property-commit", stopwatch.Elapsed, 16);
-        _status.Success($"{property.Name} updated");
+        _status.Success(newValue is null ? $"{property.Name} reset to its default" : $"{property.Name} updated");
     }
 
     private void Reject(string message)

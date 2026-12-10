@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MauiDesigner.App.Hosting.Tests/MauiDesigner.App.Hosting.Tests.csproj" />
+    <Project Path="tests/MauiDesigner.App.PropertyEditing.Tests/MauiDesigner.App.PropertyEditing.Tests.csproj" />
     <Project Path="tests/MauiDesigner.App.Tests/MauiDesigner.App.Tests.csproj" />
     <Project Path="tests/MauiDesigner.Core.Tests/MauiDesigner.Core.Tests.csproj" />
     <Project Path="tests/MauiDesigner.Host.Tests/MauiDesigner.Host.Tests.csproj" />

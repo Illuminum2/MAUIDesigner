@@ -13,6 +13,7 @@ the overall picture in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 | `src/MauiDesigner.Host` | Protocol messages and manifest types, shared with the hosts (netstandard2.0) |
 | `tests/MauiDesigner.Core.Tests` | Core tests (net10.0, any OS) |
 | `tests/MauiDesigner.App.Hosting.Tests` | Host bridge tests (net10.0, any OS; compiles `src/MauiDesigner.App/Hosting/*.cs` directly) |
+| `tests/MauiDesigner.App.PropertyEditing.Tests` | Property editors and default values (net10.0, any OS; compiles files of `src/MauiDesigner.App/PropertyEditing` against the plain net10.0 MAUI controls) |
 | `tests/MauiDesigner.App.Tests` | App tests that need MAUI controls (WinUI, Windows only) |
 | `samples/Pages`, `samples/TestPackages` | A sample page and the fixture control package |
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests (python3 stdlib) |
@@ -54,6 +55,7 @@ starts, so it shows no window or Dock icon.
 ```sh
 dotnet test tests/MauiDesigner.Core.Tests         # 32 tests
 dotnet test tests/MauiDesigner.App.Hosting.Tests  # 9 tests: named pipe + Unix socket
+dotnet test tests/MauiDesigner.App.PropertyEditing.Tests
 ```
 
 `tests/MauiDesigner.App.Tests` targets `net10.0-windows10.0.19041.0` and only runs on
@@ -140,6 +142,14 @@ Wrapping hands the element's place in its parent to the new container: its Grid 
 
 These commands are Core document commands (`WrapElementsCommand`, `UnwrapElementCommand`, `InsertGridTrackCommand`, `RemoveGridTrackCommand`) and are tested on any OS. The menu itself is `Common/ElementContextMenu`. IDE hosts send them as `host.command`s (`wrapIn`, `unwrap`, `insertRowAbove`, ...) and enable them from the selection snapshot ([`PROTOCOL.md`](PROTOCOL.md)); the Rider and Visual Studio hierarchy windows offer them in their context menus.
 
+The inspector shows every property with the value it really has. One the XAML does not set
+shows its default, dimmed: a switch or picker at half opacity, a text field with the default as
+its placeholder. One the XAML sets has a bold name and a **Reset** button, which removes the
+attribute (undoable). Opening the inspector or re-rendering writes nothing; only an edit does,
+and an edit that picks the default still writes it. Clearing a text field also removes the
+attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
+[`PROTOCOL.md`](PROTOCOL.md)).
+
 | Code | Role |
 |---|---|
 | `MainPage.xaml(.cs)` | The shell: places the panes and keeps them in step with the document and selection (render batching, busy overlay). It also runs the toolbar commands and resizes the sidebars. |
@@ -148,7 +158,8 @@ These commands are Core document commands (`WrapElementsCommand`, `UnwrapElement
 | `Panes/` | `LibraryPane`, `HierarchyPane`, `InspectorPane`, `CanvasPane` and `XamlPane`, each a XAML `ContentView` created by dependency injection |
 | `Controls/PaneSection`, `PaneStack` | Collapsible titled sections, and the stack (or accordion) that shares the height among them |
 | `PropertyEditing/InspectorProperties` | Which properties are editable, plus their order, group and section. Used by the inspector and the IDE property snapshots alike |
-| `PropertyEditing/PropertyCommitter` | Validates a property value and applies it as one undoable change |
+| `PropertyEditing/PropertyCommitter` | Validates a property value and applies it as one undoable change; a null value removes the attribute |
+| `PropertyEditing/PropertyDefaultValues`, `PropertyValueText` | The default an unset property shows, read from a fresh instance of the control (not the canvas, whose controls carry design-time values) or the `BindableProperty` default, as XAML text |
 | `Common/DesignerStatus` | The status bar message that any pane can set |
 
 ## Changes from the original designer
@@ -274,5 +285,8 @@ re-verified with `fake_host.py` (see the top-level README).
   `HandlerNotFoundException`. The original designer behaves the same on every platform.
 - **Native libraries.** Third-party native libraries (`.dylib` from NuGet `runtimes/`) are
   not resolved by the package load context.
+- **Undoing an attribute removal** (Reset, a cleared field) writes the attribute back after the
+  element's other attributes, not where it was: the formatting-preserving writer patches the
+  last text it wrote and does not remember removed positions.
 - **Not Mac-specific: the canvas device size.** It comes from the designer's presets (default
   Desktop 1024×720).

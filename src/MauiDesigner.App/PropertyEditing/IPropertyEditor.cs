@@ -9,8 +9,20 @@ public interface IPropertyEditor
     View Create(PropertyEditorContext context);
 }
 
+/// <param name="Value">The property's XAML text, or null when the XAML does not set it.</param>
+/// <param name="DefaultValue">
+/// The value the property has when unset, as XAML text, or null if unknown. Editors show it,
+/// dimmed, while <see cref="IsSet"/> is false, and must not commit it unless the user edits it.
+/// </param>
 public sealed record PropertyEditorContext(
     PropertyDescriptor Property,
     string? Value,
     Action<string?> Commit,
-    Action<string> ShowError);
+    Action<string> ShowError,
+    string? DefaultValue = null)
+{
+    public bool IsSet => Value is not null;
+
+    /// <summary>What the editor shows: the XAML value, else the default.</summary>
+    public string? DisplayValue => Value ?? DefaultValue;
+}

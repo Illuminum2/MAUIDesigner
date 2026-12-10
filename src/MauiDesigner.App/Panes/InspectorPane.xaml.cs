@@ -18,6 +18,7 @@ public partial class InspectorPane : ContentView
     private readonly DesignerWorkspace _workspace;
     private readonly PropertyEditorRegistry _editors;
     private readonly PropertyCommitter _committer;
+    private readonly PropertyDefaultValues _defaults;
     private readonly DesignerStatus _status;
 
     public InspectorPane(
@@ -25,6 +26,7 @@ public partial class InspectorPane : ContentView
         DesignerWorkspace workspace,
         PropertyEditorRegistry editors,
         PropertyCommitter committer,
+        PropertyDefaultValues defaults,
         DesignerStatus status)
     {
         InitializeComponent();
@@ -32,6 +34,7 @@ public partial class InspectorPane : ContentView
         _workspace = workspace;
         _editors = editors;
         _committer = committer;
+        _defaults = defaults;
         _status = status;
     }
 
@@ -91,7 +94,7 @@ public partial class InspectorPane : ContentView
             });
             foreach (PropertyDescriptor property in group)
             {
-                if (CreateRow(selected, property) is View row)
+                if (CreateRow(selected, descriptor, property) is View row)
                 {
                     host.Add(row);
                 }
@@ -109,34 +112,64 @@ public partial class InspectorPane : ContentView
         }
     }
 
-    private View? CreateRow(DesignerNode selected, PropertyDescriptor property)
+    // A property the XAML sets has a bold name and a Reset button that removes the attribute;
+    // an unset one shows its default, dimmed (see PropertyEditorContext).
+    private View? CreateRow(DesignerNode selected, ControlDescriptor descriptor, PropertyDescriptor property)
     {
-        string? value = selected.Properties.TryGetValue(property.Name, out DesignerValue? designerValue)
-            ? designerValue.Text
-            : PropertyInspectorDescriptorSource.DefaultValue(property.Name);
+        var name = new Label { Text = property.Name, FontSize = 10, VerticalTextAlignment = TextAlignment.Center };
+        var reset = new Button
+        {
+            AutomationId = $"property-reset-{property.Name}",
+            Style = (Style)Application.Current!.Resources["ToolbarButton"],
+            FontSize = 10,
+            HeightRequest = 22,
+            MinimumHeightRequest = 22,
+            Padding = new Thickness(8, 0),
+            Text = "Reset",
+            HorizontalOptions = LayoutOptions.End
+        };
+        SemanticProperties.SetDescription(reset, $"Reset {property.Name} to its default");
+        reset.Clicked += (_, _) => _committer.Commit(selected.Id, property, null);
+        View? editor = null;
+
+        void ShowSetState(bool isSet)
+        {
+            name.FontAttributes = isSet ? FontAttributes.Bold : FontAttributes.None;
+            name.TextColor = (Color)Application.Current!.Resources[isSet ? "TextPrimary" : "TextSecondary"];
+            reset.IsVisible = isSet;
+            if (isSet && editor is not null)
+            {
+                editor.Opacity = 1;
+            }
+        }
+
         var context = new PropertyEditorContext(
             property,
-            value,
-            newValue => _committer.Commit(selected.Id, property, newValue),
-            _status.Error);
-        if (!_editors.TryCreate(context, out View? editor) || editor is null)
+            selected.Properties.GetValueOrDefault(property.Name)?.Text,
+            newValue =>
+            {
+                _committer.Commit(selected.Id, property, newValue);
+                // A commit applied to the live control does not rebuild the inspector.
+                ShowSetState(_workspace.Session.Current.Find(selected.Id)?.Properties.ContainsKey(property.Name) == true);
+            },
+            _status.Error,
+            _defaults.Get(descriptor, property.Name));
+        if (!_editors.TryCreate(context, out editor) || editor is null)
         {
             return null;
         }
 
+        ShowSetState(context.IsSet);
+        var header = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }
+        };
+        header.Add(name);
+        header.Add(reset, 1);
         return new VerticalStackLayout
         {
             Spacing = 3,
-            Children =
-            {
-                new Label
-                {
-                    Text = property.Name,
-                    FontSize = 10,
-                    TextColor = (Color)Application.Current!.Resources["TextSecondary"]
-                },
-                editor
-            }
+            Children = { header, editor }
         };
     }
 
