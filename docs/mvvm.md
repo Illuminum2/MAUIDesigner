@@ -112,8 +112,9 @@ to scan for ViewModels), and the `Microsoft.NETCore.App.Ref` pack of the project
   reloads `ProjectTypes` and re-analyses. `project.info` from a host triggers the same.
 - **Stale build**: when any `*.cs` under the project folder (outside `bin/` and `obj/`) is
   newer than the assembly, the Bindings section shows "ViewModel info is from the last build
-  (12:04). Build to refresh." A designer can't build by itself without running the user's
-  build; a later `designer.requestBuild` message could ask the host to.
+  (12:04). Build to refresh." In an IDE that declares the `requestBuild` feature a Build
+  button sends `designer.requestBuild`; the IDE builds and the watcher reloads.
+  Standalone there is no button (see Status).
 - XAML-only edits never need a rebuild: the analysis reads the live XAML text.
 
 ## 4. MAUI 10 vs MAUI 11
@@ -129,7 +130,7 @@ What the 10-vs-11 question does affect:
 | Canvas rendering | Controls render with MAUI 10's implementation; MAUI 11 layout or control changes are not visible (existing, not MVVM-specific) |
 | Inspector property list and binding target types | Come from the designer's MAUI 10 controls. A property added in MAUI 11 is missing from the inspector, and a binding to it has no target type, so only its type mismatch check is skipped (never a false error) |
 | Project control packages (`build-host`, project host) | A package built for net11 / MAUI 11 cannot load into a net10 designer (risk 1 in `MULTIPLATFORM.md`) |
-| Binding rules | MAUI 11's source generator compiles `RelativeSource AncestorType` and `x:Reference` bindings without an inline `x:DataType`; MAUI 10 needs `MauiEnableXamlCBindingWithSourceCompilation` and `x:DataType=`. The analyzer's severities for such bindings should follow **the project's** MAUI version, which `ProjectTypes` can read from the assembly's reference to `Microsoft.Maui.Controls` (M3), not the designer's |
+| Binding rules | MAUI 11's source generator compiles `RelativeSource AncestorType` and `x:Reference` bindings without an inline `x:DataType`; MAUI 10 needs `MauiEnableXamlCBindingWithSourceCompilation` and `x:DataType=`. The analyzer's severities for such bindings follow **the project's** MAUI version, read by `ProjectTypes` from the assembly's reference to `Microsoft.Maui.Controls` (M4), not the designer's |
 | Runtime preview (`runPreview`) | Runs the designer's MAUI |
 
 **Recommendation:** keep the designer on MAUI 10 for Phase 3; nothing here waits for the
@@ -395,24 +396,51 @@ incomplete, its commands and collections are still classified, and nothing is re
   its binding path in the binding editor (exact text and undo), the sample on the canvas, and
   choosing `DeleteCommand` for a template `Button` (exact text).
 
+**Done (M4, IDE and project)**:
+
+- Protocol (`docs/PROTOCOL.md` section 8): `host.ready.features` (`requestBuild`,
+  `revealSymbol`, `diagnostics`), `designer.requestBuild`/`project.built`,
+  `designer.revealSymbol` and the opt-in `designer.diagnostics` (open decisions 3 and 7);
+  golden fixtures; `DesignerSession` and the App bridge (diagnostics only to hosts that
+  declare the feature, when they change and after each handshake).
+- Core: `ProjectTypes.MauiVersion` (the `Microsoft.Maui.Controls` reference) picks
+  `BindingRules`: `RelativeSource` bindings count as compiled from MAUI 11 on, so the
+  severities follow the project (unknown keeps MAUI 11's rules). `GeneratorSourceOf`/`SymbolOf`
+  trace `[ObservableProperty]` and `[RelayCommand]` members to their field or method
+  (`ToolkitNames`); `DataTypeCandidates` lists the build's public non-control types.
+  `BindingsInspection` pairs `CommandParameter` (any `XParameter` of a command `X`) with its
+  command.
+- App: a Build button next to the stale and "not built" notes, with the failed build's
+  message; Go to on the data context, bound properties, commands and parameters; a
+  `CommandParameter` row per command (none, `{Binding .}`, a context member or a text;
+  `{Binding .}` is the item in a template); an element's own `x:DataType` (also an item
+  template's), set or removed with `SetDataTypeCommand`'s `ElementId`, and "Other type…" for
+  the page and elements (`Panes/InspectorPane.BindingActions.cs`).
+- Rider: builds through `BuildHost` (falls back to `dotnet build`), navigates with a text
+  locator over the project's C# files, highlights binding problems behind the "Show binding
+  problems" setting (off by default). Visual Studio: builds with
+  `IVsSolutionBuildManager2`, navigates through the code model, lists problems in the Error
+  List behind a Tools > Options setting (off by default).
+- `tools/fake_host.py --project` declares the features and checks Go to (the generating
+  field), an element's "Other type…", the `CommandParameter` row of a template `Button`,
+  `designer.diagnostics` for the untyped template, and Build with a failed `project.built`.
+- Standalone the designer does not build: it would run the user's MSBuild logic outside the
+  IDE, may lack the workloads and environment the IDE has, a Finder-launched app has no
+  `dotnet` on its `PATH`, and only the IDE knows the active configuration. The note says to
+  build instead.
+
 **Deferred**, and why:
 
-- Severities by the project's MAUI version (section 4): the analyzer still uses MAUI 10's
-  rules. Needs the MAUI version from `ProjectTypes` and a second rule set; no MAUI 11
-  project to test against yet.
-- `CommandParameter` rows and a "Build to refresh" button (`designer.requestBuild`, open
-  decision 3): the stale note is informational.
 - Templates on the canvas: only an items view's `ItemTemplate`, as one sample item. The
   canvas does not evaluate bindings, so bound labels are empty; `BindableLayout.ItemTemplate`,
   `EmptyViewTemplate` and the Preview mode do not render templates. Dropping into a layout on the canvas
   may be off by one when the layout also has a `BindableLayout.ItemTemplate` node (rare: the
   layout's own children are replaced at runtime); the hierarchy drops by node index.
-- The data-context picker sets the page's `x:DataType` only; an element's own `x:DataType`
-  is shown but changed in the source. No "Other type…" entry: it lists the build's
-  ViewModels.
 - Hosts do not resend `project.info` after builds: the designer's watcher sees the new
   assembly. Rider does not send `assemblyPath`; the designer's `obj/` search finds it.
-- Diagnostics stay in the designer (open decision 7).
+- Go to in Rider and Visual Studio is best effort: Rider's locator reads C# text (no PSI
+  lookup), Visual Studio's code model finds types in loaded projects only. Neither was
+  tried in a running IDE.
 
 **Not verified**: the Windows UI of the new sections (it compiles, Windows compile check),
 Visual Studio's `TargetPath` at runtime, and the watcher inside a real IDE build (it is
@@ -427,16 +455,16 @@ unit-tested with files written by the tests, and the e2e run used an existing bu
    Running `dotnet msbuild -getProperty` in the designer is slower and evaluates the user's
    build logic.
 3. **Asking the host to build** ("Build to refresh" button, `designer.requestBuild`).
-   Recommendation: yes in M3; until then the message is informational.
+   Done in M4 for hosts that declare `requestBuild`; standalone there is no button.
 4. **Severity of unknown members.** Recommendation: Error when the scope is compiled
    (`x:DataType`), because the build will fail; Warning when the context is only inferred.
 5. **Override storage.** Recommendation: write `x:DataType` (idiomatic, enables compiled
    bindings), no designer-only settings file.
 6. **Editing bindings inside templates.** Decided and done in M4: templates are document
    nodes (see Status).
-7. **Diagnostics in the IDE.** Recommendation: designer-only until M4, then an opt-in
-   `designer.diagnostics` message, since Rider analyses MAUI XAML itself and duplicate
-   squiggles would be noise.
+7. **Diagnostics in the IDE.** Done in M4: `designer.diagnostics`, shown by Rider and
+   Visual Studio only behind a setting that is off by default, since Rider analyses MAUI
+   XAML itself and duplicate squiggles would be noise.
 8. **New `xmlns` prefix naming** (`vm`, else the namespace's last segment). Recommendation:
    keep; reuse whatever prefix the page already has.
 9. **Design-time data** (`d:` sample values, showing ViewModel values on the canvas). Would
