@@ -106,13 +106,22 @@ The script is the socket server. It starts the designer, then:
 3. Sends `insertControl` and checks that `document.changed` arrives, is resent until
    acked, and stops after `document.applied`.
 4. Sends `undo` and checks the result.
-5. Optionally loads project controls: a Windows-targeted manifest must produce
+5. Selects the page's first Grid and checks the property snapshot (unset `IsVisible` and
+   `IsEnabled` with their default `True`, nothing written by selecting). With the DevFlow agent
+   it also checks the inspector (the switches show on, dimmed) and taps Padding's **Reset**;
+   then it resets RowSpacing with `setProperty` without a value. Each removes the attribute and
+   is undone.
+6. Optionally loads project controls: a Windows-targeted manifest must produce
    `designer.error`; the Mac one must add `FixtureControl`, which it then inserts.
-6. Drops the connection and checks the reconnect.
-7. Sends `host.activate`.
-8. Sends `host.close` and expects `designer.closed`.
+7. Drops the connection and checks the reconnect.
+8. Sends `host.activate`.
+9. Sends `host.close` and expects `designer.closed`.
 
 It prints every message, exits non-zero on any failure, and always kills the designer.
+The designer's DevFlow agent listens on port 9323, or on `FAKE_HOST_DEVFLOW_PORT` when set
+(use a free port when several designers run at once). Taps through the agent need a mutation
+lease; the script claims one (`POST /api/v1/agent/lease` with `"action":"claim"`) and sends it
+as `X-DevFlow-Lease`.
 
 `screencapture` needs the Screen Recording permission. Without it, the script takes the
 screenshot from the Debug-only DevFlow agent (`/api/v1/ui/screenshot`), which renders

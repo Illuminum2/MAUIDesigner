@@ -33,9 +33,12 @@ from xml.etree import ElementTree
 DEFAULT_TIMEOUT = 30.0
 MAX_SOCKET_PATH = 100
 # Debug builds embed the Microsoft.Maui.DevFlow agent, which renders the app's own window.
-# Hosted designers start it only when MAUI_DESIGNER_DEVFLOW_PORT is set.
-DEVFLOW_PORT = 9323
-DEVFLOW_SCREENSHOT_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/screenshot"
+# Hosted designers start it only when MAUI_DESIGNER_DEVFLOW_PORT is set. Taps and other
+# changes need a mutation lease, which the agent grants to whoever claims it.
+DEVFLOW_PORT = int(os.environ.get("FAKE_HOST_DEVFLOW_PORT", "9323"))
+DEVFLOW_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1"
+DEVFLOW_SCREENSHOT_URL = f"{DEVFLOW_URL}/ui/screenshot"
+DEVFLOW_LEASE = "fake-host"
 
 
 class CheckFailed(Exception):
@@ -288,6 +291,91 @@ def check_structure_commands(connection, text):
     connection.send({"type": "document.applied", "revision": unwrapped["revision"]})
 
 
+def check_property_defaults(connection, text):
+    """Unset properties show their defaults; Reset (inspector) and setProperty without a value
+    (host) remove the attribute, and only an edit writes anything."""
+    connection.drain(1.0)
+    grid = text.find("<Grid")
+    check(grid >= 0 and ' Padding="24"' in text[grid:text.find(">", grid)] and "RowSpacing=" in text,
+          "the page's first Grid sets Padding and RowSpacing")
+    connection.send({"type": "host.command", "command": "selectAt", "offset": grid + 3})
+    selection = connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Grid",
+        "selectAt to select the Grid")["selection"]
+    properties = {p["name"]: p for p in selection["properties"]}
+    for name in ("IsVisible", "IsEnabled"):
+        check(properties[name].get("isSet") is False and properties[name].get("defaultValue") == "True",
+              f"the snapshot reports the unset {name} with its default True")
+    check(properties["Padding"].get("isSet") is True and properties["Padding"].get("value") == "24",
+          "the snapshot reports Padding as set")
+    check(not any(m.get("type") == "document.changed" for m in connection.drain(2.0)),
+          "selecting and showing the properties writes nothing")
+
+    without_padding = text[:grid] + text[grid:].replace(' Padding="24"', "", 1)
+    tree = devflow_tree()
+    if tree is not None:
+        for name in ("IsVisible", "IsEnabled"):
+            switch = devflow_element(tree, f"property-{name}") or {}
+            check(switch.get("value") == "True" and switch.get("opacity", 1) < 1,
+                  f"the inspector shows the unset {name} on, dimmed")
+        check((devflow_element(tree, "property-reset-Padding") or {}).get("isVisible") is True and
+              (devflow_element(tree, "property-reset-IsVisible") or {}).get("isVisible") is False,
+              "the inspector offers Reset for Padding only")
+        devflow_tap("property-reset-Padding")
+        reset = expect_document_change(connection, "the inspector's Reset removed Padding",
+                                       lambda xaml: xaml == without_padding)
+        connection.send({"type": "document.applied", "revision": reset["revision"]})
+        connection.send({"type": "host.command", "command": "undo"})
+        # A restored attribute is written after the element's other attributes.
+        undone = expect_document_change(connection, "undo restored Padding", lambda xaml: same_xml(xaml, text))
+        connection.send({"type": "document.applied", "revision": undone["revision"]})
+
+    connection.send({"type": "host.command", "command": "setProperty",
+                     "elementId": selection["elementId"], "propertyName": "RowSpacing"})
+    reset = expect_document_change(connection, "setProperty without a value removed RowSpacing",
+                                   lambda xaml: "RowSpacing=" not in xaml)
+    connection.send({"type": "document.applied", "revision": reset["revision"]})
+    connection.send({"type": "host.command", "command": "undo"})
+    undone = expect_document_change(connection, "undo restored RowSpacing", lambda xaml: same_xml(xaml, text))
+    connection.send({"type": "document.applied", "revision": undone["revision"]})
+    # Give the following checks the original text, as if the user had reverted the file.
+    connection.send({"type": "document.load", "xaml": text})
+    connection.drain(2.0)
+
+
+def devflow(path, body=None):
+    request = urllib.request.Request(
+        DEVFLOW_URL + path,
+        data=None if body is None else json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-DevFlow-Lease": DEVFLOW_LEASE})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def devflow_tree():
+    try:
+        return devflow("/ui/tree")
+    except (OSError, urllib.error.URLError, ValueError) as error:
+        print(f"  info: DevFlow agent unavailable ({error}), skipping the inspector checks", flush=True)
+        return None
+
+
+def devflow_element(nodes, automation_id):
+    for node in nodes:
+        if node.get("automationId") == automation_id:
+            return node
+        found = devflow_element(node.get("children") or [], automation_id)
+        if found:
+            return found
+    return None
+
+
+def devflow_tap(automation_id):
+    devflow("/agent/lease", {"action": "claim", "leaseId": DEVFLOW_LEASE, "holderKind": "agent", "label": "fake_host"})
+    result = devflow("/ui/actions/tap", {"elementId": automation_id})
+    check(result.get("success"), f"DevFlow tapped {automation_id} ({result.get('error') or 'ok'})")
+
+
 def same_xml(first, second):
     """Whether two XML texts have the same elements, attributes and text, ignoring formatting."""
     def canonical(element):
@@ -418,6 +506,9 @@ def run(args):
 
         if "<Entry" in undone["xaml"]:
             check_source_navigation(connection, undone["xaml"])
+
+        if "<Grid" in undone["xaml"]:
+            check_property_defaults(connection, undone["xaml"])
 
         if "<Border" in undone["xaml"]:
             check_structure_commands(connection, undone["xaml"])
