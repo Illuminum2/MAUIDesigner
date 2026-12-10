@@ -25,8 +25,6 @@ public sealed class DesignerUpdater(GitHubReleaseClient client, SemanticVersion 
     public static string? PlatformName(bool isMacOS, bool isWindows) =>
         isMacOS ? "macos-universal" : isWindows ? "win-x64" : null;
 
-    public SemanticVersion Running => running;
-
     public GitHubReleaseClient Client => client;
 
     /// <param name="cache">The previous check's answer, sent as a conditional request.</param>
