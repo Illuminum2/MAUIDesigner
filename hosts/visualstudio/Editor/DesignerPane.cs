@@ -33,7 +33,8 @@ namespace MauiDesigner.VisualStudio
     public sealed class DesignerPane :
         WindowPane,
         IVsWindowFrameNotify3,
-        IVsToolboxUser
+        IVsToolboxUser,
+        IOleCommandTarget
     {
         private const string LegacyToolboxTabName = "MAUI Designer";
         private static readonly string[] LegacyToolboxCategories =
@@ -439,6 +440,83 @@ namespace MauiDesigner.VisualStudio
 
             _control.PostMessage(DesignerProtocol.HostInsertControl(controlType));
             return VSConstants.S_OK;
+        }
+
+        /// <summary>
+        /// Visual Studio's Edit commands for this tab. Its key bindings turn Ctrl+Z, Ctrl+Y,
+        /// Ctrl+X/C/V, Delete and Ctrl+A into these commands before the embedded designer
+        /// window sees the keys, so they go to the designer as host.commands, enabled from its
+        /// selection snapshot. While a designer text box has the focus they are left alone.
+        /// Everything else is handled as <see cref="WindowPane"/> does: by the pane's menu
+        /// command service.
+        /// </summary>
+        int IOleCommandTarget.QueryStatus(ref Guid commandGroup, uint commandCount, OLECMD[] commands, IntPtr commandText)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (commandCount == 1 && RoutedEditCommand(commandGroup, commands[0].cmdID) is string command)
+            {
+                commands[0].cmdf = (uint)OLECMDF.OLECMDF_SUPPORTED;
+                if (DesignerEditCommands.IsEnabled(command, _lastSelection))
+                {
+                    commands[0].cmdf |= (uint)OLECMDF.OLECMDF_ENABLED;
+                }
+
+                return VSConstants.S_OK;
+            }
+
+            return GetService(typeof(System.ComponentModel.Design.IMenuCommandService)) is IOleCommandTarget target
+                ? target.QueryStatus(ref commandGroup, commandCount, commands, commandText)
+                : (int)Microsoft.VisualStudio.OLE.Interop.Constants.OLECMDERR_E_NOTSUPPORTED;
+        }
+
+        int IOleCommandTarget.Exec(ref Guid commandGroup, uint commandId, uint options, IntPtr input, IntPtr output)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (RoutedEditCommand(commandGroup, commandId) is string command)
+            {
+                PostDesignerCommand(command);
+                return VSConstants.S_OK;
+            }
+
+            return GetService(typeof(System.ComponentModel.Design.IMenuCommandService)) is IOleCommandTarget target
+                ? target.Exec(ref commandGroup, commandId, options, input, output)
+                : (int)Microsoft.VisualStudio.OLE.Interop.Constants.OLECMDERR_E_NOTSUPPORTED;
+        }
+
+        private string? RoutedEditCommand(Guid commandGroup, uint commandId)
+        {
+            string? command = EditCommand(commandGroup, commandId);
+            return command is not null && DesignerEditCommands.IsRoutedToDesigner(command, _control.TextInputFocused)
+                ? command
+                : null;
+        }
+
+        private static string? EditCommand(Guid commandGroup, uint commandId)
+        {
+            if (commandGroup != VSConstants.GUID_VSStandardCommandSet97)
+            {
+                return null;
+            }
+
+            switch ((VSConstants.VSStd97CmdID)commandId)
+            {
+                case VSConstants.VSStd97CmdID.Undo:
+                    return DesignerEditCommands.Undo;
+                case VSConstants.VSStd97CmdID.Redo:
+                    return DesignerEditCommands.Redo;
+                case VSConstants.VSStd97CmdID.Cut:
+                    return DesignerEditCommands.Cut;
+                case VSConstants.VSStd97CmdID.Copy:
+                    return DesignerEditCommands.Copy;
+                case VSConstants.VSStd97CmdID.Paste:
+                    return DesignerEditCommands.Paste;
+                case VSConstants.VSStd97CmdID.Delete:
+                    return DesignerEditCommands.Delete;
+                case VSConstants.VSStd97CmdID.SelectAll:
+                    return DesignerEditCommands.SelectAll;
+                default:
+                    return null;
+            }
         }
 
         private static IntPtr CreateToolboxIcon(string category)

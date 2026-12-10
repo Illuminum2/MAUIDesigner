@@ -231,6 +231,20 @@ namespace MauiDesigner.VisualStudio.Tests
         }
 
         [Fact]
+        public void The_designer_pane_handles_visual_studio_commands_itself()
+        {
+            var pane = _extension.GetType("MauiDesigner.VisualStudio.DesignerPane", throwOnError: true)!;
+            var declared = pane.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Select(method => method.Name)
+                .ToList();
+
+            // WindowPane implements IOleCommandTarget too; only a reimplementation on the pane
+            // itself sees Edit.Undo and the other commands Ctrl+Z and friends are bound to.
+            Assert.Contains("Microsoft.VisualStudio.OLE.Interop.IOleCommandTarget.QueryStatus", declared);
+            Assert.Contains("Microsoft.VisualStudio.OLE.Interop.IOleCommandTarget.Exec", declared);
+        }
+
+        [Fact]
         public void The_logical_view_offered_is_one_the_factory_maps()
         {
             var package = _extension.GetType(PackageTypeName, throwOnError: true)!;

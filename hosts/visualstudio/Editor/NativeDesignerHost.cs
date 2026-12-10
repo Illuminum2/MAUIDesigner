@@ -29,8 +29,10 @@ namespace MauiDesigner.VisualStudio
 
         public event EventHandler<string>? ShortcutRequested;
 
+        /// <summary>A designer text box has the focus (<c>designer.focusChanged</c>).</summary>
         public bool TextInputFocused
         {
+            get => _textInputFocused;
             set => _textInputFocused = value;
         }
 
