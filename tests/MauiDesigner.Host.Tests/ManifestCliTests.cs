@@ -139,7 +139,7 @@ namespace MauiDesigner.Host.Tests
         [Fact]
         public void Packages_are_the_dependency_closure_without_framework_packages()
         {
-            var (_, output) = Run("--project", CreateRestoredProject(), "--platform", "maccatalyst");
+            var (_, output) = Run("--project", CreateRestoredProject(), "--platform", "maccatalyst", "--rid", "maccatalyst-arm64");
 
             using var document = JsonDocument.Parse(output);
             Assert.Equal(
