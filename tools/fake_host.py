@@ -490,7 +490,34 @@ def check_template_edits(connection, text, file_name):
     undone = expect_document_change(connection, "undo restored the template Label's binding",
                                     lambda xaml: xaml == text)
     connection.send({"type": "document.applied", "revision": undone["revision"]})
+    check_template_canvas(connection, text, label)
     check_parent_command(connection, text, file_name, label)
+
+
+def check_template_canvas(connection, text, label):
+    """The canvas shows the item template as a sample item, and tapping the template Label there
+    selects it."""
+    connection.send({"type": "host.command", "command": "selectAt", "offset": label.start() + 3})
+    selected = connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("displayName") == "Label",
+        "selectAt to select the Label in the item template")
+    label_id = selected["selection"]["elementId"]
+    chrome = f"chrome-{label_id}"
+    wait_for_tree(lambda tree: (find_element(tree, chrome) or {}).get("isVisible"),
+                  "the canvas to show the item template's Label as a sample item", 30)
+    check(True, f"the canvas shows the item template's Label ({chrome})")
+    collection = text.find("<CollectionView")
+    connection.send({"type": "host.command", "command": "selectAt", "offset": collection + 3})
+    connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("elementId") != label_id,
+        "selectAt to select the CollectionView")
+    if not devflow_tap(chrome):
+        print("  skip: another DevFlow session holds the mutation lease, so the sample Label is not tapped")
+        return
+    connection.expect(
+        lambda m: m.get("type") == "designer.selectionChanged" and m["selection"].get("elementId") == label_id,
+        "tapping the sample Label on the canvas to select it")
+    check(True, "tapping the template's Label on the canvas selects it")
 
 
 def check_parent_command(connection, text, file_name, label):
