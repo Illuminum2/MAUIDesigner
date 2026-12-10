@@ -3,10 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -38,6 +36,10 @@ namespace MauiDesigner.VisualStudio
         IVsToolboxUser
     {
         private const string LegacyToolboxTabName = "MAUI Designer";
+        private static readonly string[] LegacyToolboxCategories =
+        {
+            "Layouts", "Input", "Display", "Data and collections", "Other"
+        };
         private static readonly HashSet<string> ToolboxTabNames =
             new HashSet<string>(StringComparer.Ordinal);
         private static WeakReference<DesignerPane>? s_toolboxOwner;
@@ -193,23 +195,18 @@ namespace MauiDesigner.VisualStudio
                 return;
             }
 
-            if (s_toolboxOwner is not null &&
-                s_toolboxOwner.TryGetTarget(out DesignerPane? owner) &&
-                ReferenceEquals(owner, this) &&
-                ReferenceEquals(items, _populatedToolboxItems))
+            if (OwnsToolbox && ReferenceEquals(items, _populatedToolboxItems))
             {
                 return;
             }
 
-            foreach (string tabName in ToolboxTabNames)
+            RemoveToolboxTabs(toolbox);
+            toolbox.RemoveTab(LegacyToolboxTabName);
+            foreach (string category in LegacyToolboxCategories.Concat(items.Select(item => item.Category)))
             {
-                toolbox.RemoveTab(tabName);
+                toolbox.RemoveTab(DesignerToolboxCategories.LegacyTabName(category));
             }
 
-            toolbox.RemoveTab(LegacyToolboxTabName);
-            ToolboxTabNames.Clear();
-            _toolboxDataObjects.Clear();
-            _populatedToolboxItems = null;
             s_toolboxOwner = new WeakReference<DesignerPane>(this);
             var iconHandles = new Dictionary<string, IntPtr>(StringComparer.Ordinal);
             try
@@ -229,13 +226,7 @@ namespace MauiDesigner.VisualStudio
                                  candidate => candidate.DisplayName,
                                  StringComparer.Ordinal))
                     {
-                        var data = new OleDataObject();
-                        data.SetData(
-                            DesignerToolboxPayload.DataFormat,
-                            autoConvert: false,
-                            new MemoryStream(
-                                Encoding.UTF8.GetBytes(item.ControlType),
-                                writable: false));
+                        OleDataObject data = DesignerToolboxPayload.Create(item.ControlType);
                         _toolboxDataObjects.Add(data);
                         var itemInfo = new[]
                         {
@@ -272,6 +263,29 @@ namespace MauiDesigner.VisualStudio
                 _toolWindowsShown = true;
             }
         }
+
+        /// <summary>
+        /// Removes the designer's toolbox tabs. Their items carry text (for WinUI's drop), which
+        /// the XAML text editor would accept too, so they are shown only with a designer tab.
+        /// </summary>
+        private void RemoveToolboxTabs(IVsToolbox toolbox)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            foreach (string tabName in ToolboxTabNames)
+            {
+                toolbox.RemoveTab(tabName);
+            }
+
+            ToolboxTabNames.Clear();
+            _toolboxDataObjects.Clear();
+            _populatedToolboxItems = null;
+            s_toolboxOwner = null;
+        }
+
+        private bool OwnsToolbox =>
+            s_toolboxOwner is not null &&
+            s_toolboxOwner.TryGetTarget(out DesignerPane? owner) &&
+            ReferenceEquals(owner, this);
 
         private void ShowToolWindow(Guid persistenceSlot, bool dock = false)
         {
@@ -406,13 +420,18 @@ namespace MauiDesigner.VisualStudio
         }
 
         int IVsToolboxUser.IsSupported(IOleDataObject dataObject) =>
-            TryGetToolboxControlType(dataObject, out _)
+            DesignerToolboxPayload.TryRead(dataObject, out _)
                 ? VSConstants.S_OK
                 : VSConstants.S_FALSE;
 
+        /// <summary>
+        /// A double-click (or Enter) on a designer toolbox item: the designer inserts the
+        /// control into the selected container, as a click in its own toolbox does. This
+        /// also works where dragging onto the embedded window does not.
+        /// </summary>
         int IVsToolboxUser.ItemPicked(IOleDataObject dataObject)
         {
-            if (!TryGetToolboxControlType(dataObject, out string? controlType) ||
+            if (!DesignerToolboxPayload.TryRead(dataObject, out string? controlType) ||
                 controlType is null)
             {
                 return VSConstants.S_FALSE;
@@ -420,29 +439,6 @@ namespace MauiDesigner.VisualStudio
 
             _control.PostMessage(DesignerProtocol.HostInsertControl(controlType));
             return VSConstants.S_OK;
-        }
-
-        private static bool TryGetToolboxControlType(
-            IOleDataObject dataObject,
-            out string? controlType)
-        {
-            var managed = new OleDataObject(dataObject);
-            if (!managed.GetDataPresent(DesignerToolboxPayload.DataFormat))
-            {
-                controlType = null;
-                return false;
-            }
-
-            object? payload = managed.GetData(
-                DesignerToolboxPayload.DataFormat,
-                autoConvert: false);
-            controlType = payload switch
-            {
-                string text => text,
-                Stream stream => DesignerToolboxPayload.Decode(stream),
-                _ => null
-            };
-            return !string.IsNullOrWhiteSpace(controlType);
         }
 
         private static IntPtr CreateToolboxIcon(string category)
@@ -853,6 +849,13 @@ namespace MauiDesigner.VisualStudio
             {
                 DisposeResources();
             }
+            else if (show == (int)__FRAMESHOW.FRAMESHOW_TabDeactivated)
+            {
+                if (OwnsToolbox && GetService(typeof(SVsToolbox)) is IVsToolbox toolbox)
+                {
+                    RemoveToolboxTabs(toolbox);
+                }
+            }
             else if (show == (int)__FRAMESHOW.FRAMESHOW_WinShown ||
                      show == (int)__FRAMESHOW.FRAMESHOW_TabActivated ||
                      show == (int)__FRAMESHOW.FRAMESHOW_WinRestored)
@@ -976,18 +979,9 @@ namespace MauiDesigner.VisualStudio
                 _textBuffer = null;
             }
 
-            if (s_toolboxOwner is not null &&
-                s_toolboxOwner.TryGetTarget(out DesignerPane? owner) &&
-                ReferenceEquals(owner, this) &&
-                GetService(typeof(SVsToolbox)) is IVsToolbox toolbox)
+            if (OwnsToolbox && GetService(typeof(SVsToolbox)) is IVsToolbox toolbox)
             {
-                foreach (string tabName in ToolboxTabNames)
-                {
-                    toolbox.RemoveTab(tabName);
-                }
-
-                ToolboxTabNames.Clear();
-                s_toolboxOwner = null;
+                RemoveToolboxTabs(toolbox);
             }
 
             _populatedToolboxItems = null;
