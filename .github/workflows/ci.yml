@@ -73,6 +73,10 @@ jobs:
   designer-mac:
     name: Designer (macOS)
     runs-on: macos-26
+    env:
+      # The runner's newest Xcode rarely matches the exact version the installed Mac
+      # Catalyst pack names (26.0 vs 26.6, for example); MSBuild reads this as a property.
+      ValidateXcodeVersion: false
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
