@@ -130,6 +130,15 @@ namespace MauiDesigner.Host.Manifests
                     });
                 }
 
+                foreach (var path in package.NativeLibraryPaths)
+                {
+                    result.NativeLibraries.Add(new NativeLibraryDefinition
+                    {
+                        Path = path,
+                        Package = package.Id
+                    });
+                }
+
                 try
                 {
                     result.StartupMethods.AddRange(generator.DiscoverStartupMethods(
@@ -151,6 +160,10 @@ namespace MauiDesigner.Host.Manifests
             result.Assemblies = result.Assemblies
                 .GroupBy(assembly => assembly.Path, StringComparer.OrdinalIgnoreCase)
                 .Select(group => group.OrderByDescending(assembly => assembly.IsRoot).First())
+                .ToList();
+            result.NativeLibraries = result.NativeLibraries
+                .GroupBy(library => library.Path, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
                 .ToList();
             result.Packages = result.Packages
                 .GroupBy(package => package.Id, StringComparer.OrdinalIgnoreCase)

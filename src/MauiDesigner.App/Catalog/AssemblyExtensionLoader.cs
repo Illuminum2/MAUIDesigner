@@ -117,6 +117,9 @@ public sealed class DesignerPackageRuntime
         }
 #endif
         _context.Add(projectControls.Assemblies.Select(assembly => assembly.Path));
+        // A project host build links the packages' native libraries into the app bundle;
+        // assemblies loaded into the package context resolve them from the NuGet cache.
+        _context.AddNativeLibraries(projectControls.NativeLibraries.Select(library => library.Path));
         var roots = projectControls.Assemblies
             .Where(assembly => assembly.IsRoot)
             .Select(assembly => assembly.Path)
@@ -341,6 +344,7 @@ public sealed class DesignerPackageRuntime
         private readonly object _gate = new();
         private readonly Dictionary<string, string> _paths =
             new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<string> _nativeLibraries = [];
 
         public PackageLoadContext()
             : base("MauiDesigner:project-controls")
@@ -370,6 +374,31 @@ public sealed class DesignerPackageRuntime
                     }
                 }
             }
+        }
+
+        public void AddNativeLibraries(IEnumerable<string> paths)
+        {
+            lock (_gate)
+            {
+                foreach (string path in paths.Where(File.Exists).Select(Path.GetFullPath))
+                {
+                    if (!_nativeLibraries.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    {
+                        _nativeLibraries.Add(path);
+                    }
+                }
+            }
+        }
+
+        protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
+        {
+            string? path;
+            lock (_gate)
+            {
+                path = NativeLibraryResolver.Resolve(_nativeLibraries, unmanagedDllName);
+            }
+
+            return path is null ? IntPtr.Zero : LoadUnmanagedDllFromPath(path);
         }
 
         protected override Assembly? Load(AssemblyName assemblyName)

@@ -14,7 +14,7 @@ the overall picture in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 | `tests/MauiDesigner.Core.Tests` | Core tests (net10.0, any OS) |
 | `tests/MauiDesigner.App.Hosting.Tests` | Host bridge tests (net10.0, any OS; compiles `src/MauiDesigner.App/Hosting/*.cs` directly) |
 | `tests/MauiDesigner.App.Tests` | App tests that need MAUI controls (WinUI, Windows only) |
-| `samples/Pages`, `samples/TestPackages` | A sample page and the fixture control package |
+| `samples/Pages`, `samples/TestPackages` | A sample page and the fixture control packages |
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests (python3 stdlib) |
 
 ## Build and run on macOS
@@ -91,11 +91,14 @@ python3 tools/fake_host.py \
   --screenshot /tmp/designer.png \
   --fixture-dir samples/TestPackages/DesignerFixture.Controls/bin/Debug/net10.0-maccatalyst \
   --startup-manifest samples/TestPackages/DesignerFixture.Controls/bin/Debug/net10.0-maccatalyst \
+  --native-fixture-dir samples/TestPackages/DesignerFixture.Native/bin/Debug/net10.0-maccatalyst \
   --activate-other Finder --require-activation
 ```
 
-For the fixture options, first build the fixture package with
-`dotnet build samples/TestPackages/DesignerFixture.Controls -f net10.0-maccatalyst`.
+For the fixture options, first build the fixture packages with
+`dotnet build samples/TestPackages/DesignerFixture.Controls -f net10.0-maccatalyst` and
+`dotnet build samples/TestPackages/DesignerFixture.Native -f net10.0-maccatalyst` (clang
+builds its dylibs).
 
 The script is the socket server. It starts the designer, then:
 
@@ -116,6 +119,10 @@ The script is the socket server. It starts the designer, then:
 6. Optionally loads project controls: a Windows-targeted manifest must produce
    `designer.error`; the Mac one must add `FixtureControl`, which it then inserts. With
    `--project-host` the canvas must show it as a placeholder, since it has no handler.
+   With `--native-fixture-dir`, `DesignerFixture.Native` is in the startup manifest with its
+   `nativeLibraries`; its startup method P/Invokes the package's dylib, so a failed lookup
+   is a `designer.error`. The script then inserts `NativeFixtureControl`, which with
+   `--project-host` must show `Native answer: 42`.
 7. Drops the connection and checks the reconnect.
 8. Sends `host.activate`.
 9. Sends `host.close` and expects `designer.closed`.
@@ -289,6 +296,14 @@ Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would othe
     without the project's packages, with the reason. XAML, hierarchy and properties are
     kept. If attaching the canvas still throws, the canvas shows the error instead of
     ending the process.
+  - **Native libraries.** The manifest lists the packages' native libraries for its RID
+    (`nativeLibraries`, from `runtimes/<rid>/native/`). The package load context resolves
+    P/Invokes against them (`LoadUnmanagedDll`; the name matching is
+    `MauiDesigner.Host/Manifests/NativeLibraryResolver`: the name as is, with
+    `.dylib`/`.so`/`.dll`, with `lib`, and `Foo.framework/Foo`). A Mac Catalyst project host
+    does not need this: its build copies the dylibs to `Contents/MonoBundle` and links them.
+    The Windows project host loads the packages from the NuGet cache, so it uses the load
+    context as well.
 - **DevFlow agent (Debug only).** Standalone it listens on port 9223. A hosted designer
   starts it only when `MAUI_DESIGNER_DEVFLOW_PORT` is set, so several designers (one per
   IDE tab) no longer clash on the port.
@@ -335,7 +350,10 @@ re-verified with `fake_host.py` (see the top-level README).
   missing handler and failures while the handler is created, connected and measured. A
   control that throws later, from UIKit or WinUI callbacks such as arrange or drawing,
   still ends the process.
-- **Native libraries.** Third-party native libraries (`.dylib` from NuGet `runtimes/`) are
-  not resolved by the package load context.
+- **Native libraries.** Verified on Mac Catalyst only (`DesignerFixture.Native`: its
+  startup method without a project host, and the control in a plain designer with
+  `--designer-project-host` and in a `build-host` project host). Windows `.dll`s go through
+  the same code but have never run. Static libraries (`.a`) and xcframeworks embedded in
+  binding assemblies are not assets NuGet resolves, so only a project host has them.
 - **Not Mac-specific: the canvas device size.** It comes from the designer's presets (default
   Desktop 1024×720).

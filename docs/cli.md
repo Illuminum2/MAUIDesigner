@@ -39,8 +39,9 @@ Reads `obj/project.assets.json`, which needs a restore first (`dotnet restore`; 
 restore is enough). It picks the platform's target (`net*-maccatalyst/<rid>` or
 `net*-windows*/win-x64`), scans every package for public concrete
 `Microsoft.Maui.Controls.View` subclasses and `Configure*(this MauiAppBuilder)` startup
-methods with `MetadataLoadContext` (nothing is executed), and prints the JSON from
-PROTOCOL.md section 4. Exit code 0 also covers "not restored" (the JSON then holds a
+methods with `MetadataLoadContext` (nothing is executed), lists the packages' loadable
+native libraries for the RID (`runtimes/<rid>/native/`: `.dylib`, `.so`, `.dll`, framework
+binaries), and prints the JSON from PROTOCOL.md section 4. Exit code 0 also covers "not restored" (the JSON then holds a
 diagnostic). Exit code 2 means a usage error, and 1 any other failure, with the message on
 stderr.
 
@@ -74,8 +75,8 @@ executable inside it. On Windows it accepts `MauiDesigner.exe` or its directory.
   It then runs `dotnet build -c Debug -r <host RID>` and copies the `.app` with `ditto`
   to `<cache>/<key>/runtime/`. In the result, the project's package assemblies sit in
   `Contents/MonoBundle`, so the designer's `--designer-project-host` mode loads them with
-  `AssemblyLoadContext.Default`. Their native frameworks and bundle resources are part of
-  the app.
+  `AssemblyLoadContext.Default`. Their native frameworks, `runtimes/<rid>/native/` dylibs
+  (copied to `Contents/MonoBundle` and linked) and bundle resources are part of the app.
 - **Windows:** builds a WinUI project that references the packages to get a merged PRI,
   then hard-links the designer directory next to it. It only builds on Windows. On other
   operating systems it fails with exit code 1 and a clear message.
@@ -95,12 +96,16 @@ cd samples
 # only after changing the fixture sources (also delete ~/.nuget/packages/designerfixture.*):
 (cd TestPackages/DesignerFixture.Controls && dotnet pack -c Release)
 (cd TestPackages/DesignerFixture.Dependency && dotnet pack -c Release)
+(cd TestPackages/DesignerFixture.Native && dotnet pack -c Release)   # macOS: clang builds its dylibs
 dotnet restore SampleApp
 dotnet ../src/MauiDesigner.Cli/bin/Debug/net10.0/MauiDesigner.Cli.dll \
     --project SampleApp/SampleApp.csproj --platform maccatalyst
 ```
 
-Expected: manifests for `DesignerFixture.Controls` (`FixtureControl`) and 27
-`Syncfusion.Maui.Toolkit` namespaces (`SfButton`, `SfTabView`, `SfCartesianChart`, ...).
-The root assemblies are resolved from `lib/net10.0-maccatalyst26.0/`. The startup methods
-are `ConfigureFixture` and `ConfigureSyncfusionToolkit`. There are no diagnostics.
+Expected: manifests for `DesignerFixture.Controls` (`FixtureControl`),
+`DesignerFixture.Native` (`NativeFixtureControl`) and 27 `Syncfusion.Maui.Toolkit`
+namespaces (`SfButton`, `SfTabView`, `SfCartesianChart`, ...). The root assemblies are
+resolved from `lib/net10.0-maccatalyst26.0/`. `nativeLibraries` holds
+`runtimes/maccatalyst-arm64/native/libDesignerFixtureNative.dylib` (x64 on Intel). The
+startup methods are `ConfigureFixture`, `ConfigureNativeFixture` and
+`ConfigureSyncfusionToolkit`. There are no diagnostics.

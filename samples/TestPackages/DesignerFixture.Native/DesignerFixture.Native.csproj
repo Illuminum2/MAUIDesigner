@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Fixture package with a native library (packed into ../../LocalFeed): NativeFixtureControl
+    P/Invokes libDesignerFixtureNative.dylib from runtimes/maccatalyst-<arch>/native/, which
+    the designer must resolve. The dylibs are built with clang on macOS; packing elsewhere
+    leaves them out.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net10.0-maccatalyst</TargetFrameworks>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-maccatalyst'))">15.0</SupportedOSPlatformVersion>
+    <UseMaui>true</UseMaui>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)../../LocalFeed</PackageOutputPath>
+    <NativeFixtureOutput>$(MSBuildProjectDirectory)/obj/native</NativeFixtureOutput>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.90" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('osx'))">
+    <NativeFixtureLibrary Include="maccatalyst-arm64" ClangTarget="arm64-apple-ios15.0-macabi" />
+    <NativeFixtureLibrary Include="maccatalyst-x64" ClangTarget="x86_64-apple-ios15.0-macabi" />
+    <None Include="$(NativeFixtureOutput)/maccatalyst-arm64/libDesignerFixtureNative.dylib"
+          Pack="true" PackagePath="runtimes/maccatalyst-arm64/native/" Visible="false" />
+    <None Include="$(NativeFixtureOutput)/maccatalyst-x64/libDesignerFixtureNative.dylib"
+          Pack="true" PackagePath="runtimes/maccatalyst-x64/native/" Visible="false" />
+  </ItemGroup>
+
+  <!-- Only the Mac Catalyst build compiles the dylibs, so parallel target builds do not race. -->
+  <Target Name="BuildNativeFixtureLibraries"
+          BeforeTargets="CoreCompile"
+          Condition="$([MSBuild]::IsOSPlatform('osx')) And $(TargetFramework.Contains('-maccatalyst'))"
+          Inputs="native/designer_fixture_native.c"
+          Outputs="@(NativeFixtureLibrary->'$(NativeFixtureOutput)/%(Identity)/libDesignerFixtureNative.dylib')">
+    <MakeDir Directories="$(NativeFixtureOutput)/%(NativeFixtureLibrary.Identity)" />
+    <Exec Command="xcrun clang -target %(NativeFixtureLibrary.ClangTarget) -dynamiclib -O2 -headerpad_max_install_names -install_name @rpath/libDesignerFixtureNative.dylib -o &quot;$(NativeFixtureOutput)/%(NativeFixtureLibrary.Identity)/libDesignerFixtureNative.dylib&quot; native/designer_fixture_native.c" />
+  </Target>
+
+  <!-- The build output mirrors the package layout, for tools/fake_host.py. -->
+  <Target Name="CopyNativeFixtureLibraries"
+          AfterTargets="Build"
+          Condition="$([MSBuild]::IsOSPlatform('osx')) And $(TargetFramework.Contains('-maccatalyst'))">
+    <Copy SourceFiles="$(NativeFixtureOutput)/%(NativeFixtureLibrary.Identity)/libDesignerFixtureNative.dylib"
+          DestinationFolder="$(OutDir)runtimes/%(NativeFixtureLibrary.Identity)/native"
+          SkipUnchangedFiles="true" />
+  </Target>
+</Project>

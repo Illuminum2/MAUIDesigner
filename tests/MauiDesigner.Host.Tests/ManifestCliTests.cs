@@ -36,6 +36,9 @@ namespace MauiDesigner.Host.Tests
             var packages = Path.Combine(_root, "packages");
             CopyFake("Contoso.Maui.Controls.dll", packages, "contoso.maui.controls", "1.2.3", "lib", "net10.0-maccatalyst26.0");
             CopyFake("Microsoft.Maui.Controls.dll", packages, "microsoft.maui.controls", "10.0.90", "lib", "net10.0-maccatalyst26.0");
+            Touch(packages, "contoso.maui.helpers", "1.0.0", "runtimes", "maccatalyst-arm64", "native", "libcontoso.dylib");
+            Touch(packages, "contoso.maui.helpers", "1.0.0", "runtimes", "maccatalyst-arm64", "native", "libcontoso.a");
+            Touch(packages, "microsoft.maui.controls", "10.0.90", "runtimes", "maccatalyst-arm64", "native", "libmaui.dylib");
 
             var project = Path.Combine(_root, "app", "MyApp.csproj");
             Directory.CreateDirectory(Path.Combine(_root, "app", "obj"));
@@ -54,12 +57,17 @@ namespace MauiDesigner.Host.Tests
                       },
                       "Contoso.Maui.Helpers/1.0.0": {
                         "type": "package",
-                        "compile": { "lib/net10.0/_._": {} }
+                        "compile": { "lib/net10.0/_._": {} },
+                        "native": {
+                          "runtimes/maccatalyst-arm64/native/libcontoso.dylib": {},
+                          "runtimes/maccatalyst-arm64/native/libcontoso.a": {}
+                        }
                       },
                       "Microsoft.Maui.Controls/10.0.90": {
                         "type": "package",
                         "compile": { "lib/net10.0-maccatalyst26.0/Microsoft.Maui.Controls.dll": {} },
-                        "runtime": { "lib/net10.0-maccatalyst26.0/Microsoft.Maui.Controls.dll": {} }
+                        "runtime": { "lib/net10.0-maccatalyst26.0/Microsoft.Maui.Controls.dll": {} },
+                        "native": { "runtimes/maccatalyst-arm64/native/libmaui.dylib": {} }
                       }
                     },
                     "net10.0-maccatalyst/maccatalyst-x64": {}
@@ -77,6 +85,13 @@ namespace MauiDesigner.Host.Tests
             File.Copy(Path.Combine(AppContext.BaseDirectory, fileName), Path.Combine(directory, fileName));
         }
 
+        private static void Touch(string packages, params string[] relativePath)
+        {
+            var path = Path.Combine(new[] { packages }.Concat(relativePath).ToArray());
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, string.Empty);
+        }
+
         private static (int ExitCode, string Output) Run(params string[] args)
         {
             using var output = new StringWriter();
@@ -92,7 +107,7 @@ namespace MauiDesigner.Host.Tests
             Assert.Equal(0, exitCode);
             using var document = JsonDocument.Parse(output);
             Assert.Equal(
-                new[] { "target", "manifests", "assemblies", "packages", "startupMethods", "diagnostics" },
+                new[] { "target", "manifests", "assemblies", "packages", "nativeLibraries", "startupMethods", "diagnostics" },
                 document.RootElement.EnumerateObject().Select(property => property.Name));
         }
 
@@ -111,6 +126,7 @@ namespace MauiDesigner.Host.Tests
                 Target = message.Target!,
                 Manifests = message.Manifests!,
                 Assemblies = message.Assemblies!,
+                NativeLibraries = message.NativeLibraries!,
                 StartupMethods = message.StartupMethods!,
                 Diagnostics = message.Diagnostics!
             };
@@ -128,6 +144,9 @@ namespace MauiDesigner.Host.Tests
                 Assert.True(assembly.IsRoot);
                 Assert.Equal("Contoso.Maui.Controls", assembly.Package);
                 Assert.EndsWith(Path.Combine("net10.0-maccatalyst26.0", "Contoso.Maui.Controls.dll"), assembly.Path);
+                var native = Assert.Single(controls.NativeLibraries);
+                Assert.Equal("Contoso.Maui.Helpers", native.Package);
+                Assert.EndsWith(Path.Combine("runtimes", "maccatalyst-arm64", "native", "libcontoso.dylib"), native.Path);
                 var startup = Assert.Single(controls.StartupMethods);
                 Assert.Equal(
                     ("Contoso.Maui.Controls", "Contoso.Maui.Hosting.AppHostBuilderExtensions", "ConfigureContosoControls"),
