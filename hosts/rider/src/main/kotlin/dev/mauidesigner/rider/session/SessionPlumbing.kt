@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.mauidesigner.rider.session
 
+import dev.mauidesigner.rider.protocol.BindingDiagnostic
 import dev.mauidesigner.rider.protocol.HierarchyItem
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
+import dev.mauidesigner.rider.protocol.Symbol
 import dev.mauidesigner.rider.protocol.ToolboxItem
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -40,6 +42,12 @@ interface SessionListener {
     fun commandFailed(command: String, message: String) {}
     /** The user selected an element in the designer; show `[start, end)` of the document text. */
     fun revealSource(start: Int, end: Int) {}
+    /** The designer asks for a build of [projectFile]; answer with [DesignerSession.reportBuildFinished]. */
+    fun buildRequested(projectFile: String) {}
+    /** The user asked to see a ViewModel type or member in the C# source. */
+    fun revealSymbol(symbol: Symbol) {}
+    /** The document's binding problems changed; an empty list clears them. */
+    fun diagnosticsChanged(items: List<BindingDiagnostic>) {}
     fun processExited(exitCode: Int, stderrTail: List<String>) {}
 }
 

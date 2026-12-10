@@ -77,7 +77,15 @@ public partial class InspectorPane
         };
         if (unavailable is not null)
         {
-            BindingsHost.Add(Note(unavailable, status.State == ProjectTypesState.Failed ? "Danger" : "TextMuted"));
+            if (status.State == ProjectTypesState.NotBuilt)
+            {
+                AddBuildRow(unavailable);
+            }
+            else
+            {
+                BindingsHost.Add(Note(unavailable, status.State == ProjectTypesState.Failed ? "Danger" : "TextMuted"));
+            }
+
             return;
         }
 
@@ -92,10 +100,9 @@ public partial class InspectorPane
             return;
         }
 
-        if (status.IsStale && status.BuiltUtc is { } built)
-        {
-            BindingsHost.Add(Note($"ViewModel info is from the last build ({built.ToLocalTime():HH:mm}). Build to refresh.", "TextMuted"));
-        }
+        AddBuildRow(status.IsStale && status.BuiltUtc is { } built
+            ? $"ViewModel info is from the last build ({built.ToLocalTime():HH:mm}). Build to refresh."
+            : null);
 
         DesignerNode? parent = document.FindParent(selected.Id);
         IReadOnlyList<BindingTargetProperty> properties = descriptor is null
@@ -108,6 +115,7 @@ public partial class InspectorPane
             _bindings.Problems(document).GetValueOrDefault(selected.Id, []));
 
         AddContextRow(inspection, snapshot);
+        AddContextActions(inspection, snapshot, selected);
         foreach (BindingDiagnostic diagnostic in inspection.Diagnostics)
         {
             BindingsHost.Add(DiagnosticRow(diagnostic, inspection, snapshot, selected.Id, map, document));
@@ -119,7 +127,11 @@ public partial class InspectorPane
             AncestorCommands? parentCommands = AncestorCommands.For(snapshot, inspection.Context);
             foreach (CommandBindingRow command in inspection.Commands)
             {
-                BindingsHost.Add(CommandRow(selected.Id, command, parentCommands, properties, snapshot));
+                BindingsHost.Add(WithReveal(CommandRow(selected.Id, command, parentCommands, properties, snapshot), RevealCommandButton(command)));
+                if (command.ParameterProperty is not null)
+                {
+                    BindingsHost.Add(CommandParameterRow(selected.Id, command, inspection, snapshot));
+                }
             }
         }
 
@@ -172,9 +184,16 @@ public partial class InspectorPane
 
         ClrTypeName? current = snapshot.Analysis.DataContext.Type;
         int index = viewModels.Select(entry => entry.Type).ToList().IndexOf(current!);
+        picker.Items.Add(OtherTypeOption);
         picker.SelectedIndex = index < 0 ? 0 : index + 1;
         picker.SelectedIndexChanged += (_, _) =>
         {
+            if (picker.SelectedIndex == picker.Items.Count - 1)
+            {
+                ChooseOtherType(null, snapshot);
+                return;
+            }
+
             ClrTypeName? chosen = picker.SelectedIndex <= 0 ? null : viewModels[picker.SelectedIndex - 1].Type;
             if (chosen == current && snapshot.Analysis.DataContext.Source == DataContextSource.DataType)
             {
@@ -389,9 +408,14 @@ public partial class InspectorPane
         var line = new Grid
         {
             ColumnSpacing = 4,
-            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto) }
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto) }
         };
         line.Add(Value(row.Site.Binding.ToString()), 0);
+        if (RevealButton(row.Site, $"bindings-reveal-{row.Site.PropertyName}") is { } reveal)
+        {
+            line.Add(reveal, 3);
+        }
+
         if (row.CanEdit)
         {
             Button edit = SmallButton("Edit", $"Edit the binding of {row.Site.PropertyName}", $"bindings-edit-{row.Site.PropertyName}");

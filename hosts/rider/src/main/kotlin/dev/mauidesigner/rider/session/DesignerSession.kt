@@ -6,10 +6,12 @@
 package dev.mauidesigner.rider.session
 
 import com.google.gson.JsonObject
+import dev.mauidesigner.rider.protocol.BindingDiagnostic
 import dev.mauidesigner.rider.protocol.Commands
 import dev.mauidesigner.rider.protocol.DesignerClosed
 import dev.mauidesigner.rider.protocol.DesignerError
 import dev.mauidesigner.rider.protocol.DesignerReady
+import dev.mauidesigner.rider.protocol.Diagnostics
 import dev.mauidesigner.rider.protocol.DocumentChanged
 import dev.mauidesigner.rider.protocol.FocusChanged
 import dev.mauidesigner.rider.protocol.HierarchyChanged
@@ -17,12 +19,16 @@ import dev.mauidesigner.rider.protocol.HierarchyItem
 import dev.mauidesigner.rider.protocol.HostActivate
 import dev.mauidesigner.rider.protocol.HostClose
 import dev.mauidesigner.rider.protocol.HostCommand
+import dev.mauidesigner.rider.protocol.HostFeatures
 import dev.mauidesigner.rider.protocol.ManifestsPush
 import dev.mauidesigner.rider.protocol.ManifestsRequest
 import dev.mauidesigner.rider.protocol.Message
+import dev.mauidesigner.rider.protocol.ProjectBuilt
 import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.Protocol
+import dev.mauidesigner.rider.protocol.RequestBuild
 import dev.mauidesigner.rider.protocol.RevealSource
+import dev.mauidesigner.rider.protocol.RevealSymbol
 import dev.mauidesigner.rider.protocol.SelectionChanged
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxChanged
@@ -50,7 +56,7 @@ class DesignerSession(
     private val debounceMillis: Long = 250,
     private val caretDebounceMillis: Long = 150,
 ) {
-    val sync = DocumentSync(HOST_KIND, ::post)
+    val sync = DocumentSync(HOST_KIND, HOST_FEATURES, ::post)
 
     /** Sent as `manifests.push` whenever the designer asks for it. */
     @Volatile
@@ -83,6 +89,16 @@ class DesignerSession(
     /** The containers Wrap In offers for a [lastHierarchy] item with `canWrap`. */
     @Volatile
     var lastHierarchyWrapContainers: List<WrapContainer> = emptyList()
+        private set
+
+    /** The binding problems of the latest `designer.diagnostics`. */
+    @Volatile
+    var lastDiagnostics: List<BindingDiagnostic> = emptyList()
+        private set
+
+    /** [DocumentSync.currentXaml] when [lastDiagnostics] arrived: the text their ranges refer to. */
+    @Volatile
+    var lastDiagnosticsXaml: String? = null
         private set
 
     private var connection: DesignerConnection? = null
@@ -152,6 +168,14 @@ class DesignerSession(
         post(HostCommand(Commands.REPARENT_ELEMENT, elementId = elementId, value = newParentId))
 
     fun activateDesignerWindow() = post(HostActivate)
+
+    /**
+     * A build of [projectFile] finished (`project.built`), the answer to
+     * [SessionListener.buildRequested]. Not queued: the designer reloads the rebuilt
+     * assembly itself, and the answer only shows the build's state.
+     */
+    fun reportBuildFinished(projectFile: String, succeeded: Boolean, message: String? = null) =
+        post(ProjectBuilt(projectFile, succeeded, message))
 
     /**
      * The user moved the caret in the XAML editor (on the UI thread). After a pause the
@@ -276,6 +300,13 @@ class DesignerSession(
                 if (command == null) listener.designerError(message.message) else listener.commandFailed(command, message.message)
             }
             is RevealSource -> listener.revealSource(message.start, message.end)
+            is RequestBuild -> if (message.projectFile.isNotBlank()) listener.buildRequested(message.projectFile)
+            is RevealSymbol -> if (message.symbol.typeName.isNotBlank()) listener.revealSymbol(message.symbol)
+            is Diagnostics -> {
+                lastDiagnosticsXaml = sync.currentXaml
+                lastDiagnostics = message.items
+                listener.diagnosticsChanged(message.items)
+            }
             else -> Unit
         }
     }
@@ -341,5 +372,8 @@ class DesignerSession(
 
     companion object {
         const val HOST_KIND = "rider"
+
+        /** Rider handles every optional request; whether it shows the binding problems is a setting. */
+        val HOST_FEATURES = listOf(HostFeatures.REQUEST_BUILD, HostFeatures.REVEAL_SYMBOL, HostFeatures.DIAGNOSTICS)
     }
 }

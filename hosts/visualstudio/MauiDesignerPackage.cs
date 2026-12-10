@@ -24,6 +24,7 @@ namespace MauiDesigner.VisualStudio
     [ProvideEditorExtension(typeof(DesignerEditorFactory), ".xaml", 0x10, NameResourceID = 110)]
     [ProvideEditorLogicalView(typeof(DesignerEditorFactory), VSConstants.LOGVIEWID.Designer_string)]
     [ProvideToolWindow(typeof(DesignerHierarchyToolWindow))]
+    [ProvideOptionPage(typeof(GeneralOptionsPage), "MAUI Designer", "General", 0, 0, true)]
     public sealed class MauiDesignerPackage : AsyncPackage
     {
         /// <summary>Package GUID, referenced by the generated pkgdef.</summary>
@@ -38,6 +39,15 @@ namespace MauiDesigner.VisualStudio
             await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
 
             RegisterEditorFactory(new DesignerEditorFactory(this));
+        }
+
+        internal GeneralOptionsPage GeneralOptions
+        {
+            get
+            {
+                ThreadHelper.ThrowIfNotOnUIThread();
+                return (GeneralOptionsPage)GetDialogPage(typeof(GeneralOptionsPage));
+            }
         }
 
         internal DesignerHierarchyToolWindow GetHierarchyWindow()

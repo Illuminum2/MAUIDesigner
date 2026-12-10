@@ -33,8 +33,11 @@ public sealed record DataScope(ClrTypeName? Type, DataScopeOrigin Origin)
 {
     public static DataScope Unknown { get; } = new(null, DataScopeOrigin.None);
 
-    /// <summary>Whether the XAML compiler compiles bindings in this scope.</summary>
-    public bool IsCompiled => Origin is DataScopeOrigin.DataType or DataScopeOrigin.Binding or DataScopeOrigin.RelativeSource;
+    /// <summary>
+    /// Whether the XAML compiler compiles bindings in this scope. A <see cref="DataScopeOrigin.RelativeSource"/>
+    /// binding is compiled by MAUI 11, not by MAUI 10 (see <see cref="BindingRules"/>).
+    /// </summary>
+    public bool IsCompiled { get; init; } = Origin is DataScopeOrigin.DataType or DataScopeOrigin.Binding or DataScopeOrigin.RelativeSource;
 }
 
 /// <summary>One binding in the XAML text and what it resolves to.</summary>
@@ -133,4 +136,23 @@ public interface IBindingTargetTypes
     /// on the element <paramref name="elementName"/>, or <c>null</c> when it is not known.
     /// </summary>
     ClrTypeName? PropertyType(System.Xml.Linq.XName elementName, string propertyName);
+}
+
+/// <summary>
+/// What the XAML compiler of a MAUI version compiles, which decides whether an unknown member
+/// is an error (the build fails) or a warning (it fails at run time) (docs/mvvm.md section 4).
+/// </summary>
+/// <param name="CompilesRelativeSourceBindings">
+/// Whether a binding with <c>Source={RelativeSource AncestorType=…}</c> and no inline
+/// <c>x:DataType</c> is compiled against the ancestor type: MAUI 11's source generator does,
+/// MAUI 10 does not (XC0025).
+/// </param>
+public sealed record BindingRules(bool CompilesRelativeSourceBindings)
+{
+    public static BindingRules Maui10 { get; } = new(CompilesRelativeSourceBindings: false);
+
+    public static BindingRules Maui11 { get; } = new(CompilesRelativeSourceBindings: true);
+
+    /// <summary>The rules for a project built against <c>Microsoft.Maui.Controls</c> <paramref name="mauiVersion"/>; MAUI 11's when it is unknown.</summary>
+    public static BindingRules For(Version? mauiVersion) => mauiVersion is { Major: < 11 } ? Maui10 : Maui11;
 }

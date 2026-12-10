@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package dev.mauidesigner.rider.settings
 
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.ui.DialogPanel
@@ -11,6 +12,11 @@ import com.intellij.ui.dsl.builder.panel
 
 /** Settings | Tools | MAUI Designer. */
 class MauiDesignerConfigurable : BoundConfigurable("MAUI Designer") {
+
+    override fun apply() {
+        super.apply()
+        ApplicationManager.getApplication().messageBus.syncPublisher(MauiDesignerSettings.CHANGED).settingsChanged()
+    }
 
     override fun createPanel(): DialogPanel {
         val settings = MauiDesignerSettings.getInstance()
@@ -62,6 +68,13 @@ class MauiDesignerConfigurable : BoundConfigurable("MAUI Designer") {
                 row {
                     checkBox("Select the element at the XAML caret in the designer")
                         .bindSelected({ options.selectElementAtCaret }, { options.selectElementAtCaret = it })
+                }
+            }
+            group("Bindings") {
+                row {
+                    checkBox("Show the designer's binding problems in the XAML editor")
+                        .bindSelected({ options.showBindingProblems }, { options.showBindingProblems = it })
+                        .comment("Checked against the project's last build. Off by default because Rider checks MAUI XAML itself.")
                 }
             }
             group("macOS") {

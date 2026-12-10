@@ -23,6 +23,10 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
     private readonly object _documentChangeGate = new();
     private DesignerMessage? _unacknowledgedDocumentChange;
     private DesignerMessage? _lastToolboxSnapshot;
+    private readonly object _diagnosticsGate = new();
+    private string? _diagnostics;
+    private string? _sentDiagnostics;
+    private IReadOnlyCollection<string> _hostFeatures = [];
     private int _connections;
     private long _documentRevision;
     private int _started;
@@ -74,6 +78,12 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
     public event EventHandler? ActivateRequested;
 
     public event EventHandler<DesignerProjectInfo>? ProjectInfoReceived;
+
+    public event EventHandler? HostReady;
+
+    public event EventHandler<HostedBuildResult>? ProjectBuilt;
+
+    public IReadOnlyCollection<string> HostFeatures => Volatile.Read(ref _hostFeatures);
 
     public void Start()
     {
@@ -153,6 +163,48 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
 
     public void SendError(string message, string? command = null) =>
         Enqueue(new DesignerMessage { Type = MessageTypes.DesignerError, Message = message, Command = command });
+
+    public void SendRequestBuild(string projectFile) =>
+        Enqueue(new DesignerMessage { Type = MessageTypes.DesignerRequestBuild, ProjectFile = projectFile });
+
+    public void SendRevealSymbol(string? projectFile, DesignerSymbol symbol) =>
+        Enqueue(new DesignerMessage { Type = MessageTypes.DesignerRevealSymbol, ProjectFile = projectFile, Symbol = symbol });
+
+    public void SendDiagnostics(IReadOnlyList<DesignerBindingDiagnostic> diagnostics)
+    {
+        string json = DesignerProtocol.Serialize(new DesignerMessage
+        {
+            Type = MessageTypes.DesignerDiagnostics,
+            BindingDiagnostics = [.. diagnostics]
+        });
+        lock (_diagnosticsGate)
+        {
+            _diagnostics = json;
+        }
+
+        FlushDiagnostics();
+    }
+
+    /// <summary>Sends the latest diagnostics if the host wants them and has not had them yet.</summary>
+    private void FlushDiagnostics()
+    {
+        if (!HostFeatures.Contains(MauiDesigner.Host.Protocol.HostFeatures.Diagnostics))
+        {
+            return;
+        }
+
+        string? json;
+        lock (_diagnosticsGate)
+        {
+            json = _diagnostics == _sentDiagnostics ? null : _diagnostics;
+            _sentDiagnostics = _diagnostics;
+        }
+
+        if (json is not null)
+        {
+            EnqueueJson(json);
+        }
+    }
 
     private static string? GetArgumentValue(IReadOnlyList<string> arguments, string name)
     {
@@ -246,7 +298,23 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             }
 
             DesignerMessage? message = DesignerProtocol.Parse(json);
-            if (message?.Type == MessageTypes.DocumentLoad && message.Xaml is not null)
+            if (message?.Type == MessageTypes.HostReady)
+            {
+                Volatile.Write(ref _hostFeatures, (IReadOnlyCollection<string>?)message.Features ?? []);
+                lock (_diagnosticsGate)
+                {
+                    // A new connection: the host has none of the diagnostics yet.
+                    _sentDiagnostics = null;
+                }
+
+                FlushDiagnostics();
+                HostReady?.Invoke(this, EventArgs.Empty);
+            }
+            else if (message?.Type == MessageTypes.ProjectBuilt && !string.IsNullOrWhiteSpace(message.ProjectFile))
+            {
+                ProjectBuilt?.Invoke(this, new HostedBuildResult(message.ProjectFile, message.Succeeded == true, message.Message));
+            }
+            else if (message?.Type == MessageTypes.DocumentLoad && message.Xaml is not null)
             {
                 lock (_documentChangeGate)
                 {
@@ -352,14 +420,16 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
         }
     }
 
-    private void Enqueue(DesignerMessage message)
+    private void Enqueue(DesignerMessage message) => EnqueueJson(DesignerProtocol.Serialize(message));
+
+    private void EnqueueJson(string json)
     {
         if (!IsHosted || _shutdown.IsCancellationRequested)
         {
             return;
         }
 
-        _outgoing.Enqueue(DesignerProtocol.Serialize(message));
+        _outgoing.Enqueue(json);
         _outgoingSignal.Release();
     }
 

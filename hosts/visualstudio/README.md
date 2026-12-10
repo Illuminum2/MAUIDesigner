@@ -13,11 +13,15 @@ Derived from the Visual Studio extension of
 
 | File | What |
 |---|---|
-| `MauiDesignerPackage.cs` | Registers the editor factory for `.xaml` (below the built-in XAML editor, so it is offered through *Open With*) and the hierarchy tool window. |
+| `MauiDesignerPackage.cs` | Registers the editor factory for `.xaml` (below the built-in XAML editor, so it is offered through *Open With*), the hierarchy tool window and the options page. |
+| `Options/GeneralOptionsPage.cs` | *Tools › Options › MAUI Designer › General*: *Show binding problems in the Error List* (default off; Visual Studio checks MAUI XAML bindings itself). |
 | `Editor/DesignerEditorFactory.cs`, `Editor/DesignerPane.cs` | The document tab: buffer sync, Visual Studio toolbox and Properties window. Designer errors go to the General output pane; failed designer commands also to the status bar. |
 | `Editor/DesignerControl.cs` | Starts the designer (or its project-specific host), named-pipe transport, toolbar, close handshake. |
 | `Editor/NativeDesignerHost.cs` | Embeds the designer's window (`SetParent`) and forwards shortcuts. |
 | `Editor/NativeDesignerLocator.cs` | `MAUI_DESIGNER_NATIVE_PATH`, else the designer shipped in the VSIX's `native` folder. |
+| `Projects/ProjectBuild.cs` | The designer's *Build* (`designer.requestBuild`): builds the project with Visual Studio's build (`IVsSolutionBuildManager2.StartSimpleUpdateProjectConfiguration`, active configuration) and answers `project.built` from `IVsUpdateSolutionEvents.UpdateSolution_Done`. While any build runs, requests get that build's result. |
+| `Editor/SymbolNavigation.cs` | The designer's *Go to* on a binding (`designer.revealSymbol`), through the DTE code model: the ViewModel type in the document's project, else in the solution's other projects; in it the Toolkit source member (`_title`, `SaveAsync`) or the member, in any partial part, else the type. Not found: status bar. |
+| `Editor/BindingProblemList.cs` | With the option on, the designer's binding problems (`designer.diagnostics`) in the Error List; double-click selects the range in the XAML text. Shown only while the buffer has the text the designer last saw (line endings aside, `DesignerTextLines`); cleared on edits until the designer catches up, and when the tab closes. |
 | `Projects/ProjectManifestProvider.cs` | Finds the document's project; manifests come from `MauiDesigner.Host`. `ProjectInfo` reads the project's `TargetPath` for `project.info`, which the session sends after every `document.load` so the designer can read the ViewModels from the build (`docs/mvvm.md`). |
 | `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree, with each element's `x:Name`; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands, enabled for the right-clicked row (`DesignerStructureCommands`). |
 
@@ -47,7 +51,7 @@ project's `.xaml` file with *Open With… › MAUI Designer*.
 | Check | Project |
 |---|---|
 | The sources compile against the real Visual Studio SDK reference assemblies, with the `VSTHRD`/`VSSDK` threading analyzers as errors | `tests/MauiDesigner.VisualStudio.CompileCheck` (net472; builds on macOS and Linux) |
-| Registration attributes (editor factory GUID, `.xaml` extension, priority, tool window, async package), the resource IDs they use, manifest version ranges and files, manifest and assembly version agree | `tests/MauiDesigner.VisualStudio.Tests` (reads the compile-check assembly with `MetadataLoadContext`) |
+| Registration attributes (editor factory GUID, `.xaml` extension, priority, tool window, options page and its default, async package), the resource IDs they use, manifest version ranges and files, manifest and assembly version agree | `tests/MauiDesigner.VisualStudio.Tests` (reads the compile-check assembly with `MetadataLoadContext`) |
 | Protocol, manifests, project-host builder | `tests/MauiDesigner.Host.Tests` |
 
 Both projects are part of `MauiDesigner.slnx`, so `dotnet build` and `dotnet test` at the
@@ -60,4 +64,8 @@ was available). In particular untested: VSIX packaging, the published designer i
 `native/`, window embedding, the named-pipe session against the renamed designer, and the
 project-specific host build on Windows, and source navigation (`Editor/SourceNavigation.cs`:
 designer selection moves the caret in XAML text views of the same buffer; their caret moves
-send `selectAt`).
+send `selectAt`). Also untested: *Build* (that `UpdateSolution_Done` arrives for the build
+started, and for one already running), *Go to* (best effort: whether the code model finds
+generic and nested ViewModels by `DesignerSymbols.SourceTypeName`, partial parts in other
+files, types in referenced projects), the options page and the Error List entries (opening
+the XAML in code view next to the designer tab on double-click).

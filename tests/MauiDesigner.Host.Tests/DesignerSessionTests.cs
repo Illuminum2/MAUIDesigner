@@ -590,6 +590,93 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
+        public void Host_ready_lists_the_features_the_host_handles()
+        {
+            var session = new DesignerSession(
+                _posted.Add,
+                "visual-studio",
+                new[] { HostFeatures.RequestBuild, HostFeatures.RevealSymbol, HostFeatures.Diagnostics });
+
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+
+            DesignerMessage ready = Posted().First();
+            Assert.Equal(MessageTypes.HostReady, ready.Type);
+            Assert.Equal(new[] { "requestBuild", "revealSymbol", "diagnostics" }, ready.Features);
+
+            _posted.Clear();
+            CreateSession().HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+            Assert.DoesNotContain("features", _posted[0]);
+        }
+
+        [Fact]
+        public void Build_requests_are_raised_and_answered_with_project_built()
+        {
+            var session = CreateSession();
+            string? requested = null;
+            session.BuildRequested += (_, project) => requested = project;
+
+            session.ReportBuildFinished("/work/App/App.csproj", succeeded: true);
+            Assert.Empty(_posted);
+
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+            session.HandleMessage(DesignerProtocol.Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.DesignerRequestBuild,
+                ProjectFile = "/work/App/App.csproj"
+            }));
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerRequestBuild));
+            _posted.Clear();
+            session.ReportBuildFinished("/work/App/App.csproj", succeeded: false, "2 errors");
+
+            Assert.Equal("/work/App/App.csproj", requested);
+            DesignerMessage built = Assert.Single(Posted());
+            Assert.Equal(
+                (MessageTypes.ProjectBuilt, "/work/App/App.csproj", (bool?)false, "2 errors"),
+                (built.Type, built.ProjectFile, built.Succeeded, built.Message));
+        }
+
+        [Fact]
+        public void Symbol_reveals_need_a_type_name()
+        {
+            var session = CreateSession();
+            var revealed = new List<DesignerSymbol>();
+            session.SymbolRevealRequested += (_, symbol) => revealed.Add(symbol);
+
+            session.HandleMessage("{\"type\":\"designer.revealSymbol\",\"symbol\":{\"typeName\":\"App.ViewModels.MainViewModel\",\"memberName\":\"SaveCommand\",\"sourceMemberName\":\"Save\",\"sourceMemberKind\":\"method\"}}");
+            session.HandleMessage("{\"type\":\"designer.revealSymbol\",\"symbol\":{\"memberName\":\"SaveCommand\"}}");
+            session.HandleMessage("{\"type\":\"designer.revealSymbol\"}");
+
+            DesignerSymbol symbol = Assert.Single(revealed);
+            Assert.Equal(new[] { "Save", "SaveCommand" }, DesignerSymbols.MemberCandidates(symbol));
+            Assert.Equal(SymbolKinds.Method, symbol.SourceMemberKind);
+        }
+
+        [Theory]
+        [InlineData("App.ViewModels.MainViewModel", "App.ViewModels.MainViewModel")]
+        [InlineData("App.Models.Product+Dimensions", "App.Models.Product.Dimensions")]
+        [InlineData("App.ViewModels.Box`1", "App.ViewModels.Box")]
+        [InlineData("App.Outer`1+Inner`2", "App.Outer.Inner")]
+        public void Symbol_type_names_become_source_names(string typeName, string expected)
+        {
+            Assert.Equal(expected, DesignerSymbols.SourceTypeName(typeName));
+        }
+
+        [Fact]
+        public void Diagnostics_replace_the_previous_ones()
+        {
+            var session = CreateSession();
+            var received = new List<IReadOnlyList<DesignerBindingDiagnostic>>();
+            session.DiagnosticsChanged += (_, diagnostics) => received.Add(diagnostics);
+
+            session.HandleMessage("{\"type\":\"designer.diagnostics\",\"bindingDiagnostics\":[{\"code\":\"UnknownMember\",\"severity\":\"error\",\"message\":\"m\",\"sourceRange\":{\"start\":3,\"end\":9}}]}");
+            Assert.Equal((3, 9), (session.Diagnostics.Single().SourceRange.Start, session.Diagnostics.Single().SourceRange.End));
+            session.HandleMessage("{\"type\":\"designer.diagnostics\"}");
+
+            Assert.Equal(new[] { 1, 0 }, received.Select(diagnostics => diagnostics.Count));
+            Assert.Empty(session.Diagnostics);
+        }
+
+        [Fact]
         public void A_session_needs_a_transport()
         {
             Assert.Throws<ArgumentNullException>(() => new DesignerSession(null!, "visual-studio"));

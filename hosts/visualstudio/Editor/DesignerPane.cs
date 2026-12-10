@@ -62,6 +62,10 @@ namespace MauiDesigner.VisualStudio
         private DesignerHierarchyToolWindow? _hierarchyWindow;
         private ProjectControlManifest _projectControls = new ProjectControlManifest();
         private bool _toolWindowsShown;
+        private string? _projectFile;
+        private ProjectBuild? _build;
+        private BindingProblemList? _bindingProblems;
+        private GeneralOptionsPage? _options;
 
         /// <summary>
         /// Taken from the package rather than <see cref="ThreadHelper"/>, whose
@@ -95,7 +99,10 @@ namespace MauiDesigner.VisualStudio
             _hierarchy = hierarchy;
 
             _control = new DesignerControl(_joinableTaskFactory);
-            _session = new DesignerSession(_control.PostMessage, "visual-studio");
+            _session = new DesignerSession(
+                _control.PostMessage,
+                "visual-studio",
+                new[] { HostFeatures.RequestBuild, HostFeatures.RevealSymbol, HostFeatures.Diagnostics });
 
             _control.MessageReceived += (_, json) => _session.HandleMessage(json);
             _session.DocumentChanged += OnDesignerEdited;
@@ -104,6 +111,9 @@ namespace MauiDesigner.VisualStudio
             _session.SelectionChanged += OnSelectionChanged;
             _session.HierarchyChanged += OnHierarchyChanged;
             _session.SourceRevealRequested += OnSourceRevealRequested;
+            _session.BuildRequested += OnBuildRequested;
+            _session.SymbolRevealRequested += OnSymbolRevealRequested;
+            _session.DiagnosticsChanged += OnDiagnosticsChanged;
             _session.ErrorReported += (_, message) => WriteToOutput(message);
             _session.CommandFailed += (_, message) => ShowInStatusBar(message);
         }
@@ -117,12 +127,15 @@ namespace MauiDesigner.VisualStudio
             base.Initialize();
             ThreadHelper.ThrowIfNotOnUIThread();
             RegisterFrameNotifications();
+            _options = _package.GeneralOptions;
+            _options.Applied += OnOptionsApplied;
 
             _joinableTaskFactory.RunAsync(async () =>
             {
                 var projectFile = ProjectManifestProvider.FindProjectFile(
                     _hierarchy,
                     _documentMoniker);
+                _projectFile = projectFile;
                 var projectInfo = ProjectManifestProvider.ProjectInfo(_hierarchy, projectFile);
                 await TaskScheduler.Default;
                 _projectControls = ProjectManifestProvider.ForProject(projectFile);
@@ -551,6 +564,94 @@ namespace MauiDesigner.VisualStudio
             }).FileAndForget("vs/mauidesigner/reveal");
         }
 
+        private void OnBuildRequested(object sender, string projectFile)
+        {
+            _joinableTaskFactory.RunAsync(async () =>
+            {
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    return;
+                }
+
+                if (_build is null)
+                {
+                    if (GetService(typeof(SVsSolutionBuildManager)) is not IVsSolutionBuildManager2 buildManager ||
+                        GetService(typeof(SVsSolution)) is not IVsSolution solution)
+                    {
+                        _session.ReportBuildFinished(projectFile, false, "Visual Studio's build is unavailable.");
+                        return;
+                    }
+
+                    _build = new ProjectBuild(buildManager, solution, _session.ReportBuildFinished);
+                }
+
+                _build.Request(projectFile);
+            }).FileAndForget("vs/mauidesigner/build");
+        }
+
+        private void OnSymbolRevealRequested(object sender, DesignerSymbol symbol)
+        {
+            _joinableTaskFactory.RunAsync(async () =>
+            {
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    return;
+                }
+
+                if (GetService(typeof(SDTE)) is not EnvDTE.DTE dte ||
+                    !SymbolNavigation.Reveal(dte, _projectFile, symbol))
+                {
+                    ShowInStatusBar($"{SymbolNavigation.Describe(symbol)} was not found in the solution's C# source.");
+                }
+            }).FileAndForget("vs/mauidesigner/revealsymbol");
+        }
+
+        /// <summary>The user changed Tools &gt; Options &gt; MAUI Designer, on the main thread.</summary>
+        private void OnOptionsApplied(object sender, EventArgs args)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            RefreshBindingProblems();
+        }
+
+        private void OnDiagnosticsChanged(object sender, IReadOnlyList<DesignerBindingDiagnostic> diagnostics)
+        {
+            _joinableTaskFactory.RunAsync(async () =>
+            {
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+                RefreshBindingProblems();
+            }).FileAndForget("vs/mauidesigner/bindingproblems");
+        }
+
+        /// <summary>
+        /// Lists the designer's latest binding problems in the Error List if the user turned that
+        /// on and the buffer still has the text the designer and this pane agree on, which the
+        /// problems' offsets refer to (docs/PROTOCOL.md section 8).
+        /// </summary>
+        private void RefreshBindingProblems()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            string? xaml = _session.CurrentXaml;
+            IReadOnlyList<DesignerBindingDiagnostic> diagnostics = _session.Diagnostics;
+            if (_options?.ShowBindingProblemsInErrorList != true ||
+                diagnostics.Count == 0 ||
+                xaml is null ||
+                !DesignerTextLines.SameText(ReadBuffer(), xaml))
+            {
+                _bindingProblems?.Clear();
+                return;
+            }
+
+            _bindingProblems ??= new BindingProblemList(_package, _documentMoniker, _hierarchy);
+            _bindingProblems.Show(diagnostics, xaml);
+        }
+
         private void OnDesignerEdited(object sender, DesignerDocumentChangedEventArgs args)
         {
             var generation = Volatile.Read(ref _designerEditGeneration);
@@ -585,6 +686,7 @@ namespace MauiDesigner.VisualStudio
 
                 WriteBuffer(args.Xaml);
                 _session.AcceptDesignerEdit(args);
+                RefreshBindingProblems();
             }).FileAndForget("vs/mauidesigner/documentchanged");
         }
 
@@ -671,6 +773,10 @@ namespace MauiDesigner.VisualStudio
             {
                 try
                 {
+                    // The binding problems' offsets refer to the text before this edit.
+                    await _joinableTaskFactory.SwitchToMainThreadAsync(cancellation.Token);
+                    _bindingProblems?.Clear();
+
                     await Task.Delay(250, cancellation.Token);
                     await _joinableTaskFactory.SwitchToMainThreadAsync(cancellation.Token);
 
@@ -679,6 +785,7 @@ namespace MauiDesigner.VisualStudio
                         Volatile.Read(ref _disposed) == 0)
                     {
                         _session.OpenDocument(ReadBuffer(), _documentMoniker);
+                        RefreshBindingProblems();
                         if (_pendingCaretOffset is int offset)
                         {
                             _pendingCaretOffset = null;
@@ -851,6 +958,17 @@ namespace MauiDesigner.VisualStudio
 
             _navigation?.Dispose();
             _navigation = null;
+
+            if (_options is not null)
+            {
+                _options.Applied -= OnOptionsApplied;
+                _options = null;
+            }
+
+            _build?.Dispose();
+            _build = null;
+            _bindingProblems?.Dispose();
+            _bindingProblems = null;
 
             if (_textBuffer is not null)
             {

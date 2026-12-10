@@ -11,6 +11,7 @@ namespace MauiDesigner.Core.Mvvm;
 /// </summary>
 internal static class WellKnownTypes
 {
+    public const string MauiControlsAssembly = "Microsoft.Maui.Controls";
     public const string ICommand = "System.Windows.Input.ICommand";
     public const string INotifyPropertyChanged = "System.ComponentModel.INotifyPropertyChanged";
     public const string IEnumerable = "System.Collections.IEnumerable";

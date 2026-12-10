@@ -9,6 +9,7 @@ import com.intellij.openapi.components.Storage
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.util.SystemInfo
+import com.intellij.util.messages.Topic
 import com.intellij.util.system.CpuArch
 import java.nio.file.Path
 
@@ -37,6 +38,17 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
 
         /** Moving the XAML editor's caret selects the element under it in the designer. */
         var selectElementAtCaret by property(true)
+
+        /**
+         * Mark the designer's binding problems (`designer.diagnostics`) in the XAML editor.
+         * Off by default: Rider checks MAUI XAML itself.
+         */
+        var showBindingProblems by property(false)
+    }
+
+    /** Settings | Tools | MAUI Designer was applied ([CHANGED], application message bus). */
+    fun interface ChangeListener {
+        fun settingsChanged()
     }
 
     private val locator get() = ToolLocator(bundled = bundledNative())
@@ -52,6 +64,9 @@ class MauiDesignerSettings : SimplePersistentStateComponent<MauiDesignerSettings
 
     companion object {
         fun getInstance(): MauiDesignerSettings = service()
+
+        @Topic.AppLevel
+        val CHANGED: Topic<ChangeListener> = Topic(ChangeListener::class.java, Topic.BroadcastDirection.NONE)
 
         private fun bundledNative(): BundledNative {
             // The plugin's jar is <plugin>/lib/<jar>. PluginManagerCore.getPlugin and

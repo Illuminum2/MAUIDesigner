@@ -18,6 +18,7 @@ object MessageTypes {
     const val HOST_CLOSE = "host.close"
     const val HOST_ACTIVATE = "host.activate"
     const val PROJECT_INFO = "project.info"
+    const val PROJECT_BUILT = "project.built"
 
     // Designer -> host
     const val DESIGNER_READY = "designer.ready"
@@ -30,6 +31,21 @@ object MessageTypes {
     const val DESIGNER_CLOSED = "designer.closed"
     const val DESIGNER_ERROR = "designer.error"
     const val REVEAL_SOURCE = "designer.revealSource"
+    const val REQUEST_BUILD = "designer.requestBuild"
+    const val REVEAL_SYMBOL = "designer.revealSymbol"
+    const val DIAGNOSTICS = "designer.diagnostics"
+}
+
+/** The optional designer requests a host lists in `host.ready`'s `features` (PROTOCOL.md section 8). */
+object HostFeatures {
+    /** The host builds the project on `designer.requestBuild` and answers `project.built`. */
+    const val REQUEST_BUILD = "requestBuild"
+
+    /** The host navigates to ViewModel symbols on `designer.revealSymbol`. */
+    const val REVEAL_SYMBOL = "revealSymbol"
+
+    /** The host wants the document's binding problems as `designer.diagnostics`. */
+    const val DIAGNOSTICS = "diagnostics"
 }
 
 sealed interface Message {
@@ -38,7 +54,8 @@ sealed interface Message {
 
 // ---- Host -> designer -------------------------------------------------------
 
-data class HostReady(val host: String, val fileName: String?) : Message {
+/** [features]: the [HostFeatures] the host handles; without them the designer offers none. */
+data class HostReady(val host: String, val fileName: String?, val features: List<String>? = null) : Message {
     override val type get() = MessageTypes.HOST_READY
 }
 
@@ -87,6 +104,11 @@ data class ProjectInfo(
     override val type get() = MessageTypes.PROJECT_INFO
 }
 
+/** A build of [projectFile] finished: the answer to [RequestBuild], or a build the user started. */
+data class ProjectBuilt(val projectFile: String, val succeeded: Boolean, val message: String? = null) : Message {
+    override val type get() = MessageTypes.PROJECT_BUILT
+}
+
 // ---- Designer -> host -------------------------------------------------------
 
 data object DesignerReady : Message {
@@ -130,6 +152,21 @@ data class DesignerError(val message: String, val command: String? = null) : Mes
 /** Show `[start, end)` of the document text: the user selected that element in the designer. */
 data class RevealSource(val start: Int, val end: Int) : Message {
     override val type get() = MessageTypes.REVEAL_SOURCE
+}
+
+/** The user asked for a build of [projectFile], the project whose build the designer reads. */
+data class RequestBuild(val projectFile: String) : Message {
+    override val type get() = MessageTypes.REQUEST_BUILD
+}
+
+/** The user asked to see a ViewModel type or member in the C# source. */
+data class RevealSymbol(val projectFile: String?, val symbol: Symbol) : Message {
+    override val type get() = MessageTypes.REVEAL_SYMBOL
+}
+
+/** Every binding problem of the document; an empty list clears them. */
+data class Diagnostics(val items: List<BindingDiagnostic>) : Message {
+    override val type get() = MessageTypes.DIAGNOSTICS
 }
 
 /** A well-formed message whose `type` this host does not know; callers ignore it. */
@@ -191,6 +228,7 @@ object Protocol {
             is HostReady -> {
                 o.addProperty("host", message.host)
                 o.putIfNotNull("fileName", message.fileName)
+                message.features?.let { features -> o.add("features", JsonArray().apply { features.forEach(::add) }) }
             }
             is DocumentLoad -> {
                 o.addProperty("xaml", message.xaml)
@@ -214,6 +252,11 @@ object Protocol {
                 o.putIfNotNull("assemblyPath", message.assemblyPath)
                 o.putIfNotNull("targetFramework", message.targetFramework)
                 message.referencePaths?.let { paths -> o.add("referencePaths", JsonArray().apply { paths.forEach(::add) }) }
+            }
+            is ProjectBuilt -> {
+                o.addProperty("projectFile", message.projectFile)
+                o.addProperty("succeeded", message.succeeded)
+                o.putIfNotNull("message", message.message)
             }
             HostActivate, DesignerReady, ManifestsRequest -> Unit
             is DocumentChanged -> {
@@ -240,6 +283,14 @@ object Protocol {
             is RevealSource -> o.add("sourceRange", JsonObject().apply {
                 addProperty("start", message.start)
                 addProperty("end", message.end)
+            })
+            is RequestBuild -> o.addProperty("projectFile", message.projectFile)
+            is RevealSymbol -> {
+                o.putIfNotNull("projectFile", message.projectFile)
+                o.add("symbol", encodeSymbol(message.symbol))
+            }
+            is Diagnostics -> o.add("bindingDiagnostics", JsonArray().apply {
+                message.items.forEach { add(encodeBindingDiagnostic(it)) }
             })
             is UnknownMessage -> Unit
         }
@@ -269,7 +320,7 @@ object Protocol {
     }
 
     private fun decodeObject(type: String, o: JsonObject): Message = when (type) {
-        MessageTypes.HOST_READY -> HostReady(o.str("host") ?: "", o.str("fileName"))
+        MessageTypes.HOST_READY -> HostReady(o.str("host") ?: "", o.str("fileName"), o.strings("features"))
         MessageTypes.DOCUMENT_LOAD -> DocumentLoad(o.str("xaml") ?: "", o.str("fileName"))
         MessageTypes.DOCUMENT_APPLIED -> DocumentApplied(o.long("revision") ?: 0L)
         MessageTypes.MANIFESTS_PUSH -> ManifestsPush(o.deepCopy().apply { remove("type") })
@@ -287,8 +338,9 @@ object Protocol {
             projectFile = o.str("projectFile") ?: "",
             assemblyPath = o.str("assemblyPath"),
             targetFramework = o.str("targetFramework"),
-            referencePaths = (o.get("referencePaths") as? JsonArray)?.mapNotNull { it.asStringOrNull() },
+            referencePaths = o.strings("referencePaths"),
         )
+        MessageTypes.PROJECT_BUILT -> ProjectBuilt(o.str("projectFile") ?: "", o.bool("succeeded"), o.str("message"))
         MessageTypes.DESIGNER_READY -> DesignerReady
         MessageTypes.MANIFESTS_REQUEST -> ManifestsRequest
         MessageTypes.DOCUMENT_CHANGED -> DocumentChanged(o.str("xaml"), o.long("revision"))
@@ -308,7 +360,50 @@ object Protocol {
             val range = o.get("sourceRange") as? JsonObject
             if (range == null) UnknownMessage(type) else RevealSource(range.int("start"), range.int("end"))
         }
+        MessageTypes.REQUEST_BUILD -> RequestBuild(o.str("projectFile") ?: "")
+        MessageTypes.REVEAL_SYMBOL -> {
+            val symbol = o.get("symbol") as? JsonObject
+            if (symbol == null) UnknownMessage(type) else RevealSymbol(o.str("projectFile"), decodeSymbol(symbol))
+        }
+        MessageTypes.DIAGNOSTICS -> Diagnostics(o.objects("bindingDiagnostics").map(::decodeBindingDiagnostic))
         else -> UnknownMessage(type)
+    }
+
+    private fun encodeSymbol(s: Symbol) = JsonObject().apply {
+        addProperty("typeName", s.typeName)
+        putIfNotNull("assemblyName", s.assemblyName)
+        putIfNotNull("memberName", s.memberName)
+        putIfNotNull("sourceMemberName", s.sourceMemberName)
+        putIfNotNull("sourceMemberKind", s.sourceMemberKind)
+    }
+
+    private fun decodeSymbol(o: JsonObject) = Symbol(
+        typeName = o.str("typeName") ?: "",
+        assemblyName = o.str("assemblyName"),
+        memberName = o.str("memberName"),
+        sourceMemberName = o.str("sourceMemberName"),
+        sourceMemberKind = o.str("sourceMemberKind"),
+    )
+
+    private fun encodeBindingDiagnostic(d: BindingDiagnostic) = JsonObject().apply {
+        addProperty("code", d.code)
+        addProperty("severity", d.severity)
+        addProperty("message", d.message)
+        add("sourceRange", JsonObject().apply {
+            addProperty("start", d.start)
+            addProperty("end", d.end)
+        })
+    }
+
+    private fun decodeBindingDiagnostic(o: JsonObject): BindingDiagnostic {
+        val range = o.get("sourceRange") as? JsonObject
+        return BindingDiagnostic(
+            code = o.str("code") ?: "",
+            severity = o.str("severity") ?: "",
+            message = o.str("message") ?: "",
+            start = range?.int("start") ?: 0,
+            end = range?.int("end") ?: 0,
+        )
     }
 
     private fun encodeToolboxItem(item: ToolboxItem) = JsonObject().apply {
@@ -393,7 +488,7 @@ object Protocol {
         valueType = o.str("valueType") ?: "System.String",
         category = o.str("category") ?: "",
         isReadOnly = o.bool("isReadOnly"),
-        enumValues = (o.get("enumValues") as? JsonArray)?.mapNotNull { it.asStringOrNull() },
+        enumValues = o.strings("enumValues"),
         isSet = if (o.has("isSet") && !o.get("isSet").isJsonNull) o.bool("isSet") else null,
         defaultValue = o.str("defaultValue"),
     )
@@ -456,6 +551,9 @@ object Protocol {
         val p = get(key)?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive ?: return false
         return if (p.isBoolean) p.asBoolean else p.asString.equals("true", ignoreCase = true)
     }
+
+    private fun JsonObject.strings(key: String): List<String>? =
+        (get(key) as? JsonArray)?.mapNotNull { it.asStringOrNull() }
 
     private fun JsonObject.objects(key: String): List<JsonObject> =
         (get(key) as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()

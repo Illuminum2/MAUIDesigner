@@ -124,6 +124,23 @@ object ManifestCli {
         return HostResult(executable, usesProjectPackages, null)
     }
 
+    /**
+     * `dotnet build <project>`: the fallback for `designer.requestBuild` when Rider's own build
+     * cannot build the project. Returns null on success, else why it failed.
+     */
+    fun dotnetBuild(
+        dotnet: Path,
+        project: Path,
+        timeoutSeconds: Long = 30 * 60,
+        isCancelled: () -> Boolean = { false },
+    ): String? = when (val outcome = exec(listOf(dotnet.toString(), "build", project.toString(), "-nologo"), timeoutSeconds, isCancelled)) {
+        is Outcome.Failed -> "dotnet build ${outcome.reason}"
+        is Outcome.Exited -> if (outcome.exitCode == 0) null else {
+            val error = outcome.stdout.lineSequence().map { it.trim() }.firstOrNull { it.contains(": error ") }
+            "dotnet build failed with exit code ${outcome.exitCode}" + if (error == null) "." else ": $error"
+        }
+    }
+
     private sealed interface Outcome {
         data class Exited(val exitCode: Int, val stdout: String, val stderr: String) : Outcome {
             fun errorText(): String =

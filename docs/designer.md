@@ -125,7 +125,11 @@ The script is the socket server. It starts the designer, then:
    with no problems, taps unbind and checks the text, undoes, and checks the template
    quick fix. It also checks the item template's hierarchy rows, edits a template `Label`'s
    binding path, taps that `Label` in the canvas sample, and binds a template `Button` to
-   the page ViewModel's `DeleteCommand`, checking the exact text each time. The taps claim the agent's mutation lease as writer `fake_host`; if another
+   the page ViewModel's `DeleteCommand`, checking the exact text each time. It declares the
+   `requestBuild`, `revealSymbol` and `diagnostics` features and checks Go to, an `Entry`'s
+   "Other type…" `x:DataType`, the template `Button`'s `CommandParameter` row,
+   `designer.diagnostics`, and Build (it touches a C# file's time, restored afterwards, and
+   answers a failed `project.built`). The taps claim the agent's mutation lease as writer `fake_host`; if another
    DevFlow session holds it, the edits are skipped.
 6. Optionally loads project controls: a Windows-targeted manifest must produce
    `designer.error`; the Mac one must add `FixtureControl`, which it then inserts. With

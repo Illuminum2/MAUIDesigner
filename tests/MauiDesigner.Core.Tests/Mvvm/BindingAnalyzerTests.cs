@@ -117,6 +117,30 @@ public sealed class BindingAnalyzerTests
     }
 
     [Fact]
+    public void Relative_source_bindings_are_compiled_from_maui_11_on()
+    {
+        string xaml = Page("""
+            <CollectionView ItemsSource="{Binding Products}">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="models:Product">
+                        <Button Command="{Binding RemoveCommand, Source={RelativeSource AncestorType={x:Type vm:MainViewModel}}}" />
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+            """);
+
+        BindingDiagnostic maui10 = Assert.Single(new BindingAnalyzer(_types).Analyze(xaml).Diagnostics);
+        BindingAnalysis maui11 = new BindingAnalyzer(_types, rules: BindingRules.Maui11).Analyze(xaml);
+
+        Assert.Equal(BindingDiagnosticSeverity.Warning, maui10.Severity);
+        Assert.Equal(BindingDiagnosticSeverity.Error, Assert.Single(maui11.Diagnostics).Severity);
+        Assert.True(maui11.Sites.Single(site => site.PropertyName == "Command").Scope.IsCompiled);
+        Assert.Equal(BindingRules.Maui10, BindingRules.For(new Version(10, 0, 0, 0)));
+        Assert.Equal(BindingRules.Maui11, BindingRules.For(new Version(11, 0, 0, 0)));
+        Assert.Equal(BindingRules.Maui11, BindingRules.For(null));
+    }
+
+    [Fact]
     public void A_null_data_type_and_unknown_sources_are_not_checked()
     {
         BindingAnalysis analysis = Analyze(Page("""

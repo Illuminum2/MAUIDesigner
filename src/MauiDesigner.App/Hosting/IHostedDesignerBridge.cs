@@ -28,7 +28,28 @@ public interface IHostedDesignerBridge : IDocumentSync, IDisposable
     /// <summary>The host said where the document's project is built (<c>project.info</c>).</summary>
     event EventHandler<DesignerProjectInfo>? ProjectInfoReceived;
 
+    /// <summary>The <see cref="HostFeatures"/> of the latest <c>host.ready</c>; empty standalone or before it.</summary>
+    IReadOnlyCollection<string> HostFeatures { get; }
+
+    /// <summary>The host said hello (<c>host.ready</c>), with its <see cref="HostFeatures"/>.</summary>
+    event EventHandler? HostReady;
+
+    /// <summary>A build of the project finished (<c>project.built</c>).</summary>
+    event EventHandler<HostedBuildResult>? ProjectBuilt;
+
     void Start();
+
+    /// <summary>Asks the host to build <paramref name="projectFile"/> (<c>designer.requestBuild</c>).</summary>
+    void SendRequestBuild(string projectFile);
+
+    /// <summary>Asks the host to show a ViewModel type or member in the source (<c>designer.revealSymbol</c>).</summary>
+    void SendRevealSymbol(string? projectFile, DesignerSymbol symbol);
+
+    /// <summary>
+    /// The document's binding problems (<c>designer.diagnostics</c>), sent to a host with the
+    /// <c>diagnostics</c> feature when they differ from the last ones sent, and again after each handshake.
+    /// </summary>
+    void SendDiagnostics(IReadOnlyList<DesignerBindingDiagnostic> diagnostics);
 
     void SendTextInputFocusChanged(bool textInputFocused);
 

@@ -21,6 +21,7 @@ namespace MauiDesigner.Host.Protocol
         public const string DocumentApplied = "document.applied";
         public const string HostActivate = "host.activate";
         public const string ProjectInfo = "project.info";
+        public const string ProjectBuilt = "project.built";
 
         // Designer -> host
         public const string DesignerReady = "designer.ready";
@@ -33,6 +34,26 @@ namespace MauiDesigner.Host.Protocol
         public const string DesignerSelectionChanged = "designer.selectionChanged";
         public const string DesignerHierarchyChanged = "designer.hierarchyChanged";
         public const string DesignerRevealSource = "designer.revealSource";
+        public const string DesignerRequestBuild = "designer.requestBuild";
+        public const string DesignerRevealSymbol = "designer.revealSymbol";
+        public const string DesignerDiagnostics = "designer.diagnostics";
+    }
+
+    /// <summary>
+    /// The optional designer requests a host handles, listed in <c>host.ready</c>'s
+    /// <c>features</c> (docs/PROTOCOL.md section 8). The designer offers what they do only
+    /// to hosts that list them, and sends <c>designer.diagnostics</c> only to those that ask.
+    /// </summary>
+    public static class HostFeatures
+    {
+        /// <summary>The host builds the project on <c>designer.requestBuild</c> and answers <c>project.built</c>.</summary>
+        public const string RequestBuild = "requestBuild";
+
+        /// <summary>The host navigates to ViewModel symbols on <c>designer.revealSymbol</c>.</summary>
+        public const string RevealSymbol = "revealSymbol";
+
+        /// <summary>The host wants the document's binding problems as <c>designer.diagnostics</c>.</summary>
+        public const string Diagnostics = "diagnostics";
     }
 
     /// <summary>The <c>host.command</c> names a designer understands (docs/PROTOCOL.md section 3).</summary>
@@ -202,6 +223,140 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("referencePaths")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string>? ReferencePaths { get; set; }
+
+        /// <summary>In <c>host.ready</c>: the <see cref="HostFeatures"/> the host supports.</summary>
+        [JsonPropertyName("features")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? Features { get; set; }
+
+        /// <summary>In <c>project.built</c>: whether the build succeeded.</summary>
+        [JsonPropertyName("succeeded")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Succeeded { get; set; }
+
+        /// <summary>In <c>designer.revealSymbol</c>: the ViewModel type or member to show.</summary>
+        [JsonPropertyName("symbol")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DesignerSymbol? Symbol { get; set; }
+
+        /// <summary>In <c>designer.diagnostics</c>: every binding problem of the document; empty clears them.</summary>
+        [JsonPropertyName("bindingDiagnostics")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<DesignerBindingDiagnostic>? BindingDiagnostics { get; set; }
+    }
+
+    /// <summary>
+    /// A ViewModel type or member to show in the source (<c>designer.revealSymbol</c>). A host
+    /// navigates to the first of <see cref="SourceMemberName"/>, <see cref="MemberName"/> and the
+    /// type itself that it finds.
+    /// </summary>
+    public sealed class DesignerSymbol
+    {
+        /// <summary>
+        /// The metadata name of the type that declares the member: <c>Namespace.Outer+Inner</c>,
+        /// a generic type with its arity (<c>Namespace.Box`1</c>).
+        /// </summary>
+        [JsonPropertyName("typeName")]
+        public string TypeName { get; set; } = string.Empty;
+
+        /// <summary>The simple name of the assembly that declares the type.</summary>
+        [JsonPropertyName("assemblyName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? AssemblyName { get; set; }
+
+        /// <summary>The member as bindings name it, such as <c>SaveCommand</c>; none for the type itself.</summary>
+        [JsonPropertyName("memberName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? MemberName { get; set; }
+
+        /// <summary>
+        /// For a member a source generator wrote (CommunityToolkit.Mvvm), the declaration it is
+        /// generated from: the <c>[ObservableProperty]</c> field or property, or the
+        /// <c>[RelayCommand]</c> method.
+        /// </summary>
+        [JsonPropertyName("sourceMemberName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SourceMemberName { get; set; }
+
+        /// <summary>A <see cref="SymbolKinds"/> value: <c>field</c>, <c>property</c> or <c>method</c>.</summary>
+        [JsonPropertyName("sourceMemberKind")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SourceMemberKind { get; set; }
+    }
+
+    /// <summary>The values of <see cref="DesignerSymbol.SourceMemberKind"/>.</summary>
+    public static class SymbolKinds
+    {
+        public const string Field = "field";
+        public const string Property = "property";
+        public const string Method = "method";
+    }
+
+    /// <summary>How a host finds a <see cref="DesignerSymbol"/> in C# source.</summary>
+    public static class DesignerSymbols
+    {
+        /// <summary>
+        /// The type's name as C# source writes it: <c>Namespace.Outer.Inner</c> for
+        /// <c>Namespace.Outer+Inner</c>, without the generic arity (<c>Namespace.Box</c> for <c>Namespace.Box`1</c>).
+        /// </summary>
+        public static string SourceTypeName(string typeName)
+        {
+            if (typeName is null)
+            {
+                throw new ArgumentNullException(nameof(typeName));
+            }
+
+            var parts = typeName.Split('+');
+            for (int index = 0; index < parts.Length; index++)
+            {
+                int tick = parts[index].IndexOf('`');
+                if (tick >= 0)
+                {
+                    parts[index] = parts[index].Substring(0, tick);
+                }
+            }
+
+            return string.Join(".", parts);
+        }
+
+        /// <summary>The member names to look for, in order: the source member, then the member itself.</summary>
+        public static IReadOnlyList<string> MemberCandidates(DesignerSymbol symbol)
+        {
+            if (symbol is null)
+            {
+                throw new ArgumentNullException(nameof(symbol));
+            }
+
+            var names = new List<string>();
+            foreach (string? name in new[] { symbol.SourceMemberName, symbol.MemberName })
+            {
+                if (!string.IsNullOrWhiteSpace(name) && !names.Contains(name!))
+                {
+                    names.Add(name!);
+                }
+            }
+
+            return names;
+        }
+    }
+
+    /// <summary>A binding problem of the document (<c>designer.diagnostics</c>).</summary>
+    public sealed class DesignerBindingDiagnostic
+    {
+        /// <summary>The designer's code, such as <c>UnknownMember</c> or <c>TypeMismatch</c> (docs/mvvm.md section 7).</summary>
+        [JsonPropertyName("code")]
+        public string Code { get; set; } = string.Empty;
+
+        /// <summary><c>error</c>, <c>warning</c> or <c>info</c>.</summary>
+        [JsonPropertyName("severity")]
+        public string Severity { get; set; } = string.Empty;
+
+        [JsonPropertyName("message")]
+        public string Message { get; set; } = string.Empty;
+
+        /// <summary>The text to mark, in the offsets of <c>designer.revealSource</c>.</summary>
+        [JsonPropertyName("sourceRange")]
+        public DesignerSourceRange SourceRange { get; set; } = new DesignerSourceRange();
     }
 
     /// <summary>
@@ -242,8 +397,14 @@ namespace MauiDesigner.Host.Protocol
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
         };
 
-        public static string HostReady(string host, string? fileName = null) =>
-            Serialize(new DesignerMessage { Type = MessageTypes.HostReady, Host = host, FileName = fileName });
+        public static string HostReady(string host, string? fileName = null, IReadOnlyList<string>? features = null) =>
+            Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.HostReady,
+                Host = host,
+                FileName = fileName,
+                Features = features is null ? null : new List<string>(features)
+            });
 
         public static string DocumentLoad(string xaml, string? fileName = null) =>
             Serialize(new DesignerMessage { Type = MessageTypes.DocumentLoad, Xaml = xaml, FileName = fileName });
@@ -269,6 +430,15 @@ namespace MauiDesigner.Host.Protocol
                 AssemblyPath = project.AssemblyPath,
                 TargetFramework = project.TargetFramework,
                 ReferencePaths = project.ReferencePaths
+            });
+
+        public static string ProjectBuilt(string projectFile, bool succeeded, string? message = null) =>
+            Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.ProjectBuilt,
+                ProjectFile = projectFile,
+                Succeeded = succeeded,
+                Message = message
             });
 
         public static string HostClose(string requestId) =>

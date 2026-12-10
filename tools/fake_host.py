@@ -44,6 +44,8 @@ DEVFLOW_FILL_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/actions/fill"
 DEVFLOW_ELEMENTS_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/elements/"
 DEVFLOW_LEASE_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/agent/lease"
 DEVFLOW_WRITER = "fake_host"
+# Optional host features (docs/PROTOCOL.md section 8); the --project checks answer and check them.
+HOST_FEATURES = ["requestBuild", "revealSymbol", "diagnostics"]
 
 
 class CheckFailed(Exception):
@@ -166,7 +168,7 @@ def handshake(server, xaml, file_name, timeout, project=None):
     connection = Connection(sock)
     connection.expect(of_type("designer.ready"), "designer.ready", timeout)
     connection.expect(of_type("manifests.request"), "manifests.request", timeout)
-    connection.send({"type": "host.ready", "host": "fake-host", "fileName": file_name})
+    connection.send({"type": "host.ready", "host": "fake-host", "fileName": file_name, "features": HOST_FEATURES})
     connection.send({"type": "document.load", "xaml": xaml, "fileName": file_name})
     if project:
         connection.send({"type": "project.info", "projectFile": project})
@@ -460,7 +462,7 @@ def bindings_texts(tree):
     return texts(section) if section else []
 
 
-def check_bindings(connection, text, file_name):
+def check_bindings(connection, text, file_name, project=None):
     """Bindings against the project's build (docs/mvvm.md): the inspector resolves them,
     unbinding writes a text edit, and the template quick fix sets x:DataType. Needs a page
     with an <Entry Text="{Binding ...}"> and an item template with x:DataType, such as
@@ -486,8 +488,11 @@ def check_bindings(connection, text, file_name):
     check(problems is not None and not problems.get("isVisible"), "the status bar reports no binding problems")
 
     try:
+        check_reveal_symbol(connection, project)
+        check_element_data_type(connection, text, entry)
         check_binding_edits(connection, text, file_name, entry, binding, template)
         check_template_edits(connection, text, file_name)
+        check_build_request(connection, text, project)
     finally:
         devflow_lease("release")
 
@@ -597,7 +602,30 @@ def check_parent_command(connection, text, file_name, label):
         and any(f"{viewmodel.group(2)}, the page's ViewModel" in t for t in bindings_texts(tree)),
         "the Command row to show the parent ViewModel's command")
     check(True, f"the Command row shows {choice} as bound")
+    check_command_parameter(connection, expected)
     connection.send({"type": "document.load", "xaml": text, "fileName": file_name})
+
+
+def check_command_parameter(connection, text):
+    """The CommandParameter row of a template Button bound with the item: "—" removes it and
+    {Binding .} writes it back."""
+    parameter = "bindings-parameter-CommandParameter"
+    wait_for_tree(lambda tree: str((find_element(tree, parameter) or {}).get("value", "")).startswith("{Binding .}"),
+                  "the CommandParameter row to show {Binding .}", 10)
+    check(True, "the CommandParameter row shows the item, {Binding .}")
+    if not devflow_set_property(parameter, "SelectedIndex", "0"):
+        print("  skip: another DevFlow session holds the mutation lease, so CommandParameter is not changed")
+        return
+    button = text.find('<Button Text="{Binding Name}"')
+    removed = text[:button] + text[button:].replace(' CommandParameter="{Binding .}"', "", 1)
+    cleared = expect_document_change(connection, "choosing — removed CommandParameter", lambda xaml: xaml == removed)
+    connection.send({"type": "document.applied", "revision": cleared["revision"]})
+    wait_for_tree(lambda tree: (find_element(tree, parameter) or {}).get("value") == "—",
+                  "the CommandParameter row to show —", 10)
+    check(devflow_set_property(parameter, "SelectedIndex", "1"), "{Binding .} was chosen for CommandParameter")
+    rebound = expect_document_change(connection, "choosing {Binding .} wrote CommandParameter back",
+                                     lambda xaml: xaml == text)
+    connection.send({"type": "document.applied", "revision": rebound["revision"]})
 
 
 def check_binding_edits(connection, text, file_name, entry, binding, template):
@@ -624,6 +652,13 @@ def check_binding_edits(connection, text, file_name, entry, binding, template):
         lambda tree: (find_element(tree, "status-binding-problems") or {}).get("isVisible"),
         "the status bar to report the template without x:DataType")
     check(True, "the status bar reports the template without x:DataType")
+    diagnostics = connection.expect(
+        lambda m: m.get("type") == "designer.diagnostics"
+        and any(d["code"] == "TemplateWithoutDataType" for d in m["bindingDiagnostics"]),
+        "designer.diagnostics with the template without x:DataType", 10)
+    problem = next(d for d in diagnostics["bindingDiagnostics"] if d["code"] == "TemplateWithoutDataType")
+    check(untyped.startswith("<DataTemplate", problem["sourceRange"]["start"]),
+          f"designer.diagnostics points at the template ({problem['severity']}: {problem['message']})")
     connection.send({"type": "host.command", "command": "selectAt", "offset": untyped.find("<DataTemplate") + 3})
     connection.expect(
         lambda m: m.get("type") == "designer.selectionChanged"
@@ -642,6 +677,78 @@ def check_binding_edits(connection, text, file_name, entry, binding, template):
         lambda tree: not (find_element(tree, "status-binding-problems") or {}).get("isVisible", True),
         "the binding problem to go away")
     check(True, "the binding problem is gone once the template has its x:DataType again")
+    connection.expect(lambda m: m.get("type") == "designer.diagnostics" and not m["bindingDiagnostics"],
+                      "designer.diagnostics without problems", 10)
+    check(True, "designer.diagnostics clears the template's problem")
+
+
+def check_reveal_symbol(connection, project):
+    """Go to (designer.revealSymbol): the Entry's Text binding names the [ObservableProperty]
+    field that generates its property, and the data context names the ViewModel type."""
+    if not devflow_tap("bindings-reveal-Text"):
+        print("  skip: another DevFlow session holds the mutation lease, so Go to is not tapped")
+        return
+    revealed = connection.expect(of_type("designer.revealSymbol"), "designer.revealSymbol for the Text binding", 10)
+    symbol = revealed["symbol"]
+    check(os.path.basename(revealed.get("projectFile") or "") == os.path.basename(project)
+          and symbol["typeName"].endswith("ViewModel") and symbol.get("memberName")
+          and symbol.get("sourceMemberName", "").lstrip("_").lower() == symbol["memberName"].lower()
+          and symbol.get("sourceMemberKind") == "field",
+          f"Go to on the Text binding names the field that generates it ({symbol})")
+    check(devflow_tap("bindings-reveal-context"), "Go to on the data context was tapped")
+    context = connection.expect(of_type("designer.revealSymbol"), "designer.revealSymbol for the data context", 10)
+    check(context["symbol"]["typeName"] == symbol["typeName"] and not context["symbol"].get("memberName"),
+          "Go to on the data context names the ViewModel type")
+
+
+def check_element_data_type(connection, text, entry):
+    """An element's own x:DataType: "Other type…" lists the build's other types, choosing one
+    writes x:DataType on the element, and undo takes it out again."""
+    wait_for_tree(lambda tree: find_element(tree, "bindings-element-data-type"), "the Entry's x:DataType picker")
+    # The picker offers "None (inherit)", the ViewModels (the sample has one), then "Other type…".
+    if not devflow_set_property("bindings-element-data-type", "SelectedIndex", "2"):
+        print("  skip: another DevFlow session holds the mutation lease, so no x:DataType is chosen")
+        return
+    wait_for_tree(lambda tree: find_element(tree, "bindings-other-type-filter"), "the Other type list", 30)
+    check(devflow_fill("bindings-other-type-filter", "Prod"), "the Other type list took a filter")
+    wait_for_tree(lambda tree: find_element(tree, "bindings-other-type-Product"), "the Other type list to offer Product")
+    check(devflow_tap("bindings-other-type-Product"), "Product was chosen in the Other type list")
+    typed = expect_document_change(
+        connection, "choosing Product wrote x:DataType on the Entry",
+        lambda xaml: 'x:DataType="models:Product"' in xaml[entry:xaml.find("/>", entry)])
+    connection.send({"type": "document.applied", "revision": typed["revision"]})
+    connection.send({"type": "host.command", "command": "undo"})
+    undone = expect_document_change(connection, "undo took the Entry's x:DataType out again", lambda xaml: xaml == text)
+    connection.send({"type": "document.applied", "revision": undone["revision"]})
+
+
+def check_build_request(connection, text, project):
+    """Build to refresh: a C# source newer than the build shows the stale note with Build, which
+    sends designer.requestBuild; a failed project.built shows its message."""
+    directory = os.path.dirname(project)
+    sources = [os.path.join(root, name) for root, folders, names in os.walk(directory)
+               if not any(part in ("bin", "obj") for part in os.path.relpath(root, directory).split(os.sep))
+               for name in names if name.endswith(".cs")]
+    check(sources, "the project has C# sources")
+    times = os.stat(sources[0])
+    try:
+        os.utime(sources[0])
+        connection.send({"type": "host.command", "command": "selectAt", "offset": text.find("<Entry") + 3})
+        wait_for_tree(lambda tree: find_element(tree, "bindings-build"), "the stale note's Build button", 30)
+        check(True, "a C# source newer than the build shows Build next to the stale note")
+        if not devflow_tap("bindings-build"):
+            print("  skip: another DevFlow session holds the mutation lease, so Build is not tapped")
+            return
+        request = connection.expect(of_type("designer.requestBuild"), "designer.requestBuild", 10)
+        check(os.path.basename(request.get("projectFile") or "") == os.path.basename(project),
+              "Build sends designer.requestBuild for the project")
+        failure = "fake_host does not build"
+        connection.send({"type": "project.built", "projectFile": request["projectFile"], "succeeded": False,
+                         "message": failure})
+        wait_for_tree(lambda tree: failure in bindings_texts(tree), "the failed build's message", 10)
+        check(True, "a failed project.built shows its message in the Bindings section")
+    finally:
+        os.utime(sources[0], ns=(times.st_atime_ns, times.st_mtime_ns))
 
 
 def check_command_errors(connection):
@@ -1026,7 +1133,7 @@ def run(args):
         check_command_errors(connection)
 
         if args.project:
-            check_bindings(connection, undone["xaml"], xaml_path)
+            check_bindings(connection, undone["xaml"], xaml_path, project)
 
         if args.fixture_dir:
             check_project_controls(connection, args.fixture_dir, args.project_host)

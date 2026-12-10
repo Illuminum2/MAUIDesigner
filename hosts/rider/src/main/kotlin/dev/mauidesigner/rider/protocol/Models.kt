@@ -128,3 +128,47 @@ object ToolboxCategories {
         else -> 4
     }
 }
+
+/**
+ * A ViewModel type or member to show in the source (`designer.revealSymbol`). A host navigates
+ * to the first of [sourceMemberName], [memberName] and the type itself that it finds.
+ */
+data class Symbol(
+    /** Metadata name of the declaring type: `Namespace.Outer+Inner`, generic types with their arity (``Namespace.Box`1``). */
+    val typeName: String,
+    val assemblyName: String? = null,
+    /** The member as bindings name it (`SaveCommand`); none for the type itself. */
+    val memberName: String? = null,
+    /** For a CommunityToolkit.Mvvm generated member, the `[ObservableProperty]` field or property or `[RelayCommand]` method. */
+    val sourceMemberName: String? = null,
+    /** A [SymbolKinds] value. */
+    val sourceMemberKind: String? = null,
+)
+
+object SymbolKinds {
+    const val FIELD = "field"
+    const val PROPERTY = "property"
+    const val METHOD = "method"
+}
+
+/** How a host finds a [Symbol] in C# source; same rules as `DesignerSymbols` in src/MauiDesigner.Host. */
+object DesignerSymbols {
+    /** The type's name as C# source writes it: `Ns.Outer.Inner` for `Ns.Outer+Inner`, `Ns.Box` for ``Ns.Box`1``. */
+    fun sourceTypeName(typeName: String): String =
+        typeName.split('+').joinToString(".") { it.substringBefore('`') }
+
+    /** The member names to look for, in order: the source member, then the member itself. */
+    fun memberCandidates(symbol: Symbol): List<String> =
+        listOfNotNull(symbol.sourceMemberName, symbol.memberName).filter { it.isNotBlank() }.distinct()
+}
+
+/** A binding problem of the document (`designer.diagnostics`), at `[start, end)` of the text the designer last had. */
+data class BindingDiagnostic(
+    /** The designer's code, such as `UnknownMember` or `TypeMismatch` (docs/mvvm.md section 7). */
+    val code: String,
+    /** `error`, `warning` or `info`. */
+    val severity: String,
+    val message: String,
+    val start: Int,
+    val end: Int,
+)

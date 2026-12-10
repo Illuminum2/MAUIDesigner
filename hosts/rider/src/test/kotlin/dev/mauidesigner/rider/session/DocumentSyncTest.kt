@@ -3,6 +3,7 @@ package dev.mauidesigner.rider.session
 
 import dev.mauidesigner.rider.protocol.DocumentApplied
 import dev.mauidesigner.rider.protocol.DocumentLoad
+import dev.mauidesigner.rider.protocol.HostFeatures
 import dev.mauidesigner.rider.protocol.HostReady
 import dev.mauidesigner.rider.protocol.Message
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -14,7 +15,8 @@ import org.junit.jupiter.api.Test
 
 class DocumentSyncTest {
     private val sent = mutableListOf<Message>()
-    private val sync = DocumentSync("rider") { sent += it }
+    private val features = listOf(HostFeatures.REQUEST_BUILD, HostFeatures.REVEAL_SYMBOL, HostFeatures.DIAGNOSTICS)
+    private val sync = DocumentSync("rider", features) { sent += it }
     private var documentText = "<A/>"
     private val writer: (String) -> Unit = { text ->
         documentText = text
@@ -25,13 +27,13 @@ class DocumentSyncTest {
     @BeforeEach
     fun connect() {
         sync.onDesignerReady(documentText, "/f.xaml")
-        assertEquals(listOf(HostReady("rider", "/f.xaml"), DocumentLoad("<A/>", "/f.xaml")), sent)
+        assertEquals(listOf(HostReady("rider", "/f.xaml", features), DocumentLoad("<A/>", "/f.xaml")), sent)
         sent.clear()
     }
 
     @Test
     fun `nothing is sent before the designer is ready`() {
-        val fresh = DocumentSync("rider") { sent += it }
+        val fresh = DocumentSync("rider", features) { sent += it }
         fresh.openDocument("<B/>", "/f.xaml")
         assertTrue(sent.isEmpty())
         assertEquals("<B/>", fresh.currentXaml)
@@ -113,7 +115,7 @@ class DocumentSyncTest {
         sync.flushHostEdit("<Offline/>")
         assertTrue(sent.isEmpty())
         sync.onDesignerReady("<Offline/>", "/f.xaml")
-        assertEquals(listOf(HostReady("rider", "/f.xaml"), DocumentLoad("<Offline/>", "/f.xaml")), sent)
+        assertEquals(listOf(HostReady("rider", "/f.xaml", features), DocumentLoad("<Offline/>", "/f.xaml")), sent)
     }
 
     @Test

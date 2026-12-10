@@ -72,10 +72,14 @@
     <Compile Include="Editor\NativeDesignerHost.cs" />
     <Compile Include="Editor\NativeDesignerLocator.cs" />
     <Compile Include="Editor\SourceNavigation.cs" />
+    <Compile Include="Editor\SymbolNavigation.cs" />
+    <Compile Include="Editor\BindingProblemList.cs" />
     <Compile Include="Editor\DesignerPane.cs" />
     <Compile Include="Editor\VisualStudioDesignerSelectionProxy.cs" />
     <Compile Include="Hierarchy\DesignerHierarchyToolWindow.cs" />
     <Compile Include="MauiDesignerPackage.cs" />
+    <Compile Include="Options\GeneralOptionsPage.cs" />
+    <Compile Include="Projects\ProjectBuild.cs" />
     <Compile Include="Projects\ProjectManifestProvider.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
