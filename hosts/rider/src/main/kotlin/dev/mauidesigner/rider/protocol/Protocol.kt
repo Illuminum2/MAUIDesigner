@@ -17,6 +17,7 @@ object MessageTypes {
     const val HOST_COMMAND = "host.command"
     const val HOST_CLOSE = "host.close"
     const val HOST_ACTIVATE = "host.activate"
+    const val PROJECT_INFO = "project.info"
 
     // Designer -> host
     const val DESIGNER_READY = "designer.ready"
@@ -73,6 +74,19 @@ data object HostActivate : Message {
     override val type get() = MessageTypes.HOST_ACTIVATE
 }
 
+/**
+ * Where the document's project is built, so the designer can read its ViewModels. Only
+ * [projectFile] is required: without [assemblyPath] the designer looks under the project's `obj/`.
+ */
+data class ProjectInfo(
+    val projectFile: String,
+    val assemblyPath: String? = null,
+    val targetFramework: String? = null,
+    val referencePaths: List<String>? = null,
+) : Message {
+    override val type get() = MessageTypes.PROJECT_INFO
+}
+
 // ---- Designer -> host -------------------------------------------------------
 
 data object DesignerReady : Message {
@@ -99,7 +113,8 @@ data class SelectionChanged(val selection: SelectionSnapshot) : Message {
     override val type get() = MessageTypes.SELECTION_CHANGED
 }
 
-data class HierarchyChanged(val items: List<HierarchyItem>) : Message {
+/** [wrapContainers]: the containers Wrap In offers for an item with `canWrap`. */
+data class HierarchyChanged(val items: List<HierarchyItem>, val wrapContainers: List<WrapContainer> = emptyList()) : Message {
     override val type get() = MessageTypes.HIERARCHY_CHANGED
 }
 
@@ -107,7 +122,8 @@ data class DesignerClosed(val requestId: String?, val xaml: String?) : Message {
     override val type get() = MessageTypes.DESIGNER_CLOSED
 }
 
-data class DesignerError(val message: String) : Message {
+/** [command]: the `host.command` that failed, if the error is a failed command rather than a document problem. */
+data class DesignerError(val message: String, val command: String? = null) : Message {
     override val type get() = MessageTypes.DESIGNER_ERROR
 }
 
@@ -153,6 +169,12 @@ object Commands {
     const val INSERT_COLUMN_AFTER = "insertColumnAfter"
     const val DELETE_ROW = "deleteRow"
     const val DELETE_COLUMN = "deleteColumn"
+    const val SELECT_PARENT = "selectParent"
+    const val SELECT_FIRST_CHILD = "selectFirstChild"
+    const val SELECT_NEXT_SIBLING = "selectNextSibling"
+    const val SELECT_PREVIOUS_SIBLING = "selectPreviousSibling"
+    const val BRING_TO_FRONT = "bringToFront"
+    const val SEND_TO_BACK = "sendToBack"
 }
 
 /**
@@ -187,6 +209,12 @@ object Protocol {
                 message.offset?.let { o.addProperty("offset", it) }
             }
             is HostClose -> o.addProperty("requestId", message.requestId)
+            is ProjectInfo -> {
+                o.addProperty("projectFile", message.projectFile)
+                o.putIfNotNull("assemblyPath", message.assemblyPath)
+                o.putIfNotNull("targetFramework", message.targetFramework)
+                message.referencePaths?.let { paths -> o.add("referencePaths", JsonArray().apply { paths.forEach(::add) }) }
+            }
             HostActivate, DesignerReady, ManifestsRequest -> Unit
             is DocumentChanged -> {
                 o.putIfNotNull("xaml", message.xaml)
@@ -197,14 +225,18 @@ object Protocol {
                 message.items.forEach { add(encodeToolboxItem(it)) }
             })
             is SelectionChanged -> o.add("selection", encodeSelection(message.selection))
-            is HierarchyChanged -> o.add("hierarchyItems", JsonArray().apply {
-                message.items.forEach { add(encodeHierarchyItem(it)) }
-            })
+            is HierarchyChanged -> {
+                o.add("hierarchyItems", JsonArray().apply { message.items.forEach { add(encodeHierarchyItem(it)) } })
+                o.add("wrapContainers", encodeWrapContainers(message.wrapContainers))
+            }
             is DesignerClosed -> {
                 o.putIfNotNull("requestId", message.requestId)
                 o.putIfNotNull("xaml", message.xaml)
             }
-            is DesignerError -> o.addProperty("message", message.message)
+            is DesignerError -> {
+                o.addProperty("message", message.message)
+                o.putIfNotNull("command", message.command)
+            }
             is RevealSource -> o.add("sourceRange", JsonObject().apply {
                 addProperty("start", message.start)
                 addProperty("end", message.end)
@@ -251,6 +283,12 @@ object Protocol {
         )
         MessageTypes.HOST_CLOSE -> HostClose(o.str("requestId") ?: "")
         MessageTypes.HOST_ACTIVATE -> HostActivate
+        MessageTypes.PROJECT_INFO -> ProjectInfo(
+            projectFile = o.str("projectFile") ?: "",
+            assemblyPath = o.str("assemblyPath"),
+            targetFramework = o.str("targetFramework"),
+            referencePaths = (o.get("referencePaths") as? JsonArray)?.mapNotNull { it.asStringOrNull() },
+        )
         MessageTypes.DESIGNER_READY -> DesignerReady
         MessageTypes.MANIFESTS_REQUEST -> ManifestsRequest
         MessageTypes.DOCUMENT_CHANGED -> DocumentChanged(o.str("xaml"), o.long("revision"))
@@ -260,9 +298,12 @@ object Protocol {
             val selection = o.get("selection") as? JsonObject
             if (selection == null) UnknownMessage(type) else SelectionChanged(decodeSelection(selection))
         }
-        MessageTypes.HIERARCHY_CHANGED -> HierarchyChanged(o.objects("hierarchyItems").map(::decodeHierarchyItem))
+        MessageTypes.HIERARCHY_CHANGED -> HierarchyChanged(
+            o.objects("hierarchyItems").map(::decodeHierarchyItem),
+            decodeWrapContainers(o),
+        )
         MessageTypes.DESIGNER_CLOSED -> DesignerClosed(o.str("requestId"), o.str("xaml"))
-        MessageTypes.DESIGNER_ERROR -> DesignerError(o.str("message") ?: "Unknown designer error")
+        MessageTypes.DESIGNER_ERROR -> DesignerError(o.str("message") ?: "Unknown designer error", o.str("command"))
         MessageTypes.REVEAL_SOURCE -> {
             val range = o.get("sourceRange") as? JsonObject
             if (range == null) UnknownMessage(type) else RevealSource(range.int("start"), range.int("end"))
@@ -295,14 +336,7 @@ object Protocol {
         addProperty("canDuplicate", s.canDuplicate)
         addProperty("canDelete", s.canDelete)
         addProperty("canUnwrap", s.canUnwrap)
-        add("wrapContainers", JsonArray().apply {
-            s.wrapContainers.forEach { container ->
-                add(JsonObject().apply {
-                    addProperty("controlType", container.controlType)
-                    addProperty("displayName", container.displayName)
-                })
-            }
-        })
+        add("wrapContainers", encodeWrapContainers(s.wrapContainers))
         addProperty("canEditGridRows", s.canEditGridRows)
         addProperty("canEditGridColumns", s.canEditGridColumns)
         addProperty("canDeleteGridRow", s.canDeleteGridRow)
@@ -322,14 +356,25 @@ object Protocol {
         canDuplicate = o.bool("canDuplicate"),
         canDelete = o.bool("canDelete"),
         canUnwrap = o.bool("canUnwrap"),
-        wrapContainers = o.objects("wrapContainers").map {
-            WrapContainer(controlType = it.str("controlType") ?: "", displayName = it.str("displayName") ?: "")
-        },
+        wrapContainers = decodeWrapContainers(o),
         canEditGridRows = o.bool("canEditGridRows"),
         canEditGridColumns = o.bool("canEditGridColumns"),
         canDeleteGridRow = o.bool("canDeleteGridRow"),
         canDeleteGridColumn = o.bool("canDeleteGridColumn"),
     )
+
+    private fun encodeWrapContainers(containers: List<WrapContainer>) = JsonArray().apply {
+        containers.forEach { container ->
+            add(JsonObject().apply {
+                addProperty("controlType", container.controlType)
+                addProperty("displayName", container.displayName)
+            })
+        }
+    }
+
+    private fun decodeWrapContainers(o: JsonObject) = o.objects("wrapContainers").map {
+        WrapContainer(controlType = it.str("controlType") ?: "", displayName = it.str("displayName") ?: "")
+    }
 
     private fun encodeProperty(p: PropertySnapshot) = JsonObject().apply {
         addProperty("name", p.name)
@@ -357,12 +402,19 @@ object Protocol {
         addProperty("elementId", h.elementId)
         putIfNotNull("parentElementId", h.parentElementId)
         addProperty("displayName", h.displayName)
+        putIfNotNull("name", h.name)
         addProperty("depth", h.depth)
         addProperty("childCount", h.childCount)
         addProperty("isSelected", h.isSelected)
         addProperty("canMoveUp", h.canMoveUp)
         addProperty("canMoveDown", h.canMoveDown)
         addProperty("canDelete", h.canDelete)
+        addProperty("canWrap", h.canWrap)
+        addProperty("canUnwrap", h.canUnwrap)
+        addProperty("canEditGridRows", h.canEditGridRows)
+        addProperty("canEditGridColumns", h.canEditGridColumns)
+        addProperty("canDeleteGridRow", h.canDeleteGridRow)
+        addProperty("canDeleteGridColumn", h.canDeleteGridColumn)
     }
 
     private fun decodeHierarchyItem(o: JsonObject) = HierarchyItem(
@@ -375,6 +427,13 @@ object Protocol {
         canMoveUp = o.bool("canMoveUp"),
         canMoveDown = o.bool("canMoveDown"),
         canDelete = o.bool("canDelete"),
+        name = o.str("name"),
+        canWrap = o.bool("canWrap"),
+        canUnwrap = o.bool("canUnwrap"),
+        canEditGridRows = o.bool("canEditGridRows"),
+        canEditGridColumns = o.bool("canEditGridColumns"),
+        canDeleteGridRow = o.bool("canDeleteGridRow"),
+        canDeleteGridColumn = o.bool("canDeleteGridColumn"),
     )
 
     private fun JsonObject.putIfNotNull(key: String, value: String?) {

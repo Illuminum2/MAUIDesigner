@@ -23,22 +23,24 @@ public class AppDelegate : MauiUIApplicationDelegate
 			? UIMenuIdentifier.NewItem.GetConstant()!
 			: UIMenuIdentifier.NewScene.GetConstant()!);
 
+		// The designer prints nothing and edits no rich text, and the Print and Format menus'
+		// shortcuts (⌘P, ⌘+, ⌘-, ⌘U, ⇧⌘[ and ⇧⌘]) are the designer's, as in Scene Builder.
+		builder.RemoveMenu(UIMenuIdentifier.Print.GetConstant()!);
+		builder.RemoveMenu(UIMenuIdentifier.Format.GetConstant()!);
+
 		// The actions are implemented by DesignerCommandResponder.
-		UIMenuElement[] commands = DesignerCommandResponder.DesignCommands
-			.Select(command => (UIMenuElement)UIKeyCommand.Create(
-				command.Title,
-				null,
-				new Selector(command.Selector),
-				command.Input,
-				command.Modifiers,
-				null))
-			.ToArray();
+		builder.InsertChildMenuAtEnd(Section(DesignerCommandResponder.SelectCommands), UIMenuIdentifier.Edit.GetConstant()!);
+		builder.InsertChildMenuAtStart(Section(DesignerCommandResponder.ViewCommands), UIMenuIdentifier.View.GetConstant()!);
+
 		// Both go right after Edit, the last one inserted first: Edit, Design, Arrange.
 		builder.InsertSiblingMenuAfter(ArrangeMenu(), UIMenuIdentifier.Edit.GetConstant()!);
-		builder.InsertSiblingMenuAfter(UIMenu.Create("Design", commands), UIMenuIdentifier.Edit.GetConstant()!);
+		builder.InsertSiblingMenuAfter(
+			UIMenu.Create("Design", MenuElements(DesignerCommandResponder.DesignCommands)),
+			UIMenuIdentifier.Edit.GetConstant()!);
 	}
 
-	// Scene Builder's Arrange menu: Wrap in, Unwrap and the Grid row and column commands.
+	// Scene Builder's Arrange menu: drawing order, Wrap in, Unwrap and the Grid row and
+	// column commands.
 	private static UIMenu ArrangeMenu()
 	{
 		UIMenuElement[] wrapIn = Workspace.DesignerWorkspace.WrapContainerTypes
@@ -48,21 +50,22 @@ public class AppDelegate : MauiUIApplicationDelegate
 				new Selector(DesignerCommandResponder.WrapInSelector),
 				new NSString(type.FullName!)))
 			.ToArray();
-		UIMenuElement[] grid = DesignerCommandResponder.GridCommands
-			.Select(command => (UIMenuElement)UICommand.Create(
-				command.Title,
-				null,
-				new Selector(command.Selector),
-				null))
-			.ToArray();
 		return UIMenu.Create(
 			"Arrange",
 			[
+				Section(DesignerCommandResponder.OrderCommands),
 				UIMenu.Create("Wrap In", wrapIn),
-				UICommand.Create("Unwrap", null, new Selector(DesignerCommandResponder.UnwrapSelector), null),
-				UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, grid)
+				DesignerCommandResponder.Unwrap.MenuElement(),
+				Section(DesignerCommandResponder.GridCommands)
 			]);
 	}
+
+	/// <summary>A group of items set apart by separators within its menu.</summary>
+	private static UIMenu Section(IEnumerable<DesignerShortcut> shortcuts) =>
+		UIMenu.Create(string.Empty, null, UIMenuIdentifier.None, UIMenuOptions.DisplayInline, MenuElements(shortcuts));
+
+	private static UIMenuElement[] MenuElements(IEnumerable<DesignerShortcut> shortcuts) =>
+		shortcuts.Select(shortcut => shortcut.MenuElement()).ToArray();
 
 	// "VerticalStackLayout" -> "Vertical Stack Layout"
 	private static string SplitWords(string name) =>

@@ -53,7 +53,7 @@ starts, so it shows no window or Dock icon.
 ### Tests
 
 ```sh
-dotnet test tests/MauiDesigner.Core.Tests         # 32 tests
+dotnet test tests/MauiDesigner.Core.Tests         # 49 tests
 dotnet test tests/MauiDesigner.App.Hosting.Tests  # 9 tests: named pipe + Unix socket
 dotnet test tests/MauiDesigner.App.PropertyEditing.Tests
 ```
@@ -101,16 +101,25 @@ For the fixture options, first build the fixture package with
 
 The script is the socket server. It starts the designer, then:
 
-1. Runs the handshake: `host.ready`, `document.load` and `manifests.push`.
+1. Runs the handshake: `host.ready`, `document.load` (and `project.info` with `--project`)
+   and `manifests.push`.
 2. Checks the toolbox and hierarchy snapshots.
 3. Sends `insertControl` and checks that `document.changed` arrives, is resent until
    acked, and stops after `document.applied`.
-4. Sends `undo` and checks the result.
-5. Selects the page's first Grid and checks the property snapshot (unset `IsVisible` and
-   `IsEnabled` with their default `True`, nothing written by selecting). With the DevFlow agent
-   it also checks the inspector (the switches show on, dimmed) and taps Padding's **Reset**;
-   then it resets RowSpacing with `setProperty` without a value. Each removes the attribute and
-   is undone.
+4. Sends `undo` and checks the result. Depending on the page, it then checks source
+   navigation and the structure commands (including the hierarchy rows' structure flags and
+   `selectParent`), and that a failed command's `designer.error` names the command.
+   It also selects the page's first Grid and checks the property snapshot (unset `IsVisible`
+   and `IsEnabled` with their default `True`, nothing written by selecting); through the
+   DevFlow agent it checks the inspector (the switches show on, dimmed) and taps Padding's
+   **Reset**, then resets RowSpacing with `setProperty` without a value. Each removes the
+   attribute and is undone.
+5. With `--project` (for example `samples/SampleApp/SampleApp.csproj` on
+   `samples/SampleApp/Views/ProductsPage.xaml`, after building SampleApp for Mac Catalyst):
+   checks through the DevFlow agent that the Bindings section resolves the `Entry`'s binding
+   with no problems, taps unbind and checks the text, undoes, and checks the template
+   quick fix. The taps claim the agent's mutation lease as writer `fake_host`; if another
+   DevFlow session holds it, the edits are skipped.
 6. Optionally loads project controls: a Windows-targeted manifest must produce
    `designer.error`; the Mac one must add `FixtureControl`, which it then inserts.
 7. Drops the connection and checks the reconnect.
@@ -132,7 +141,7 @@ the designer window itself.
 The window follows Gluon Scene Builder's arrangement:
 
 - **Left column:** **Library** above **Hierarchy**. Both are collapsible sections, and the expanded ones share the height.
-- **Centre:** the canvas, with its toolbar. Under it is the selection path (for example "Grid › Border › Label"); click a step to select it.
+- **Centre:** the canvas, with its toolbar (device size, zoom, fit, 1:1, and the snap, grid and ruler toggles; icons in the style of the main toolbar's). Under it is the selection path (for example "Grid › Border › Label"); click a step to select it.
 - **Right column:** the **Inspector**. Its **Properties** and **Layout** sections form an accordion.
 - **Bottom:** the live XAML panel, toggled from the toolbar, and a status bar for progress and errors.
 
@@ -145,11 +154,43 @@ Right-clicking an element, on the canvas or in the hierarchy, opens one shared m
 - **Unwrap**
 - a **Grid** submenu for elements inside a Grid: insert a row above or below, insert a column before or after, delete the row or column
 
-On macOS the same commands are in the menu bar under **Arrange** (Wrap In, Unwrap, and the row and column commands), between Design and View. A command is greyed out when it doesn't apply to the selection.
+On macOS the same commands are in the menu bar under **Arrange** (Bring to Front, Bring Forward, Send Backward, Send to Back, Wrap In, Unwrap, and the row and column commands), between Design and View. A command is greyed out when it doesn't apply to the selection.
+
+The hierarchy rows and the selection path name each element by its type and `x:Name`. They are redrawn after every document change, including edits applied to the live controls in place (which do not re-render the canvas), so a renamed element shows its new name at once.
 
 Wrapping hands the element's place in its parent to the new container: its Grid cell, its AbsoluteLayout bounds, or the content slot it filled. Unwrapping a single child hands that place back. Deleting a row or column also deletes the elements that lie only in it, as Scene Builder does, and any of these can be undone.
 
-These commands are Core document commands (`WrapElementsCommand`, `UnwrapElementCommand`, `InsertGridTrackCommand`, `RemoveGridTrackCommand`) and are tested on any OS. The menu itself is `Common/ElementContextMenu`. IDE hosts send them as `host.command`s (`wrapIn`, `unwrap`, `insertRowAbove`, ...) and enable them from the selection snapshot ([`PROTOCOL.md`](PROTOCOL.md)); the Rider and Visual Studio hierarchy windows offer them in their context menus.
+These commands are Core document commands (`WrapElementsCommand`, `UnwrapElementCommand`, `InsertGridTrackCommand`, `RemoveGridTrackCommand`) and are tested on any OS. The menu itself is `Common/ElementContextMenu`. IDE hosts send them as `host.command`s (`wrapIn`, `unwrap`, `insertRowAbove`, ...); the Rider and Visual Studio hierarchy windows offer them in their context menus, enabled for the right-clicked row from the hierarchy snapshot ([`PROTOCOL.md`](PROTOCOL.md)).
+
+When a command fails, its error goes to the status bar and, when hosted, to the IDE as a `designer.error` that names the command. Rider shows it as a balloon, Visual Studio in its status bar (and the output window). This covers the menus, shortcuts and toolbar, the context menu, drops on the canvas and the hierarchy, and commands from the IDE.
+
+## Keyboard shortcuts
+
+Scene Builder's shortcuts where the designer has an equivalent, with ⌘ on macOS and Ctrl on Windows. None of them act while a text field is being edited; the text field gets the keys.
+
+| macOS | Windows | Command | Notes |
+|---|---|---|---|
+| ⌘Z, ⇧⌘Z | Ctrl+Z, Ctrl+Y | Undo, Redo | |
+| ⌘X, ⌘C, ⌘V | Ctrl+X, Ctrl+C, Ctrl+V | Cut, Copy, Paste | |
+| ⌘D | Ctrl+D | Duplicate | |
+| ⌫ | Delete | Delete | |
+| ⌘A | Ctrl+A | Select All | |
+| ⇧⌘A | Ctrl+Shift+A | Select None | Selects the root. |
+| ⌘↑ | Ctrl+Up | Select Parent | |
+| ⌘↓ | Ctrl+Down | Select First Child | Not in Scene Builder. |
+| ⌘→, ⌘← | Ctrl+Right, Ctrl+Left | Select Next, Select Previous | The next or previous sibling. |
+| ⌥↑, ⌥↓ | Alt+Up, Alt+Down | Move Up, Move Down | Within the parent. |
+| ⌘], ⌘[ | Ctrl+], Ctrl+[ | Bring Forward, Send Backward | The same as Move Down and Move Up: later children are drawn in front. |
+| ⇧⌘], ⇧⌘[ | Ctrl+Shift+], Ctrl+Shift+[ | Bring to Front, Send to Back | |
+| ⌘U | Ctrl+U | Unwrap | |
+| ←, →, ↑, ↓ | the arrow keys | Nudge | Moves elements that AbsoluteLayout positions by 1; with Shift by 10. Not in the menu bar. |
+| ⌘+, ⌘- | Ctrl+=, Ctrl+- | Zoom In, Zoom Out | Scene Builder's zoom out is ⌘/; this uses the usual ⌘-. |
+| ⌘7, ⌘8 | Ctrl+7, Ctrl+8 | Toggle Left Panel, Toggle Right Panel | |
+| ⌘P | Ctrl+P | Run Preview | Scene Builder's Show Preview in Window. |
+
+On macOS they are in the menu bar: Edit (the selection commands), Design (Duplicate, Move Up and Down, Delete Selection, Run Preview), Arrange and View. The Print and Format menus are removed: the designer prints nothing and edits no rich text, and their ⌘P, ⌘+, ⌘-, ⌘U and ⇧⌘[ / ⇧⌘] would collide. The Windows shortcuts are keyboard accelerators (`MainPage.Keyboard.cs`); the arrow keys are handled in `KeyDown`, and only when no list or scroll view used them.
+
+Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would otherwise reach the IDE first and send them as `host.command`s (Visual Studio `NativeDesignerHost.ResolveShortcut`, Rider `ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
 
 The inspector shows every property with the value it really has. One the XAML does not set
 shows its default, dimmed: a switch or picker at half opacity, a text field with the default as
@@ -181,6 +222,17 @@ attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
   - `MtouchLink=None`: the reflection catalog needs untrimmed assemblies.
   - `UseInterpreter=true`: Release builds are AOT-compiled, and Mono aborts when it loads
     a project control assembly that has no AOT image.
+  - `Registrar=partial-static`: Release would otherwise use the managed-static registrar,
+    which rewrites the designer's own assemblies so that a project host (a Debug build that
+    reuses them) aborts at startup.
+- **Window size and position.** The first window is 80% of the screen, at most 1600×1000
+  and at least 900×600, centred; later starts restore the last frame (preference
+  `designer.windowFrame`), clamped to the visible screen. On Mac Catalyst neither MAUI's
+  `Window.Width` nor `RequestGeometryUpdate` sizes a new scene, so `MacWindowGeometry` pins the
+  scene's size restrictions in `SceneDelegate.WillConnect` and releases them afterwards;
+  sizes are divided by 0.77 for the iPad idiom. A Windows designer embedded in Visual Studio
+  is sized by its host.
+- **The canvas fits the window** until you zoom or pan; *Fit* turns that back on.
 - **Entitlements.** App sandbox off, `cs.allow-jit` and `cs.disable-library-validation`
   on. The designer reads arbitrary assemblies and connects to a Unix socket in the temp
   directory. As a result it cannot ship through the Mac App Store.
@@ -205,14 +257,14 @@ attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
     put a custom pasteboard type on a cross-process drag.
 - **Sidebar resize (Mac).** A UIKit handler for `SidebarResizeHandle`: drag to resize,
   double-click to collapse or expand, and the AppKit resize cursor on hover.
-- **Keyboard shortcuts (Mac).**
+- **Keyboard shortcuts (Mac).** See [Keyboard shortcuts](#keyboard-shortcuts).
   - An invisible first responder (`DesignerCommandResponder`) handles the system Edit menu
-    commands: ⌘Z, ⇧⌘Z, ⌘X, ⌘C, ⌘V, ⌘A and Delete.
-  - A new **Design** menu adds Duplicate (⌘D), Move Up (⌥↑), Move Down (⌥↓) and
-    Delete Selection (⌫).
+    commands (⌘Z, ⇧⌘Z, ⌘X, ⌘C, ⌘V, ⌘A and Delete) and the designer's own menu items, which
+    all send one selector with the command name as the item's property list.
+  - New **Design** and **Arrange** menus, and additions to Edit and View.
   - Focused text fields come first in the responder chain, so text editing keeps normal
     behaviour. Text focus is reported to the host as `designer.focusChanged`.
-  - File > New Window is removed.
+  - File > New Window, File > Print and the Format menu are removed.
 - **Context menus (Mac).** Canvas elements and hierarchy rows use MAUI `MenuFlyout`
   context flyouts.
 - **Hosted layout (Mac).** macOS cannot embed the window into the IDE, so a hosted
@@ -228,8 +280,8 @@ attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
   - Messages are `MauiDesigner.Host` `DesignerMessage`s, the same types the hosts use.
   - User-facing strings no longer mention Visual Studio.
 - **Errors to the host.** These are now sent as `designer.error`: hosted XAML that fails
-  to parse, project-control load diagnostics (startup and `manifests.push`), and
-  incomplete host commands.
+  to parse, project-control load diagnostics (startup and `manifests.push`), and failed
+  commands (with the command's name), including incomplete host commands.
 - **No re-serialization on `manifests.push`.** Loading project controls re-renders but no
   longer writes back the unchanged document. The original sent a reformatted
   `document.changed` whenever `manifests.push` arrived after `document.load`.

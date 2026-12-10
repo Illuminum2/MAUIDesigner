@@ -20,6 +20,7 @@ namespace MauiDesigner.Host.Protocol
         public const string HostCommand = "host.command";
         public const string DocumentApplied = "document.applied";
         public const string HostActivate = "host.activate";
+        public const string ProjectInfo = "project.info";
 
         // Designer -> host
         public const string DesignerReady = "designer.ready";
@@ -54,6 +55,18 @@ namespace MauiDesigner.Host.Protocol
         public const string InsertColumnAfter = "insertColumnAfter";
         public const string DeleteRow = "deleteRow";
         public const string DeleteColumn = "deleteColumn";
+
+        // Selection navigation, relative to the selected element (Scene Builder's Select
+        // Parent, Select Next and Select Previous, plus the first child).
+        public const string SelectParent = "selectParent";
+        public const string SelectFirstChild = "selectFirstChild";
+        public const string SelectNextSibling = "selectNextSibling";
+        public const string SelectPreviousSibling = "selectPreviousSibling";
+
+        // Drawing order: the selected element becomes the last (front) or first (back) child
+        // of its parent. Bring Forward and Send Backward are moveDown and moveUp.
+        public const string BringToFront = "bringToFront";
+        public const string SendToBack = "sendToBack";
     }
 
     /// <summary>A single message in either direction.</summary>
@@ -86,6 +99,10 @@ namespace MauiDesigner.Host.Protocol
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public long? Revision { get; set; }
 
+        /// <summary>
+        /// The <c>host.command</c> name. In <c>designer.error</c>, the command that failed,
+        /// so the host can show it as a notification rather than as a document problem.
+        /// </summary>
         [JsonPropertyName("command")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Command { get; set; }
@@ -130,6 +147,14 @@ namespace MauiDesigner.Host.Protocol
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<DesignerHierarchyItem>? HierarchyItems { get; set; }
 
+        /// <summary>
+        /// In <c>designer.hierarchyChanged</c>: the containers <c>wrapIn</c> accepts for a
+        /// single element, offered for every item with <see cref="DesignerHierarchyItem.CanWrap"/>.
+        /// </summary>
+        [JsonPropertyName("wrapContainers")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<DesignerWrapContainer>? WrapContainers { get; set; }
+
         [JsonPropertyName("controlType")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? ControlType { get; set; }
@@ -153,6 +178,42 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("sourceRange")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public DesignerSourceRange? SourceRange { get; set; }
+
+        /// <summary>In <c>project.info</c>: the project file (<c>.csproj</c>) the document belongs to.</summary>
+        [JsonPropertyName("projectFile")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ProjectFile { get; set; }
+
+        /// <summary>In <c>project.info</c>: the project's compiled assembly, if the host knows it.</summary>
+        [JsonPropertyName("assemblyPath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? AssemblyPath { get; set; }
+
+        /// <summary>In <c>project.info</c>: the target framework <see cref="AssemblyPath"/> was built for.</summary>
+        [JsonPropertyName("targetFramework")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? TargetFramework { get; set; }
+
+        /// <summary>In <c>project.info</c>: reference assemblies, or folders of them, the build used.</summary>
+        [JsonPropertyName("referencePaths")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? ReferencePaths { get; set; }
+    }
+
+    /// <summary>
+    /// Where the project of the open document is built (<c>project.info</c>), so the designer
+    /// can read its ViewModels. Everything but <see cref="ProjectFile"/> is optional: the
+    /// designer finds the assembly under the project's <c>obj/</c> folder itself.
+    /// </summary>
+    public sealed class DesignerProjectInfo
+    {
+        public string ProjectFile { get; set; } = string.Empty;
+
+        public string? AssemblyPath { get; set; }
+
+        public string? TargetFramework { get; set; }
+
+        public List<string>? ReferencePaths { get; set; }
     }
 
     /// <summary>
@@ -193,6 +254,16 @@ namespace MauiDesigner.Host.Protocol
                 Packages = projectControls.Packages,
                 StartupMethods = projectControls.StartupMethods,
                 Diagnostics = projectControls.Diagnostics
+            });
+
+        public static string ProjectInfo(DesignerProjectInfo project) =>
+            Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.ProjectInfo,
+                ProjectFile = project.ProjectFile,
+                AssemblyPath = project.AssemblyPath,
+                TargetFramework = project.TargetFramework,
+                ReferencePaths = project.ReferencePaths
             });
 
         public static string HostClose(string requestId) =>
@@ -387,6 +458,11 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("displayName")]
         public string DisplayName { get; set; } = string.Empty;
 
+        /// <summary>The element's <c>x:Name</c>, if it has one.</summary>
+        [JsonPropertyName("name")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Name { get; set; }
+
         [JsonPropertyName("depth")]
         public int Depth { get; set; }
 
@@ -404,6 +480,29 @@ namespace MauiDesigner.Host.Protocol
 
         [JsonPropertyName("canDelete")]
         public bool CanDelete { get; set; }
+
+        // The structure commands as they apply when this element alone is selected, so a
+        // host can build a row's context menu before the selection snapshot for it arrives.
+        // Designers before these fields existed do not send them; hosts read them as false.
+
+        /// <summary>Whether <c>wrapIn</c> accepts the element, with any container of the message's <c>wrapContainers</c>.</summary>
+        [JsonPropertyName("canWrap")]
+        public bool CanWrap { get; set; }
+
+        [JsonPropertyName("canUnwrap")]
+        public bool CanUnwrap { get; set; }
+
+        [JsonPropertyName("canEditGridRows")]
+        public bool CanEditGridRows { get; set; }
+
+        [JsonPropertyName("canEditGridColumns")]
+        public bool CanEditGridColumns { get; set; }
+
+        [JsonPropertyName("canDeleteGridRow")]
+        public bool CanDeleteGridRow { get; set; }
+
+        [JsonPropertyName("canDeleteGridColumn")]
+        public bool CanDeleteGridColumn { get; set; }
     }
 
     public sealed class DesignerPropertySnapshot

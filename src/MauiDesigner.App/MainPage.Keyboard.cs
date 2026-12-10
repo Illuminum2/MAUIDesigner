@@ -1,14 +1,63 @@
 using MauiDesigner.App.Common;
+using MauiDesigner.App.Workspace;
 using MauiDesigner.Core.Documents;
 
 namespace MauiDesigner.App;
 
-// Keyboard shortcuts. On Windows they are accelerators on the page's native root; on
-// macOS the Edit and Design menus send them to an invisible first responder. Either way
-// they are ignored while a text field is being edited.
+// Keyboard shortcuts (the table is in docs/designer.md). On Windows they are accelerators
+// on the page's native root; on macOS the menus send them to an invisible first responder.
+// Either way they are ignored while a text field is being edited.
 public partial class MainPage
 {
+    // Arrow keys move elements that AbsoluteLayout positions, in design units; with Shift
+    // they move ten times as far.
+    private static readonly IReadOnlyDictionary<string, (double X, double Y)> NudgeOffsets =
+        new Dictionary<string, (double X, double Y)>
+        {
+            ["nudgeLeft"] = (-1, 0),
+            ["nudgeRight"] = (1, 0),
+            ["nudgeUp"] = (0, -1),
+            ["nudgeDown"] = (0, 1),
+            ["nudgeLeftFar"] = (-10, 0),
+            ["nudgeRightFar"] = (10, 0),
+            ["nudgeUpFar"] = (0, -10),
+            ["nudgeDownFar"] = (0, 10)
+        };
+
 #if WINDOWS
+    private const Windows.System.VirtualKeyModifiers Ctrl = Windows.System.VirtualKeyModifiers.Control;
+    private const Windows.System.VirtualKeyModifiers CtrlShift =
+        Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift;
+
+    // Ctrl shortcuts; Scene Builder's, with Ctrl for ⌘. Keys without a VirtualKey name are
+    // the US-layout OEM codes: 187 '=', 189 '-', 219 '[', 221 ']'.
+    private static readonly (Windows.System.VirtualKey Key, Windows.System.VirtualKeyModifiers Modifiers, string Command)[]
+        Accelerators =
+        [
+            (Windows.System.VirtualKey.C, Ctrl, "copy"),
+            (Windows.System.VirtualKey.X, Ctrl, "cut"),
+            (Windows.System.VirtualKey.V, Ctrl, "paste"),
+            (Windows.System.VirtualKey.D, Ctrl, "duplicate"),
+            (Windows.System.VirtualKey.A, Ctrl, "selectAll"),
+            (Windows.System.VirtualKey.A, CtrlShift, "selectNone"),
+            (Windows.System.VirtualKey.Z, Ctrl, "undo"),
+            (Windows.System.VirtualKey.Y, Ctrl, "redo"),
+            (Windows.System.VirtualKey.Up, Ctrl, "selectParent"),
+            (Windows.System.VirtualKey.Down, Ctrl, "selectFirstChild"),
+            (Windows.System.VirtualKey.Right, Ctrl, "selectNextSibling"),
+            (Windows.System.VirtualKey.Left, Ctrl, "selectPreviousSibling"),
+            ((Windows.System.VirtualKey)221, CtrlShift, "bringToFront"),
+            ((Windows.System.VirtualKey)221, Ctrl, "bringForward"),
+            ((Windows.System.VirtualKey)219, Ctrl, "sendBackward"),
+            ((Windows.System.VirtualKey)219, CtrlShift, "sendToBack"),
+            (Windows.System.VirtualKey.U, Ctrl, "unwrap"),
+            (Windows.System.VirtualKey.P, Ctrl, "runPreview"),
+            ((Windows.System.VirtualKey)187, Ctrl, "zoomIn"),
+            ((Windows.System.VirtualKey)189, Ctrl, "zoomOut"),
+            (Windows.System.VirtualKey.Number7, Ctrl, "toggleLeftPanel"),
+            (Windows.System.VirtualKey.Number8, Ctrl, "toggleRightPanel")
+        ];
+
     private Microsoft.UI.Xaml.FrameworkElement? _platformRoot;
     private readonly List<Microsoft.UI.Xaml.Input.KeyboardAccelerator> _keyboardAccelerators = [];
 
@@ -69,10 +118,7 @@ public partial class MainPage
             return;
         }
 
-        bool alt = Microsoft.UI.Input.InputKeyboardSource
-            .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Menu)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-
+        bool alt = IsKeyDown(Windows.System.VirtualKey.Menu);
         if (alt && e.Key is Windows.System.VirtualKey.Up or Windows.System.VirtualKey.Down)
         {
             _ = _workspace.MoveSelection(e.Key == Windows.System.VirtualKey.Up ? -1 : 1);
@@ -84,42 +130,59 @@ public partial class MainPage
         {
             _workspace.DeleteSelection();
             e.Handled = true;
+            return;
+        }
+
+        // Arrows that a list or scroll view used, or that carry Ctrl or Alt, are not nudges.
+        if (!e.Handled && !alt && !IsKeyDown(Windows.System.VirtualKey.Control) &&
+            NudgeCommand(e.Key, IsKeyDown(Windows.System.VirtualKey.Shift)) is string nudge)
+        {
+            ExecuteDesignerCommand(nudge);
+            e.Handled = true;
         }
     }
 
+    private static string? NudgeCommand(Windows.System.VirtualKey key, bool shift) =>
+        (key, shift) switch
+        {
+            (Windows.System.VirtualKey.Left, false) => "nudgeLeft",
+            (Windows.System.VirtualKey.Right, false) => "nudgeRight",
+            (Windows.System.VirtualKey.Up, false) => "nudgeUp",
+            (Windows.System.VirtualKey.Down, false) => "nudgeDown",
+            (Windows.System.VirtualKey.Left, true) => "nudgeLeftFar",
+            (Windows.System.VirtualKey.Right, true) => "nudgeRightFar",
+            (Windows.System.VirtualKey.Up, true) => "nudgeUpFar",
+            (Windows.System.VirtualKey.Down, true) => "nudgeDownFar",
+            _ => null
+        };
+
+    private static bool IsKeyDown(Windows.System.VirtualKey key) =>
+        Microsoft.UI.Input.InputKeyboardSource
+            .GetKeyStateForCurrentThread(key)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
     private void AttachKeyboardAccelerators(Microsoft.UI.Xaml.FrameworkElement root)
     {
-        AddKeyboardAccelerator(root, Windows.System.VirtualKey.C, () => _workspace.CopySelection());
-        AddKeyboardAccelerator(root, Windows.System.VirtualKey.X, () => _workspace.CutSelection());
-        AddKeyboardAccelerator(root, Windows.System.VirtualKey.V, () => _ = _workspace.Paste());
-        AddKeyboardAccelerator(root, Windows.System.VirtualKey.D, () => _ = _workspace.DuplicateSelection());
-        AddKeyboardAccelerator(root, Windows.System.VirtualKey.A, () => _workspace.SelectAll());
-        AddKeyboardAccelerator(root, Windows.System.VirtualKey.Z, () => _workspace.Session.Undo());
-        AddKeyboardAccelerator(root, Windows.System.VirtualKey.Y, () => _workspace.Session.Redo());
-    }
-
-    private void AddKeyboardAccelerator(
-        Microsoft.UI.Xaml.FrameworkElement root,
-        Windows.System.VirtualKey key,
-        Action action)
-    {
-        var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+        foreach ((Windows.System.VirtualKey key, Windows.System.VirtualKeyModifiers modifiers, string command) in Accelerators)
         {
-            Key = key,
-            Modifiers = Windows.System.VirtualKeyModifiers.Control
-        };
-        accelerator.Invoked += (_, args) =>
-        {
-            if (IsTextInputFocused())
+            var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
             {
-                return;
-            }
+                Key = key,
+                Modifiers = modifiers
+            };
+            accelerator.Invoked += (_, args) =>
+            {
+                if (IsTextInputFocused())
+                {
+                    return;
+                }
 
-            action();
-            args.Handled = true;
-        };
-        root.KeyboardAccelerators.Add(accelerator);
-        _keyboardAccelerators.Add(accelerator);
+                ExecuteDesignerCommand(command);
+                args.Handled = true;
+            };
+            root.KeyboardAccelerators.Add(accelerator);
+            _keyboardAccelerators.Add(accelerator);
+        }
     }
 
     private void DetachKeyboardAccelerators()
@@ -186,7 +249,15 @@ public partial class MainPage
             "undo" => _workspace.Session.CanUndo,
             "redo" => _workspace.Session.CanRedo,
             "delete" or "moveUp" or "moveDown" => _workspace.SelectionCount > 0,
-            "selectAll" => true,
+            "bringForward" or "bringToFront" => _workspace.CanMoveSelectionDown,
+            "sendBackward" or "sendToBack" => _workspace.CanMoveSelectionUp,
+            "selectAll" or "zoomIn" or "zoomOut" or "toggleLeftPanel" or "toggleRightPanel" or "runPreview" => true,
+            "selectNone" => _workspace.SelectionCount > 1 || _workspace.SelectedId != _workspace.Session.Current.Root.Id,
+            "selectParent" => _workspace.FindSelectionStep(SelectionStep.Parent) is not null,
+            "selectFirstChild" => _workspace.FindSelectionStep(SelectionStep.FirstChild) is not null,
+            "selectNextSibling" => _workspace.FindSelectionStep(SelectionStep.NextSibling) is not null,
+            "selectPreviousSibling" => _workspace.FindSelectionStep(SelectionStep.PreviousSibling) is not null,
+            _ when NudgeOffsets.ContainsKey(command) => _workspace.CanNudgeSelection,
             _ => false
         };
     }

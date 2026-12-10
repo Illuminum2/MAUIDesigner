@@ -34,7 +34,10 @@ interface SessionListener {
     fun toolboxChanged(items: List<ToolboxItem>) {}
     fun selectionChanged(selection: SelectionSnapshot) {}
     fun hierarchyChanged(items: List<HierarchyItem>) {}
+    /** A problem with the document or the session, which the designer tab shows. */
     fun designerError(message: String) {}
+    /** A designer command failed (the `designer.error` names it): tell the user where they are working. */
+    fun commandFailed(command: String, message: String) {}
     /** The user selected an element in the designer; show `[start, end)` of the document text. */
     fun revealSource(start: Int, end: Int) {}
     fun processExited(exitCode: Int, stderrTail: List<String>) {}

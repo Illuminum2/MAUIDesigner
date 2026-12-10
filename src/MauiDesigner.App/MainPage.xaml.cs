@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Controls;
 using MauiDesigner.App.Hosting;
+using MauiDesigner.App.Mvvm;
 using MauiDesigner.App.Panes;
 using MauiDesigner.App.Preview;
 using MauiDesigner.App.PropertyEditing;
@@ -10,6 +12,7 @@ using MauiDesigner.App.Viewport;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.App.Xaml;
 using MauiDesigner.Core.Documents;
+using MauiDesigner.Core.Mvvm;
 
 namespace MauiDesigner.App;
 
@@ -42,6 +45,7 @@ public partial class MainPage : ContentPage
     private readonly InspectorPane _inspector;
     private readonly CanvasPane _canvas;
     private readonly XamlPane _xaml;
+    private readonly DesignerBindings _bindings;
     private readonly PendingXamlRenderBatch _pendingRender = new();
     private bool _renderScheduled;
     private int _busyOperations;
@@ -65,7 +69,8 @@ public partial class MainPage : ContentPage
         HierarchyPane hierarchy,
         InspectorPane inspector,
         CanvasPane canvas,
-        XamlPane xaml)
+        XamlPane xaml,
+        DesignerBindings bindings)
     {
         InitializeComponent();
         _catalog = catalog;
@@ -82,6 +87,7 @@ public partial class MainPage : ContentPage
         _inspector = inspector;
         _canvas = canvas;
         _xaml = xaml;
+        _bindings = bindings;
         LibrarySlot.Content = library;
         HierarchySlot.Content = hierarchy;
         CanvasSlot.Content = canvas;
@@ -102,6 +108,7 @@ public partial class MainPage : ContentPage
         _workspace.SelectionChanged += OnSelectionChanged;
         _workspace.InteractionChanged += (_, _) => MainThread.BeginInvokeOnMainThread(_canvas.RefreshSelectionChrome);
         _catalog.Changed += OnCatalogChanged;
+        _bindings.Changed += OnBindingsChanged;
         AttachHostBridge();
         RebuildDesigner();
         _xaml.Refresh();
@@ -109,6 +116,7 @@ public partial class MainPage : ContentPage
         PublishSelectionSnapshot();
         PublishHierarchySnapshot();
         _hostBridge.Start();
+        _bindings.Start();
         if (_extensionLoader.Diagnostics.Count > 0)
         {
             ReportHostedError(string.Join(Environment.NewLine, _extensionLoader.Diagnostics));
@@ -145,6 +153,44 @@ public partial class MainPage : ContentPage
     {
         StatusLabel.Text = message.Text;
         StatusLabel.TextColor = StatusColors[message.Kind];
+    }
+
+    /// <summary>A new binding analysis or project state: the glyphs, the summary and the Bindings section follow.</summary>
+    private void OnBindingsChanged(object? sender, EventArgs e)
+    {
+        BindingDiagnostic[] problems = _bindings.Problems(_workspace.Session.Current).Values.SelectMany(found => found).ToArray();
+        BindingProblemsLabel.IsVisible = problems.Length > 0;
+        if (problems.Length > 0)
+        {
+            BindingDiagnosticSeverity worst = problems.Max(problem => problem.Severity);
+            BindingProblemsLabel.Text = problems.Length == 1 ? "1 binding problem" : $"{problems.Length} binding problems";
+            BindingProblemsLabel.TextColor = worst switch
+            {
+                BindingDiagnosticSeverity.Error => StatusColors[DesignerStatusKind.Error],
+                BindingDiagnosticSeverity.Warning => Color.FromArgb("#B45309"),
+                _ => StatusColors[DesignerStatusKind.Info]
+            };
+        }
+
+        _hierarchy.Refresh();
+        _inspector.RefreshBindings();
+    }
+
+    /// <summary>Selects the element with the first binding problem and shows its bindings.</summary>
+    private void OnBindingProblemsTapped(object? sender, TappedEventArgs e)
+    {
+        DesignerDocument document = _workspace.Session.Current;
+        IReadOnlyDictionary<ElementId, ImmutableArray<BindingDiagnostic>> problems = _bindings.Problems(document);
+        ElementId? first = problems
+            .OrderBy(pair => pair.Value.Min(problem => problem.ElementRange.Start))
+            .Select(pair => (ElementId?)pair.Key)
+            .FirstOrDefault();
+        if (first is { } id && document.Find(id) is not null)
+        {
+            _workspace.Select(id);
+            _canvas.FocusElement(id);
+            _inspector.ShowBindings();
+        }
     }
 
     private void OnUndoClicked(object? sender, EventArgs e) => _workspace.Session.Undo();
@@ -187,7 +233,7 @@ public partial class MainPage : ContentPage
         }
         catch (InvalidOperationException exception)
         {
-            _status.Error(exception.Message);
+            _status.ReportCommandFailure("runPreview", exception.Message);
         }
         finally
         {
@@ -214,11 +260,20 @@ public partial class MainPage : ContentPage
         catch (Exception exception) when (
             exception is FileNotFoundException or BadImageFormatException or FileLoadException)
         {
-            _status.Error(exception.Message);
+            _status.ReportCommandFailure("loadControls", exception.Message);
         }
     }
 
-    /// <summary>Runs a command named in the protocol (docs/PROTOCOL.md) or the macOS menus.</summary>
+    /// <summary>
+    /// Whether the toolbar and sidebars are shown: always, except when the designer is
+    /// embedded in a Windows IDE tab, which shows only the canvas (ConfigureHostedLayout).
+    /// </summary>
+    private bool IsShellChromeVisible => ApplicationToolbar.IsVisible;
+
+    /// <summary>
+    /// Runs a command named in the protocol (docs/PROTOCOL.md), the macOS menus or the
+    /// keyboard shortcuts (MainPage.Keyboard.cs).
+    /// </summary>
     private void ExecuteDesignerCommand(string command, string? controlType = null)
     {
         try
@@ -227,6 +282,21 @@ public partial class MainPage : ContentPage
             {
                 case "selectAll":
                     _workspace.SelectAll();
+                    break;
+                case "selectNone":
+                    _workspace.Select(_workspace.Session.Current.Root.Id);
+                    break;
+                case "selectParent":
+                    _workspace.SelectStep(SelectionStep.Parent);
+                    break;
+                case "selectFirstChild":
+                    _workspace.SelectStep(SelectionStep.FirstChild);
+                    break;
+                case "selectNextSibling":
+                    _workspace.SelectStep(SelectionStep.NextSibling);
+                    break;
+                case "selectPreviousSibling":
+                    _workspace.SelectStep(SelectionStep.PreviousSibling);
                     break;
                 case "copy":
                     _workspace.CopySelection();
@@ -246,11 +316,19 @@ public partial class MainPage : ContentPage
                 case "redo":
                     _workspace.Session.Redo();
                     break;
-                case "moveUp":
+                // Children draw in order, so Scene Builder's Send Backward and Bring Forward
+                // are Move Up and Move Down.
+                case "moveUp" or "sendBackward":
                     _ = _workspace.MoveSelection(-1);
                     break;
-                case "moveDown":
+                case "moveDown" or "bringForward":
                     _ = _workspace.MoveSelection(1);
+                    break;
+                case "bringToFront":
+                    _ = _workspace.BringSelectionToFront();
+                    break;
+                case "sendToBack":
+                    _ = _workspace.SendSelectionToBack();
                     break;
                 case "delete":
                     _workspace.DeleteSelection();
@@ -310,11 +388,20 @@ public partial class MainPage : ContentPage
                 case "runPreview":
                     _ = RunPreviewAsync();
                     break;
+                case "toggleLeftPanel" when IsShellChromeVisible:
+                    ToggleSidebar(columnIndex: 0, ref _lastOpenLeftSidebarWidth);
+                    break;
+                case "toggleRightPanel" when IsShellChromeVisible:
+                    ToggleSidebar(columnIndex: 4, ref _lastOpenRightSidebarWidth);
+                    break;
+                case var nudge when NudgeOffsets.TryGetValue(nudge, out (double X, double Y) offset):
+                    _workspace.NudgeSelection(offset.X, offset.Y);
+                    break;
             }
         }
         catch (InvalidOperationException exception)
         {
-            _status.Error(exception.Message);
+            _status.ReportCommandFailure(command, exception.Message);
         }
 
         PublishSelectionSnapshot();
@@ -361,9 +448,8 @@ public partial class MainPage : ContentPage
     {
         var stopwatch = Stopwatch.StartNew();
         _canvas.Render();
-        _canvas.RefreshSelectionPath();
+        RefreshElementLabels();
         UpdateUndoRedo();
-        _hierarchy.Refresh();
         _inspector.Refresh();
         if (!_xaml.IsDirty && !suppressXamlWriteback)
         {
@@ -415,6 +501,12 @@ public partial class MainPage : ContentPage
                 {
                     RefreshSelection();
                 }
+                else if (pending.DocumentChanged)
+                {
+                    // A change applied to the live controls in place needs no re-render, but the
+                    // labels name elements by their properties (x:Name), so they follow every edit.
+                    RefreshElementLabels();
+                }
             }
             finally
             {
@@ -432,8 +524,7 @@ public partial class MainPage : ContentPage
         _canvas.RefreshSelectionChrome();
         stopwatch.Stop();
         DesignerPerformance.Report("selection-chrome", stopwatch.Elapsed, 5);
-        _canvas.RefreshSelectionPath();
-        _hierarchy.Refresh();
+        RefreshElementLabels();
         SetBusy(true, "Loading properties...");
         Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1), () =>
         {
@@ -446,6 +537,13 @@ public partial class MainPage : ContentPage
                 SetBusy(false);
             }
         });
+    }
+
+    /// <summary>Redraws what names elements: the hierarchy rows and the selection path.</summary>
+    private void RefreshElementLabels()
+    {
+        _canvas.RefreshSelectionPath();
+        _hierarchy.Refresh();
     }
 
     private void SetBusy(bool busy, string? message = null)

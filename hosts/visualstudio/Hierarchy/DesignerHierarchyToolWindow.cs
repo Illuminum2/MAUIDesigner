@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -28,8 +29,10 @@ namespace MauiDesigner.VisualStudio
 
         internal void SetOwner(DesignerPane? owner) => _control.SetOwner(owner);
 
-        internal void UpdateItems(IReadOnlyList<DesignerHierarchyItem> items) =>
-            _control.UpdateItems(items);
+        internal void UpdateItems(
+            IReadOnlyList<DesignerHierarchyItem> items,
+            IReadOnlyList<DesignerWrapContainer> wrapContainers) =>
+            _control.UpdateItems(items, wrapContainers);
     }
 
     internal sealed class DesignerHierarchyControl : UserControl
@@ -37,6 +40,8 @@ namespace MauiDesigner.VisualStudio
         private const string DragFormat = "MauiDesigner.HierarchyElement";
         private readonly ListBox _items;
         private DesignerPane? _owner;
+        private IReadOnlyList<DesignerWrapContainer> _wrapContainers = new List<DesignerWrapContainer>();
+        private DesignerHierarchyItem? _rightClickedRow;
         private bool _updating;
         private Point _dragStart;
 
@@ -60,8 +65,8 @@ namespace MauiDesigner.VisualStudio
                 AllowDrop = true
             };
             _items.SelectionChanged += OnSelectionChanged;
-            // Right-clicking a row selects it first (ListBoxItem), so the commands apply to it.
             _items.ContextMenu = new ContextMenu();
+            _items.PreviewMouseRightButtonDown += OnPreviewMouseRightButtonDown;
             _items.ContextMenuOpening += OnContextMenuOpening;
             _items.PreviewKeyDown += OnKeyDown;
             _items.PreviewMouseLeftButtonDown += (_, args) => _dragStart = args.GetPosition(_items);
@@ -74,23 +79,32 @@ namespace MauiDesigner.VisualStudio
 
         internal void SetOwner(DesignerPane? owner) => _owner = owner;
 
-        internal void UpdateItems(IReadOnlyList<DesignerHierarchyItem> items)
+        internal void UpdateItems(
+            IReadOnlyList<DesignerHierarchyItem> items,
+            IReadOnlyList<DesignerWrapContainer> wrapContainers)
         {
             _updating = true;
             try
             {
+                _wrapContainers = wrapContainers;
                 string? selectedId = items.FirstOrDefault(item => item.IsSelected)?.ElementId;
                 _items.Items.Clear();
                 foreach (DesignerHierarchyItem item in items)
                 {
                     var row = new TextBlock
                     {
-                        Text = item.DisplayName,
                         Margin = new Thickness(8 + (item.Depth * 16), 4, 4, 4),
                         FontWeight = item.IsSelected ? FontWeights.SemiBold : FontWeights.Normal,
                         ToolTip = $"{item.DisplayName} ({item.ChildCount} children)",
                         Tag = item
                     };
+                    row.Inlines.Add(new Run(item.DisplayName));
+                    if (item.Name is not null)
+                    {
+                        // The x:Name, as Scene Builder shows the fx:id next to the type.
+                        row.Inlines.Add(new Run("  " + item.Name) { FontStyle = FontStyles.Italic });
+                    }
+
                     _items.Items.Add(row);
                     if (item.ElementId == selectedId)
                     {
@@ -131,22 +145,45 @@ namespace MauiDesigner.VisualStudio
         }
 
         /// <summary>
-        /// Builds the element menu: move and delete, and the structure commands the designer's
-        /// selection snapshot enables (Wrap in, Unwrap, Grid rows and columns).
+        /// Right-clicking a row selects it alone (ListBoxItem does that on mouse down), unless
+        /// the row belongs to a selection of several elements: that selection then stays, so
+        /// the menu's commands apply to all of it.
+        /// </summary>
+        private void OnPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            _rightClickedRow = RowAt(e.OriginalSource as DependencyObject);
+            if (_rightClickedRow is not null &&
+                DesignerStructureCommands.KeepsSelection(_rightClickedRow, _owner?.LastSelection))
+            {
+                e.Handled = true;
+            }
+        }
+
+        /// <summary>
+        /// Builds the element menu for the right-clicked row (or the selected one, for the
+        /// keyboard): move and delete, and the structure commands (Wrap in, Unwrap, Grid rows
+        /// and columns) enabled by <see cref="DesignerStructureCommands.ForRow"/>.
         /// </summary>
         private void OnContextMenuOpening(object sender, ContextMenuEventArgs e)
         {
-            DesignerHierarchyItem? item = SelectedItem();
-            DesignerSelectionSnapshot? selection = _owner?.LastSelection;
+            DesignerHierarchyItem? item = _rightClickedRow ?? SelectedItem();
+            _rightClickedRow = null;
             ContextMenu menu = _items.ContextMenu;
             menu.Items.Clear();
-            menu.Items.Add(CommandItem("Move up", "moveUp", item?.CanMoveUp == true));
-            menu.Items.Add(CommandItem("Move down", "moveDown", item?.CanMoveDown == true));
-            menu.Items.Add(CommandItem("Delete", "delete", item?.CanDelete == true));
+            if (item is null)
+            {
+                e.Handled = true;
+                return;
+            }
+
+            DesignerStructureCommands structure = DesignerStructureCommands.ForRow(item, _owner?.LastSelection, _wrapContainers);
+            menu.Items.Add(CommandItem("Move up", "moveUp", item.CanMoveUp));
+            menu.Items.Add(CommandItem("Move down", "moveDown", item.CanMoveDown));
+            menu.Items.Add(CommandItem("Delete", "delete", item.CanDelete));
             menu.Items.Add(new Separator());
 
             var wrapIn = new MenuItem { Header = "Wrap in" };
-            foreach (DesignerWrapContainer container in selection?.WrapContainers ?? new List<DesignerWrapContainer>())
+            foreach (DesignerWrapContainer container in structure.WrapContainers)
             {
                 var containerItem = new MenuItem { Header = container.DisplayName };
                 containerItem.Click += (_, _) => _owner?.PostWrapIn(container.ControlType);
@@ -155,20 +192,20 @@ namespace MauiDesigner.VisualStudio
 
             wrapIn.IsEnabled = wrapIn.Items.Count > 0;
             menu.Items.Add(wrapIn);
-            menu.Items.Add(CommandItem("Unwrap", HostCommands.Unwrap, selection?.CanUnwrap == true));
+            menu.Items.Add(CommandItem("Unwrap", HostCommands.Unwrap, structure.CanUnwrap));
 
             var grid = new MenuItem
             {
                 Header = "Grid",
-                IsEnabled = selection is { } current && (current.CanEditGridRows || current.CanEditGridColumns)
+                IsEnabled = structure.CanEditGridRows || structure.CanEditGridColumns
             };
-            grid.Items.Add(CommandItem("Insert row above", HostCommands.InsertRowAbove, selection?.CanEditGridRows == true));
-            grid.Items.Add(CommandItem("Insert row below", HostCommands.InsertRowBelow, selection?.CanEditGridRows == true));
-            grid.Items.Add(CommandItem("Insert column before", HostCommands.InsertColumnBefore, selection?.CanEditGridColumns == true));
-            grid.Items.Add(CommandItem("Insert column after", HostCommands.InsertColumnAfter, selection?.CanEditGridColumns == true));
+            grid.Items.Add(CommandItem("Insert row above", HostCommands.InsertRowAbove, structure.CanEditGridRows));
+            grid.Items.Add(CommandItem("Insert row below", HostCommands.InsertRowBelow, structure.CanEditGridRows));
+            grid.Items.Add(CommandItem("Insert column before", HostCommands.InsertColumnBefore, structure.CanEditGridColumns));
+            grid.Items.Add(CommandItem("Insert column after", HostCommands.InsertColumnAfter, structure.CanEditGridColumns));
             grid.Items.Add(new Separator());
-            grid.Items.Add(CommandItem("Delete row", HostCommands.DeleteRow, selection?.CanDeleteGridRow == true));
-            grid.Items.Add(CommandItem("Delete column", HostCommands.DeleteColumn, selection?.CanDeleteGridColumn == true));
+            grid.Items.Add(CommandItem("Delete row", HostCommands.DeleteRow, structure.CanDeleteGridRow));
+            grid.Items.Add(CommandItem("Delete column", HostCommands.DeleteColumn, structure.CanDeleteGridColumn));
             menu.Items.Add(grid);
         }
 
@@ -233,9 +270,13 @@ namespace MauiDesigner.VisualStudio
             e.Handled = true;
         }
 
-        private DesignerHierarchyItem? DropTarget(DragEventArgs e)
+        private static DesignerHierarchyItem? DropTarget(DragEventArgs e) =>
+            RowAt(e.OriginalSource as DependencyObject);
+
+        /// <summary>The row that contains a visual, such as the source of a mouse event.</summary>
+        private static DesignerHierarchyItem? RowAt(DependencyObject? source)
         {
-            DependencyObject? current = e.OriginalSource as DependencyObject;
+            DependencyObject? current = source;
             while (current is not null && current is not ListBoxItem)
             {
                 current = VisualTreeHelper.GetParent(current);

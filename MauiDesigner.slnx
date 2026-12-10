@@ -17,6 +17,7 @@
   <Folder Name="/tests/Fakes/">
     <Project Path="tests/Fakes/MauiDesigner.Fakes.Maui/MauiDesigner.Fakes.Maui.csproj" />
     <Project Path="tests/Fakes/MauiDesigner.Fakes.Package/MauiDesigner.Fakes.Package.csproj" />
+    <Project Path="tests/Fakes/MauiDesigner.Fakes.ViewModels/MauiDesigner.Fakes.ViewModels.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/TestPackages/DesignerFixture.Controls/DesignerFixture.Controls.csproj" />

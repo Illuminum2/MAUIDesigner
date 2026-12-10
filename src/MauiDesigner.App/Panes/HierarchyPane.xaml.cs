@@ -1,14 +1,18 @@
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Controls;
+using System.Collections.Immutable;
 using MauiDesigner.App.Common;
+using MauiDesigner.App.Mvvm;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.Core.Documents;
+using MauiDesigner.Core.Mvvm;
 
 namespace MauiDesigner.App.Panes;
 
 /// <summary>
 /// The document's element tree. Click to select (Ctrl/⌘-click to add to the selection),
-/// drag a row onto another to move it there, right-click for edit commands.
+/// drag a row onto another to move it there, right-click for edit commands. A row whose
+/// bindings have problems shows a warning glyph; a collapsed row shows those inside it too.
 /// </summary>
 public partial class HierarchyPane : ContentView
 {
@@ -20,19 +24,22 @@ public partial class HierarchyPane : ContentView
     private readonly DesignerWorkspace _workspace;
     private readonly DesignerStatus _status;
     private readonly ElementContextMenu _contextMenu;
+    private readonly DesignerBindings _bindings;
     private readonly HashSet<ElementId> _collapsed = [];
 
     public HierarchyPane(
         IControlCatalog catalog,
         DesignerWorkspace workspace,
         DesignerStatus status,
-        ElementContextMenu contextMenu)
+        ElementContextMenu contextMenu,
+        DesignerBindings bindings)
     {
         InitializeComponent();
         _catalog = catalog;
         _workspace = workspace;
         _status = status;
         _contextMenu = contextMenu;
+        _bindings = bindings;
         Tree.ItemTemplate = new DataTemplate(() =>
         {
             var host = new ContentView();
@@ -65,7 +72,8 @@ public partial class HierarchyPane : ContentView
                 new ColumnDefinition(new GridLength(16)),
                 new ColumnDefinition(new GridLength(20)),
                 new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(GridLength.Star)
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto)
             }
         };
 
@@ -116,6 +124,11 @@ public partial class HierarchyPane : ContentView
             }, 3);
         }
 
+        if (ProblemGlyph(node, item.IsExpanded) is { } glyph)
+        {
+            content.Add(glyph, 4);
+        }
+
         var select = new TapGestureRecognizer();
         select.Tapped += (_, _) =>
         {
@@ -135,6 +148,47 @@ public partial class HierarchyPane : ContentView
         _contextMenu.Attach(content, node.Id);
         return content;
     }
+
+    /// <summary>The worst binding problem of the element, and inside it while it is collapsed.</summary>
+    private Label? ProblemGlyph(DesignerNode node, bool expanded)
+    {
+        IReadOnlyDictionary<ElementId, ImmutableArray<BindingDiagnostic>> problems = _bindings.Problems(_workspace.Session.Current);
+        if (problems.Count == 0)
+        {
+            return null;
+        }
+
+        IEnumerable<DesignerNode> nodes = expanded || node.Children.Length == 0 ? [node] : Descendants(node).Prepend(node);
+        BindingDiagnostic[] found = nodes
+            .SelectMany(candidate => problems.GetValueOrDefault(candidate.Id, []))
+            .ToArray();
+        if (found.Length == 0)
+        {
+            return null;
+        }
+
+        BindingDiagnosticSeverity worst = found.Max(diagnostic => diagnostic.Severity);
+        var glyph = new Label
+        {
+            Text = worst == BindingDiagnosticSeverity.Info ? "ⓘ" : "⚠",
+            FontSize = 11,
+            VerticalTextAlignment = TextAlignment.Center,
+            TextColor = worst switch
+            {
+                BindingDiagnosticSeverity.Error => (Color)Application.Current!.Resources["Danger"],
+                BindingDiagnosticSeverity.Warning => Color.FromArgb("#B45309"),
+                _ => (Color)Application.Current!.Resources["TextMuted"]
+            },
+            AutomationId = $"hierarchy-binding-problem-{node.Id.Value}"
+        };
+        string text = string.Join(Environment.NewLine, found.Select(diagnostic => diagnostic.Message));
+        ToolTipProperties.SetText(glyph, text);
+        SemanticProperties.SetDescription(glyph, text);
+        return glyph;
+    }
+
+    private static IEnumerable<DesignerNode> Descendants(DesignerNode node) =>
+        node.Children.SelectMany(child => Descendants(child).Prepend(child));
 
     private string DisplayName(DesignerNode node) =>
         _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor) && descriptor is not null
@@ -180,7 +234,7 @@ public partial class HierarchyPane : ContentView
             }
             catch (InvalidOperationException exception)
             {
-                _status.Error(exception.Message);
+                _status.ReportCommandFailure("reparentElement", exception.Message);
             }
             finally
             {

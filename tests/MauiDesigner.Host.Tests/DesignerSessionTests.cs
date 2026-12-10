@@ -484,6 +484,50 @@ namespace MauiDesigner.Host.Tests
             Assert.Equal("Malformed XAML", reported);
         }
 
+        [Fact]
+        public void Only_errors_that_name_a_command_are_command_failures()
+        {
+            var session = CreateSession();
+            var reported = new List<string>();
+            var failed = new List<string>();
+            session.ErrorReported += (_, message) => reported.Add(message);
+            session.CommandFailed += (_, message) => failed.Add(message);
+
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerError, message: "Malformed XAML"));
+            session.HandleMessage(DesignerProtocol.Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.DesignerError,
+                Message = "Nothing to unwrap",
+                Command = HostCommands.Unwrap
+            }));
+
+            Assert.Equal(new[] { "Malformed XAML", "Nothing to unwrap" }, reported);
+            Assert.Equal(new[] { "Nothing to unwrap" }, failed);
+        }
+
+        [Fact]
+        public void Hierarchy_wrap_containers_follow_the_latest_snapshot()
+        {
+            var session = CreateSession();
+            var grid = new DesignerWrapContainer { ControlType = "Microsoft.Maui.Controls.Grid", DisplayName = "Grid" };
+
+            session.HandleMessage(DesignerProtocol.Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.DesignerHierarchyChanged,
+                HierarchyItems = new List<DesignerHierarchyItem>(),
+                WrapContainers = new List<DesignerWrapContainer> { grid }
+            }));
+            Assert.Equal("Grid", Assert.Single(session.HierarchyWrapContainers).DisplayName);
+
+            // An older designer sends none.
+            session.HandleMessage(DesignerProtocol.Serialize(new DesignerMessage
+            {
+                Type = MessageTypes.DesignerHierarchyChanged,
+                HierarchyItems = new List<DesignerHierarchyItem>()
+            }));
+            Assert.Empty(session.HierarchyWrapContainers);
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("")]
@@ -499,6 +543,50 @@ namespace MauiDesigner.Host.Tests
 
             Assert.Null(exception);
             Assert.Empty(_posted);
+        }
+
+        [Fact]
+        public void Project_info_follows_the_document_on_every_handshake()
+        {
+            var session = CreateSession();
+            session.OpenDocument("<Grid />", "/work/App/MainPage.xaml");
+            session.SetProjectInfo(new DesignerProjectInfo
+            {
+                ProjectFile = "/work/App/App.csproj",
+                AssemblyPath = "/work/App/bin/Debug/net10.0-maccatalyst/App.dll",
+                TargetFramework = "net10.0-maccatalyst"
+            });
+            Assert.Empty(_posted);
+
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+
+            Assert.Equal(
+                new[]
+                {
+                    MessageTypes.HostReady, MessageTypes.DocumentLoad, MessageTypes.ProjectInfo,
+                    MessageTypes.HostReady, MessageTypes.ProjectInfo
+                },
+                Posted().Select(message => message.Type));
+            DesignerMessage info = Posted().Last();
+            Assert.Equal("/work/App/App.csproj", info.ProjectFile);
+            Assert.Equal("/work/App/bin/Debug/net10.0-maccatalyst/App.dll", info.AssemblyPath);
+            Assert.Equal("net10.0-maccatalyst", info.TargetFramework);
+            Assert.Null(info.ReferencePaths);
+        }
+
+        [Fact]
+        public void Project_info_after_a_build_is_sent_at_once()
+        {
+            var session = CreateSession();
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerReady));
+            _posted.Clear();
+
+            session.SetProjectInfo(new DesignerProjectInfo { ProjectFile = "C:\\work\\App\\App.csproj" });
+
+            DesignerMessage info = Assert.Single(Posted());
+            Assert.Equal(MessageTypes.ProjectInfo, info.Type);
+            Assert.Equal("{\"type\":\"project.info\",\"projectFile\":\"C:\\\\work\\\\App\\\\App.csproj\"}", Assert.Single(_posted));
         }
 
         [Fact]

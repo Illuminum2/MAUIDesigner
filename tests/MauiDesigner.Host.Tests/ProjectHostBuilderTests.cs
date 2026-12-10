@@ -46,6 +46,10 @@ namespace MauiDesigner.Host.Tests
             File.Copy(Path.Combine(AppContext.BaseDirectory, "Microsoft.Maui.Controls.dll"), Path.Combine(monoBundle, "Microsoft.Maui.Controls.dll"));
             File.Copy(Path.Combine(AppContext.BaseDirectory, "xunit.core.dll"), Path.Combine(monoBundle, "Designer.Private.Dependency.dll"));
             File.Copy(typeof(object).Assembly.Location, Path.Combine(monoBundle, "System.Private.CoreLib.dll"));
+            File.Copy(typeof(System.Text.Json.JsonSerializer).Assembly.Location, Path.Combine(monoBundle, "System.Text.Json.dll"));
+            File.Copy(
+                typeof(System.Reflection.MetadataLoadContext).Assembly.Location,
+                Path.Combine(monoBundle, "System.Reflection.MetadataLoadContext.dll"));
             File.WriteAllText(Path.Combine(monoBundle, "libnative.dylib"), "not managed");
             File.WriteAllText(Path.Combine(monoBundle, "Broken.dll"), "not managed");
             return bundle;
@@ -117,7 +121,7 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
-        public void Designer_references_skip_the_runtime_base_packages_project_assemblies_and_native_files()
+        public void Designer_references_skip_the_runtime_base_packages_project_assemblies_and_native_files_but_keep_package_only_system_assemblies()
         {
             var monoBundle = Path.Combine(CreateDesignerBundle(), "Contents", "MonoBundle");
 
@@ -126,7 +130,7 @@ namespace MauiDesigner.Host.Tests
                 new HashSet<string>(new[] { "Contoso.Maui.Controls" }, StringComparer.OrdinalIgnoreCase));
 
             Assert.Equal(
-                new[] { "MauiDesigner", "MauiDesigner.Core", "Designer.Private.Dependency" },
+                new[] { "MauiDesigner", "MauiDesigner.Core", "Designer.Private.Dependency", "System.Reflection.MetadataLoadContext" },
                 references);
         }
 
@@ -192,15 +196,71 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
-        public void The_cache_key_changes_with_package_versions_but_not_with_order()
+        public void The_cache_key_changes_with_package_versions_and_designer_assemblies_but_not_with_order()
         {
-            var designer = typeof(ProjectHostBuilderTests).Assembly.Location;
+            var designer = new[] { typeof(ProjectHostBuilderTests).Assembly.Location };
             var first = ProjectHostBuilder.ComputeKey("1", designer, Manifest(("A", "1.0.0"), ("B", "2.0.0")));
 
             Assert.Equal(first, ProjectHostBuilder.ComputeKey("1", designer, Manifest(("B", "2.0.0"), ("A", "1.0.0"))));
             Assert.NotEqual(first, ProjectHostBuilder.ComputeKey("1", designer, Manifest(("A", "1.0.1"), ("B", "2.0.0"))));
             Assert.NotEqual(first, ProjectHostBuilder.ComputeKey("2", designer, Manifest(("A", "1.0.0"), ("B", "2.0.0"))));
+            Assert.NotEqual(first, ProjectHostBuilder.ComputeKey(
+                "1",
+                designer.Append(Path.Combine(AppContext.BaseDirectory, "Contoso.Maui.Controls.dll")),
+                Manifest(("A", "1.0.0"), ("B", "2.0.0"))));
             Assert.Matches("^[0-9a-f]{32}$", first);
+        }
+
+        [Fact]
+        public void Pruning_removes_hosts_unused_for_two_weeks_and_their_lock_files()
+        {
+            var cache = Path.Combine(_root, "cache");
+            var now = DateTime.UtcNow;
+            string Host(string key, TimeSpan age, bool built = true)
+            {
+                var entry = Path.Combine(cache, key);
+                var marker = Path.Combine(entry, "runtime", ".complete");
+                Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+                File.WriteAllText(entry + ".lock", string.Empty);
+                if (built)
+                {
+                    File.WriteAllText(marker, string.Empty);
+                    File.SetLastWriteTimeUtc(marker, now - age);
+                }
+
+                Directory.SetLastWriteTimeUtc(entry, now - age);
+                return entry;
+            }
+
+            var current = Host("current", TimeSpan.FromDays(30));
+            var recent = Host("recent", TimeSpan.FromDays(13));
+            var old = Host("old", TimeSpan.FromDays(15));
+            var abandoned = Host("abandoned", TimeSpan.FromDays(20), built: false);
+
+            ProjectHostBuilder.PruneCache(cache, "current", now);
+
+            Assert.True(Directory.Exists(current));
+            Assert.True(Directory.Exists(recent));
+            Assert.False(Directory.Exists(old));
+            Assert.False(File.Exists(old + ".lock"));
+            Assert.False(Directory.Exists(abandoned));
+            ProjectHostBuilder.PruneCache(Path.Combine(_root, "missing"), "current", now);
+        }
+
+        [Fact]
+        public void Pruning_skips_a_host_another_process_is_building()
+        {
+            var cache = Path.Combine(_root, "cache");
+            var entry = Path.Combine(cache, "building");
+            Directory.CreateDirectory(entry);
+            Directory.SetLastWriteTimeUtc(entry, DateTime.UtcNow - TimeSpan.FromDays(30));
+
+            using (new FileStream(entry + ".lock", FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                ProjectHostBuilder.PruneCache(cache, "other", DateTime.UtcNow);
+            }
+
+            Assert.True(Directory.Exists(entry));
         }
 
         [Fact]

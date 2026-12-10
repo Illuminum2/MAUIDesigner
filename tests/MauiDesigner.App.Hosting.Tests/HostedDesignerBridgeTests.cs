@@ -217,7 +217,15 @@ public sealed class HostedDesignerBridgeTests
                 Depth = 2,
                 IsSelected = true,
                 CanMoveDown = true,
-                CanDelete = true
+                CanDelete = true,
+                CanWrap = true
+            }
+        ],
+        [
+            new DesignerWrapContainer
+            {
+                ControlType = "Microsoft.Maui.Controls.Grid",
+                DisplayName = "Grid"
             }
         ]);
         bridge.Start();
@@ -243,6 +251,12 @@ public sealed class HostedDesignerBridgeTests
             "layout-1",
             hierarchy.RootElement.GetProperty("hierarchyItems")[0]
                 .GetProperty("parentElementId")
+                .GetString());
+        Assert.True(hierarchy.RootElement.GetProperty("hierarchyItems")[0].GetProperty("canWrap").GetBoolean());
+        Assert.Equal(
+            "Microsoft.Maui.Controls.Grid",
+            hierarchy.RootElement.GetProperty("wrapContainers")[0]
+                .GetProperty("controlType")
                 .GetString());
 
         await writer.WriteLineAsync(
@@ -322,8 +336,10 @@ public sealed class HostedDesignerBridgeTests
             using var bridge = new HostedDesignerBridge(new UnixDomainSocketDesignerTransport(socketPath));
             var loaded = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var activated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var project = new TaskCompletionSource<DesignerProjectInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
             bridge.DocumentLoadRequested += (_, xaml) => loaded.TrySetResult(xaml);
             bridge.ActivateRequested += (_, _) => activated.TrySetResult();
+            bridge.ProjectInfoReceived += (_, info) => project.TrySetResult(info);
 
             bridge.Start();
             using Socket connection = await listener.AcceptAsync().WaitAsync(TimeSpan.FromSeconds(5));
@@ -339,10 +355,23 @@ public sealed class HostedDesignerBridgeTests
             await writer.WriteLineAsync("""{"type":"host.activate"}""");
             await activated.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+            await writer.WriteLineAsync("""{"type":"project.info"}""");
+            await writer.WriteLineAsync("""{"type":"project.info","projectFile":"/tmp/App.csproj","targetFramework":"net10.0-maccatalyst","referencePaths":["/tmp/refs"]}""");
+            DesignerProjectInfo info = await project.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("/tmp/App.csproj", info.ProjectFile);
+            Assert.Null(info.AssemblyPath);
+            Assert.Equal("net10.0-maccatalyst", info.TargetFramework);
+            Assert.Equal(["/tmp/refs"], info.ReferencePaths!);
+
             bridge.SendError("Something failed");
             using JsonDocument error = JsonDocument.Parse(await ReadLineAsync(reader));
             Assert.Equal("designer.error", error.RootElement.GetProperty("type").GetString());
             Assert.Equal("Something failed", error.RootElement.GetProperty("message").GetString());
+            Assert.False(error.RootElement.TryGetProperty("command", out _));
+
+            bridge.SendError("Nothing to unwrap", "unwrap");
+            using JsonDocument commandError = JsonDocument.Parse(await ReadLineAsync(reader));
+            Assert.Equal("unwrap", commandError.RootElement.GetProperty("command").GetString());
         }
         finally
         {
@@ -358,14 +387,17 @@ public sealed class HostedDesignerBridgeTests
             "MauiDesigner",
             "--designer-pipe", "pipe",
             "--designer-socket", "/tmp/mauid-1.sock",
-            "--designer-file", "/tmp/Page.xaml"
+            "--designer-file", "/tmp/Page.xaml",
+            "--designer-project", "/tmp/App.csproj"
         ]);
         using HostedDesignerBridge standalone = HostedDesignerBridge.FromCommandLine(["MauiDesigner"]);
 
         Assert.True(socket.IsHosted);
         Assert.Equal("/tmp/Page.xaml", socket.DocumentPath);
+        Assert.Equal("/tmp/App.csproj", socket.ProjectPath);
         Assert.False(standalone.IsHosted);
         Assert.Null(standalone.DocumentPath);
+        Assert.Null(standalone.ProjectPath);
     }
 
     // .NET implements named pipes on macOS and Linux as Unix domain sockets in the

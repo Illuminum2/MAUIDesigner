@@ -58,6 +58,7 @@ namespace MauiDesigner.VisualStudio
         private IReadOnlyList<DesignerToolboxItem>? _lastToolboxItems;
         private IReadOnlyList<DesignerToolboxItem>? _populatedToolboxItems;
         private IReadOnlyList<DesignerHierarchyItem>? _lastHierarchyItems;
+        private IReadOnlyList<DesignerWrapContainer> _lastWrapContainers = new List<DesignerWrapContainer>();
         private DesignerHierarchyToolWindow? _hierarchyWindow;
         private ProjectControlManifest _projectControls = new ProjectControlManifest();
         private bool _toolWindowsShown;
@@ -104,6 +105,7 @@ namespace MauiDesigner.VisualStudio
             _session.HierarchyChanged += OnHierarchyChanged;
             _session.SourceRevealRequested += OnSourceRevealRequested;
             _session.ErrorReported += (_, message) => WriteToOutput(message);
+            _session.CommandFailed += (_, message) => ShowInStatusBar(message);
         }
 
         /// <inheritdoc />
@@ -121,6 +123,7 @@ namespace MauiDesigner.VisualStudio
                 var projectFile = ProjectManifestProvider.FindProjectFile(
                     _hierarchy,
                     _documentMoniker);
+                var projectInfo = ProjectManifestProvider.ProjectInfo(_hierarchy, projectFile);
                 await TaskScheduler.Default;
                 _projectControls = ProjectManifestProvider.ForProject(projectFile);
 
@@ -146,6 +149,11 @@ namespace MauiDesigner.VisualStudio
                 RegisterFrameNotifications();
                 SubscribeToBufferChanges();
                 _session.OpenDocument(ReadBuffer(), _documentMoniker);
+                if (projectInfo is not null)
+                {
+                    // The designer reads the project's ViewModels from its build and watches it for rebuilds.
+                    _session.SetProjectInfo(projectInfo);
+                }
             }).FileAndForget("vs/mauidesigner/initialize");
         }
 
@@ -293,13 +301,15 @@ namespace MauiDesigner.VisualStudio
             object sender,
             IReadOnlyList<DesignerHierarchyItem> items)
         {
+            IReadOnlyList<DesignerWrapContainer> wrapContainers = _session.HierarchyWrapContainers;
             _lastHierarchyItems = items;
+            _lastWrapContainers = wrapContainers;
             _joinableTaskFactory.RunAsync(async () =>
             {
                 await _joinableTaskFactory.SwitchToMainThreadAsync();
                 if (Volatile.Read(ref _disposed) == 0)
                 {
-                    PublishHierarchy(items);
+                    PublishHierarchy(items, wrapContainers);
                 }
             }).FileAndForget("vs/mauidesigner/hierarchy");
         }
@@ -313,20 +323,25 @@ namespace MauiDesigner.VisualStudio
             ((IVsWindowFrame)window.Frame).ShowNoActivate();
             if (_lastHierarchyItems is not null)
             {
-                window.UpdateItems(_lastHierarchyItems);
+                window.UpdateItems(_lastHierarchyItems, _lastWrapContainers);
             }
         }
 
-        private void PublishHierarchy(IReadOnlyList<DesignerHierarchyItem> items)
+        private void PublishHierarchy(
+            IReadOnlyList<DesignerHierarchyItem> items,
+            IReadOnlyList<DesignerWrapContainer> wrapContainers)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             DesignerHierarchyToolWindow window =
                 _hierarchyWindow ??= _package.GetHierarchyWindow();
             window.SetOwner(this);
-            window.UpdateItems(items);
+            window.UpdateItems(items, wrapContainers);
         }
 
-        /// <summary>The designer's latest selection snapshot; it enables the hierarchy's structure commands.</summary>
+        /// <summary>
+        /// The designer's latest selection snapshot; it enables the hierarchy's structure
+        /// commands for a row in a selection of several elements.
+        /// </summary>
         internal DesignerSelectionSnapshot? LastSelection => _lastSelection;
 
         internal void PostDesignerCommand(string command) =>
@@ -693,6 +708,26 @@ namespace MauiDesigner.VisualStudio
                     pane.OutputStringThreadSafe($"MAUI Designer: {message}{Environment.NewLine}");
                 }
             }).FileAndForget("vs/mauidesigner/output");
+        }
+
+        /// <summary>
+        /// Shows a failed designer command in the status bar: the user is looking at the
+        /// designer rather than the output window, and the designer's own status bar is
+        /// hidden while it is embedded.
+        /// </summary>
+        private void ShowInStatusBar(string message)
+        {
+            _joinableTaskFactory.RunAsync(async () =>
+            {
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+
+                if (GetService(typeof(SVsStatusbar)) is IVsStatusbar statusBar &&
+                    ErrorHandler.Succeeded(statusBar.IsFrozen(out int frozen)) &&
+                    frozen == 0)
+                {
+                    statusBar.SetText($"MAUI Designer: {message}");
+                }
+            }).FileAndForget("vs/mauidesigner/statusbar");
         }
 
         protected override void OnClose()

@@ -6,6 +6,8 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Input;
 
+using MauiDesigner.Host.Protocol;
+
 namespace MauiDesigner.VisualStudio
 {
     /// <summary>Reparents the native designer window into a WPF editor surface.</summary>
@@ -127,8 +129,24 @@ namespace MauiDesigner.VisualStudio
             return true;
         }
 
+        // The designer shortcuts (docs/designer.md) this host turns into host.commands while
+        // the designer has the focus; the Rider plugin's ShortcutMap is the same. Designer
+        // shortcuts that are also global IDE commands (Ctrl+Shift+A, Ctrl+P) are left to the
+        // IDE, and the plain arrow keys (nudge) reach the designer itself, so holding them repeats.
         private static string? ResolveShortcut(int key, ModifierKeys modifiers)
         {
+            const int Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28;
+            const int OpenBracket = 0xDB, CloseBracket = 0xDD; // VK_OEM_4 and VK_OEM_6, [ and ] on US layouts
+            if ((modifiers & ModifierKeys.Control) != 0 && (modifiers & ModifierKeys.Shift) != 0)
+            {
+                return key switch
+                {
+                    CloseBracket => HostCommands.BringToFront,
+                    OpenBracket => HostCommands.SendToBack,
+                    _ => null
+                };
+            }
+
             if ((modifiers & ModifierKeys.Control) != 0)
             {
                 return key switch
@@ -136,10 +154,17 @@ namespace MauiDesigner.VisualStudio
                     0x41 => "selectAll",
                     0x43 => "copy",
                     0x44 => "duplicate",
+                    0x55 => HostCommands.Unwrap,
                     0x56 => "paste",
                     0x58 => "cut",
                     0x59 => "redo",
                     0x5A => "undo",
+                    Up => HostCommands.SelectParent,
+                    Down => HostCommands.SelectFirstChild,
+                    Right => HostCommands.SelectNextSibling,
+                    Left => HostCommands.SelectPreviousSibling,
+                    CloseBracket => "moveDown",
+                    OpenBracket => "moveUp",
                     _ => null
                 };
             }

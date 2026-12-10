@@ -203,6 +203,7 @@ public sealed class FormattingPreservingXamlWriter
             int cursor = span.StartTagEnd;
             var handled = new HashSet<string>(StringComparer.Ordinal);
             int index = 0;
+            int fragmentIndex = 0;
             while (index < items.Count)
             {
                 SourceItem item = items[index];
@@ -241,8 +242,7 @@ public sealed class FormattingPreservingXamlWriter
                 }
                 else
                 {
-                    builder.Append(leading);
-                    Append(builder, item.Span.Start, item.Span.End);
+                    builder.Append(leading).Append(PatchFragment(item, oldNode, newNode, ref fragmentIndex));
                 }
 
                 cursor = item.Span.End;
@@ -416,6 +416,77 @@ public sealed class FormattingPreservingXamlWriter
 
             return builder.ToString();
         }
+
+        /// <summary>
+        /// Markup the designer keeps as written, such as an item template: copied, or when the
+        /// command changed only attributes in it (a template's <c>x:DataType</c>), patched in place.
+        /// </summary>
+        private string PatchFragment(SourceItem item, DesignerNode oldNode, DesignerNode newNode, ref int fragmentIndex)
+        {
+            string source = Slice(item.Span.Start, item.Span.End);
+            if (fragmentIndex >= oldNode.PreservedContent.Length ||
+                !DesignerDocumentMatcher.SameFragments(
+                    [oldNode.PreservedContent[fragmentIndex]],
+                    [new XamlSyntaxFragment(item.Element.ToString(SaveOptions.DisableFormatting))]))
+            {
+                return source;
+            }
+
+            int index = fragmentIndex++;
+            if (newNode.PreservedContent.Length != oldNode.PreservedContent.Length ||
+                newNode.PreservedContent[index].Xml == oldNode.PreservedContent[index].Xml)
+            {
+                return source;
+            }
+
+            return PatchMarkup(item.Element, XElement.Parse(newNode.PreservedContent[index].Xml, LoadOptions.PreserveWhitespace));
+        }
+
+        /// <summary>Patches the attributes of <paramref name="source"/> to those of <paramref name="target"/>, which has the same elements.</summary>
+        private string PatchMarkup(XElement source, XElement target)
+        {
+            XElement[] sourceChildren = source.Elements().ToArray();
+            XElement[] targetChildren = target.Elements().ToArray();
+            if (source.Name != target.Name || sourceChildren.Length != targetChildren.Length)
+            {
+                throw new InvalidOperationException("Preserved markup changed its elements.");
+            }
+
+            ElementSpan span = _scanner.Scan(source);
+            var builder = new StringBuilder(PatchStartTag(
+                span,
+                WrittenAttributes(source, source),
+                WrittenAttributes(target, source),
+                [],
+                !span.SelfClosing));
+            if (span.SelfClosing)
+            {
+                return builder.ToString();
+            }
+
+            int cursor = span.StartTagEnd;
+            for (int index = 0; index < sourceChildren.Length; index++)
+            {
+                ElementSpan child = _scanner.Scan(sourceChildren[index]);
+                Append(builder, cursor, child.Start);
+                builder.Append(PatchMarkup(sourceChildren[index], targetChildren[index]));
+                cursor = child.End;
+            }
+
+            Append(builder, cursor, span.End);
+            return builder.ToString();
+        }
+
+        /// <summary>The attributes of <paramref name="element"/> by their written names, with the prefixes in scope at <paramref name="scope"/>.</summary>
+        private static ImmutableDictionary<string, DesignerValue> WrittenAttributes(XElement element, XElement scope) =>
+            element.Attributes()
+                .Where(attribute => !attribute.IsNamespaceDeclaration)
+                .ToImmutableDictionary(
+                    attribute => attribute.Name.Namespace == XNamespace.None
+                        ? attribute.Name.LocalName
+                        : $"{scope.GetPrefixOfNamespace(attribute.Name.Namespace) ?? element.GetPrefixOfNamespace(attribute.Name.Namespace)}:{attribute.Name.LocalName}",
+                    attribute => DesignerValue.Literal(attribute.Value),
+                    StringComparer.Ordinal);
 
         private string RenderNew(DesignerNode node, string indent)
         {

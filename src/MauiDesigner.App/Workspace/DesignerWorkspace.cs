@@ -378,13 +378,19 @@ public sealed class DesignerWorkspace
         return id;
     }
 
+    /// <summary>Whether the element alone can be wrapped: any element but the root can.</summary>
+    public bool CanWrap(ElementId id) =>
+        id != Session.Current.Root.Id && Session.Current.Find(id) is not null;
+
     /// <summary>Whether the selected element is a container whose children can take its place.</summary>
-    public bool CanUnwrapSelection =>
-        _selectedIds.Count == 1 &&
-        SelectedId != Session.Current.Root.Id &&
-        Session.Current.Find(SelectedId) is { Children.Length: > 0, PreservedContent.IsDefaultOrEmpty: true } container &&
+    public bool CanUnwrapSelection => _selectedIds.Count == 1 && CanUnwrap(SelectedId);
+
+    /// <summary>Whether the element is a container whose children can take its place.</summary>
+    public bool CanUnwrap(ElementId id) =>
+        id != Session.Current.Root.Id &&
+        Session.Current.Find(id) is { Children.Length: > 0, PreservedContent.IsDefaultOrEmpty: true } container &&
         (container.Children.Length == 1 ||
-         CanAcceptChildren(FindParent(Session.Current.Root, SelectedId)!.Id, container.Children.Length - 1));
+         CanAcceptChildren(FindParent(Session.Current.Root, id)!.Id, container.Children.Length - 1));
 
     public void UnwrapSelection()
     {
@@ -406,8 +412,18 @@ public sealed class DesignerWorkspace
     {
         grid = null;
         track = -1;
-        if (_selectedIds.Count != 1 ||
-            FindParent(Session.Current.Root, SelectedId) is not DesignerNode parent ||
+        return _selectedIds.Count == 1 && TryGetGridCell(SelectedId, axis, out grid, out track);
+    }
+
+    /// <summary>
+    /// The Grid whose rows or columns can be edited around an element: the element's parent
+    /// Grid, if its definitions are an attribute, and the track the element starts in.
+    /// </summary>
+    public bool TryGetGridCell(ElementId id, GridAxis axis, out DesignerNode? grid, out int track)
+    {
+        grid = null;
+        track = -1;
+        if (FindParent(Session.Current.Root, id) is not DesignerNode parent ||
             !_catalog.TryGet(parent.ControlType, out ControlDescriptor? descriptor) ||
             descriptor?.RuntimeType != typeof(Grid) ||
             !GridTracks.CanEdit(parent, axis))
@@ -416,7 +432,7 @@ public sealed class DesignerWorkspace
         }
 
         grid = parent;
-        track = GridTracks.IndexOf(Session.Current.Find(SelectedId)!, axis);
+        track = GridTracks.IndexOf(Session.Current.Find(id)!, axis);
         return true;
     }
 
@@ -443,6 +459,75 @@ public sealed class DesignerWorkspace
         }
     }
 
+    /// <summary>
+    /// The element a selection step leads to from the selected element (Scene Builder's
+    /// Select Parent, Select Next and Select Previous, plus the first child), if there is one.
+    /// </summary>
+    public ElementId? FindSelectionStep(SelectionStep step)
+    {
+        DesignerDocument document = Session.Current;
+        return step switch
+        {
+            SelectionStep.Parent => document.FindParent(SelectedId)?.Id,
+            SelectionStep.FirstChild => document.Find(SelectedId)?.Children.FirstOrDefault()?.Id,
+            SelectionStep.NextSibling => document.FindSibling(SelectedId, 1)?.Id,
+            SelectionStep.PreviousSibling => document.FindSibling(SelectedId, -1)?.Id,
+            _ => throw new ArgumentOutOfRangeException(nameof(step))
+        };
+    }
+
+    /// <summary>Selects the element a selection step leads to; does nothing when there is none.</summary>
+    public void SelectStep(SelectionStep step)
+    {
+        if (FindSelectionStep(step) is ElementId id)
+        {
+            Select(id);
+        }
+    }
+
+    /// <summary>
+    /// Moves the selected element to the end of its parent's children, so it is drawn in
+    /// front of its siblings.
+    /// </summary>
+    public bool BringSelectionToFront() =>
+        TryGetSelectedSiblingPosition(out DesignerNode? parent, out _) &&
+        MoveSelectionTo(parent!.Children.Length - 1);
+
+    /// <summary>Moves the selected element to the start of its parent's children, behind its siblings.</summary>
+    public bool SendSelectionToBack() => MoveSelectionTo(0);
+
+    /// <summary>Whether <see cref="NudgeSelection"/> moves anything: a selected element is positioned by AbsoluteLayout bounds.</summary>
+    public bool CanNudgeSelection => NudgeableSelection().Any();
+
+    /// <summary>
+    /// Moves the selected elements that AbsoluteLayout positions by the offset in design
+    /// units, as one undoable change. Positions stop at 0, as when dragging.
+    /// </summary>
+    public void NudgeSelection(double deltaX, double deltaY)
+    {
+        DesignerNode[] nodes = NudgeableSelection().ToArray();
+        if (nodes.Length == 0)
+        {
+            return;
+        }
+
+        Session.Execute(new CompositeDocumentCommand(
+            nodes
+                .Select(node => (IDocumentCommand)new SetBoundsCommand(node.Id, node.Bounds!.Value with
+                {
+                    X = Math.Max(0, node.Bounds.Value.X + deltaX),
+                    Y = Math.Max(0, node.Bounds.Value.Y + deltaY)
+                }))
+                .ToArray(),
+            nodes.Length == 1 ? "Move element" : $"Move {nodes.Length} elements"));
+    }
+
+    private IEnumerable<DesignerNode> NudgeableSelection() =>
+        GetSelectionRoots().Where(node =>
+            node.Bounds is not null &&
+            FindParent(Session.Current.Root, node.Id) is DesignerNode parent &&
+            IsAbsoluteLayout(parent.Id));
+
     public bool MoveSelectionUp() => MoveSelection(-1);
 
     public bool MoveSelectionDown() => MoveSelection(1);
@@ -454,13 +539,15 @@ public sealed class DesignerWorkspace
             throw new ArgumentOutOfRangeException(nameof(direction), "Direction must be -1 or 1.");
         }
 
-        if (!TryGetSelectedSiblingPosition(out DesignerNode? parent, out int index))
-        {
-            return false;
-        }
+        return TryGetSelectedSiblingPosition(out _, out int index) && MoveSelectionTo(index + direction);
+    }
 
-        int destinationIndex = index + direction;
-        if (destinationIndex < 0 || destinationIndex >= parent!.Children.Length)
+    private bool MoveSelectionTo(int destinationIndex)
+    {
+        if (!TryGetSelectedSiblingPosition(out DesignerNode? parent, out int index) ||
+            destinationIndex == index ||
+            destinationIndex < 0 ||
+            destinationIndex >= parent!.Children.Length)
         {
             return false;
         }

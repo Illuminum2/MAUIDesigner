@@ -83,14 +83,14 @@ public sealed class ElementContextMenu
         DesignerNode? node = document.Find(elementId);
         var entries = new List<ContextMenuEntry>
         {
-            Command("Cut", _workspace.CutSelection),
-            Command("Copy", _workspace.CopySelection),
-            Command("Paste", () => _workspace.Paste()),
-            Command("Duplicate", () => _workspace.DuplicateSelection()),
-            Command("Delete", _workspace.DeleteSelection),
+            Command("Cut", "cut", _workspace.CutSelection),
+            Command("Copy", "copy", _workspace.CopySelection),
+            Command("Paste", "paste", () => _workspace.Paste()),
+            Command("Duplicate", "duplicate", () => _workspace.DuplicateSelection()),
+            Command("Delete", "delete", _workspace.DeleteSelection),
             ContextMenuEntry.Separator,
-            Command("Move up", () => _workspace.MoveSelection(-1)),
-            Command("Move down", () => _workspace.MoveSelection(1))
+            Command("Move up", "moveUp", () => _workspace.MoveSelection(-1)),
+            Command("Move down", "moveDown", () => _workspace.MoveSelection(1))
         };
         if (node is null || node.Id == document.Root.Id)
         {
@@ -101,11 +101,11 @@ public sealed class ElementContextMenu
         entries.Add(new ContextMenuEntry(
             "Wrap in",
             Children: _workspace.WrapContainers
-                .Select(container => Command(container.DisplayName, () => _workspace.WrapSelection(container)))
+                .Select(container => Command(container.DisplayName, "wrapIn", () => _workspace.WrapSelection(container)))
                 .ToArray()));
         if (node.Children.Length > 0)
         {
-            entries.Add(Command("Unwrap", _workspace.UnwrapSelection));
+            entries.Add(Command("Unwrap", "unwrap", _workspace.UnwrapSelection));
         }
 
         if (document.FindParent(node.Id) is DesignerNode parent &&
@@ -114,19 +114,20 @@ public sealed class ElementContextMenu
         {
             entries.Add(new ContextMenuEntry("Grid", Children:
             [
-                Command("Insert row above", () => _workspace.InsertGridTrack(GridAxis.Row, after: false)),
-                Command("Insert row below", () => _workspace.InsertGridTrack(GridAxis.Row, after: true)),
-                Command("Insert column before", () => _workspace.InsertGridTrack(GridAxis.Column, after: false)),
-                Command("Insert column after", () => _workspace.InsertGridTrack(GridAxis.Column, after: true)),
+                Command("Insert row above", "insertRowAbove", () => _workspace.InsertGridTrack(GridAxis.Row, after: false)),
+                Command("Insert row below", "insertRowBelow", () => _workspace.InsertGridTrack(GridAxis.Row, after: true)),
+                Command("Insert column before", "insertColumnBefore", () => _workspace.InsertGridTrack(GridAxis.Column, after: false)),
+                Command("Insert column after", "insertColumnAfter", () => _workspace.InsertGridTrack(GridAxis.Column, after: true)),
                 ContextMenuEntry.Separator,
-                Command("Delete row", () => _workspace.DeleteGridTrack(GridAxis.Row)),
-                Command("Delete column", () => _workspace.DeleteGridTrack(GridAxis.Column))
+                Command("Delete row", "deleteRow", () => _workspace.DeleteGridTrack(GridAxis.Row)),
+                Command("Delete column", "deleteColumn", () => _workspace.DeleteGridTrack(GridAxis.Column))
             ]));
         }
 
         return entries;
 
-        ContextMenuEntry Command(string text, Action action) => new(text, () =>
+        // command: the host.command name, which a failure reports to the IDE host.
+        ContextMenuEntry Command(string text, string command, Action action) => new(text, () =>
         {
             try
             {
@@ -144,7 +145,7 @@ public sealed class ElementContextMenu
             }
             catch (InvalidOperationException exception)
             {
-                _status.Error($"{text}: {exception.Message}");
+                _status.ReportCommandFailure(command, $"{text}: {exception.Message}");
             }
         });
     }

@@ -14,6 +14,7 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
     public const string PipeArgument = "--designer-pipe";
     public const string SocketArgument = "--designer-socket";
     public const string FileArgument = "--designer-file";
+    public const string ProjectArgument = "--designer-project";
 
     private readonly IHostedDesignerTransport? _transport;
     private readonly ConcurrentQueue<string> _outgoing = new();
@@ -28,10 +29,12 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
 
     public HostedDesignerBridge(
         IHostedDesignerTransport? transport,
-        string? documentPath = null)
+        string? documentPath = null,
+        string? projectPath = null)
     {
         _transport = transport;
         DocumentPath = string.IsNullOrWhiteSpace(documentPath) ? null : documentPath;
+        ProjectPath = string.IsNullOrWhiteSpace(projectPath) ? null : projectPath;
     }
 
     /// <summary>
@@ -48,12 +51,15 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             : null;
         return new HostedDesignerBridge(
             transport,
-            GetArgumentValue(arguments, FileArgument));
+            GetArgumentValue(arguments, FileArgument),
+            GetArgumentValue(arguments, ProjectArgument));
     }
 
     public bool IsHosted => _transport is not null;
 
     public string? DocumentPath { get; }
+
+    public string? ProjectPath { get; }
 
     public event EventHandler<string>? DocumentLoadRequested;
 
@@ -66,6 +72,8 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
     public event EventHandler<ProjectControlManifest>? ProjectControlsReceived;
 
     public event EventHandler? ActivateRequested;
+
+    public event EventHandler<DesignerProjectInfo>? ProjectInfoReceived;
 
     public void Start()
     {
@@ -118,11 +126,14 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             Selection = selection
         });
 
-    public void SendHierarchySnapshot(IReadOnlyList<DesignerHierarchyItem> items) =>
+    public void SendHierarchySnapshot(
+        IReadOnlyList<DesignerHierarchyItem> items,
+        IReadOnlyList<DesignerWrapContainer> wrapContainers) =>
         Enqueue(new DesignerMessage
         {
             Type = MessageTypes.DesignerHierarchyChanged,
-            HierarchyItems = [.. items]
+            HierarchyItems = [.. items],
+            WrapContainers = [.. wrapContainers]
         });
 
     public void SendClosed(string requestId, string? xaml) =>
@@ -140,8 +151,8 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             SourceRange = new DesignerSourceRange { Start = start, End = end }
         });
 
-    public void SendError(string message) =>
-        Enqueue(new DesignerMessage { Type = MessageTypes.DesignerError, Message = message });
+    public void SendError(string message, string? command = null) =>
+        Enqueue(new DesignerMessage { Type = MessageTypes.DesignerError, Message = message, Command = command });
 
     private static string? GetArgumentValue(IReadOnlyList<string> arguments, string name)
     {
@@ -263,6 +274,19 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             else if (message?.Type == MessageTypes.HostActivate)
             {
                 ActivateRequested?.Invoke(this, EventArgs.Empty);
+            }
+            else if (message?.Type == MessageTypes.ProjectInfo &&
+                     !string.IsNullOrWhiteSpace(message.ProjectFile))
+            {
+                ProjectInfoReceived?.Invoke(
+                    this,
+                    new DesignerProjectInfo
+                    {
+                        ProjectFile = message.ProjectFile,
+                        AssemblyPath = message.AssemblyPath,
+                        TargetFramework = message.TargetFramework,
+                        ReferencePaths = message.ReferencePaths
+                    });
             }
             else if (message?.Type == MessageTypes.HostCommand &&
                      !string.IsNullOrWhiteSpace(message.Command))

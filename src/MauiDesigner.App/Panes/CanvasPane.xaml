@@ -7,35 +7,88 @@
     <Grid x:Name="PaneLayout" RowDefinitions="44,*,28">
         <Border
             x:Name="Toolbar"
-            Padding="10,0"
+            Padding="8,0"
             BackgroundColor="{StaticResource Surface}"
             Stroke="{StaticResource Border}"
             StrokeThickness="1">
+            <!--
+                One row of about 735 units: it fits the 740-unit canvas column that the
+                default window (1330 units wide on Mac Catalyst) leaves beside the sidebars.
+            -->
             <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
-                <HorizontalStackLayout VerticalOptions="Center" Spacing="6">
+                <HorizontalStackLayout VerticalOptions="Center" Spacing="4">
                     <Picker
                         x:Name="DevicePicker"
                         AutomationId="canvas-device"
-                        WidthRequest="154"
+                        WidthRequest="140"
                         SelectedIndexChanged="OnDeviceChanged" />
-                    <BoxView Margin="3,8" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
-                    <Button AutomationId="canvas-zoom-out" Clicked="OnZoomOutClicked" SemanticProperties.Description="Zoom out" Style="{StaticResource CompactToolbarButton}" Text="−" />
+                    <BoxView Margin="2,8" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                    <Button
+                        AutomationId="canvas-zoom-out"
+                        ImageSource="canvas_zoom_out.png"
+                        Clicked="OnZoomOutClicked"
+                        SemanticProperties.Description="Zoom out"
+                        ToolTipProperties.Text="Zoom out"
+                        Style="{StaticResource CompactToolbarButton}" />
                     <Label
                         x:Name="ZoomLabel"
                         AutomationId="canvas-zoom-value"
-                        WidthRequest="42"
+                        WidthRequest="38"
                         HorizontalTextAlignment="Center"
                         VerticalTextAlignment="Center"
                         FontAttributes="Bold"
                         FontSize="10"
                         TextColor="{StaticResource TextSecondary}" />
-                    <Button AutomationId="canvas-zoom-in" Clicked="OnZoomInClicked" SemanticProperties.Description="Zoom in" Style="{StaticResource CompactToolbarButton}" Text="+" />
-                    <Button AutomationId="canvas-zoom-fit" Clicked="OnZoomFitClicked" SemanticProperties.Description="Fit the design to the available canvas" Style="{StaticResource ToolbarButton}" Text="Fit" />
-                    <Button AutomationId="canvas-zoom-reset" Clicked="OnZoomResetClicked" SemanticProperties.Description="Reset zoom to one hundred percent" Style="{StaticResource ToolbarButton}" Text="1:1" />
-                    <BoxView Margin="3,8" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
-                    <Button x:Name="SnapButton" AutomationId="canvas-snap" Clicked="OnSnapClicked" SemanticProperties.Description="Toggle snapping" Style="{StaticResource ToolbarButton}" Text="Snap" />
-                    <Button x:Name="GridButton" AutomationId="canvas-grid" Clicked="OnGridClicked" SemanticProperties.Description="Toggle the canvas grid" Style="{StaticResource ToolbarButton}" Text="Grid" />
-                    <Button x:Name="RulersButton" AutomationId="canvas-rulers" Clicked="OnRulersClicked" SemanticProperties.Description="Toggle canvas rulers" Style="{StaticResource ToolbarButton}" Text="Rulers" />
+                    <Button
+                        AutomationId="canvas-zoom-in"
+                        ImageSource="canvas_zoom_in.png"
+                        Clicked="OnZoomInClicked"
+                        SemanticProperties.Description="Zoom in"
+                        ToolTipProperties.Text="Zoom in"
+                        Style="{StaticResource CompactToolbarButton}" />
+                    <Button
+                        AutomationId="canvas-zoom-fit"
+                        ContentLayout="Left,6"
+                        ImageSource="canvas_zoom_fit.png"
+                        Clicked="OnZoomFitClicked"
+                        SemanticProperties.Description="Fit the design to the available canvas"
+                        Style="{StaticResource CanvasToolbarButton}"
+                        Text="Fit" />
+                    <Button
+                        AutomationId="canvas-zoom-reset"
+                        ImageSource="canvas_zoom_reset.png"
+                        Clicked="OnZoomResetClicked"
+                        SemanticProperties.Description="Reset zoom to one hundred percent"
+                        ToolTipProperties.Text="Actual size (100%)"
+                        Style="{StaticResource CompactToolbarButton}" />
+                    <BoxView Margin="2,8" WidthRequest="1" BackgroundColor="{StaticResource Border}" />
+                    <Button
+                        x:Name="SnapButton"
+                        AutomationId="canvas-snap"
+                        ContentLayout="Left,6"
+                        ImageSource="canvas_snap.png"
+                        Clicked="OnSnapClicked"
+                        SemanticProperties.Description="Toggle snapping"
+                        Style="{StaticResource CanvasToolbarButton}"
+                        Text="Snap" />
+                    <Button
+                        x:Name="GridButton"
+                        AutomationId="canvas-grid"
+                        ContentLayout="Left,6"
+                        ImageSource="canvas_grid.png"
+                        Clicked="OnGridClicked"
+                        SemanticProperties.Description="Toggle the canvas grid"
+                        Style="{StaticResource CanvasToolbarButton}"
+                        Text="Grid" />
+                    <Button
+                        x:Name="RulersButton"
+                        AutomationId="canvas-rulers"
+                        ContentLayout="Left,6"
+                        ImageSource="canvas_rulers.png"
+                        Clicked="OnRulersClicked"
+                        SemanticProperties.Description="Toggle canvas rulers"
+                        Style="{StaticResource CanvasToolbarButton}"
+                        Text="Rulers" />
                     <Stepper
                         x:Name="GridSizeStepper"
                         AutomationId="canvas-grid-size"
@@ -43,10 +96,12 @@
                         Maximum="64"
                         Minimum="2"
                         SemanticProperties.Description="Change the canvas grid size"
+                        ToolTipProperties.Text="Grid size"
                         ValueChanged="OnGridSizeChanged" />
                     <Label
                         x:Name="GridSizeLabel"
-                        WidthRequest="24"
+                        ToolTipProperties.Text="Grid size"
+                        WidthRequest="36"
                         VerticalTextAlignment="Center"
                         FontAttributes="Bold"
                         FontSize="10"

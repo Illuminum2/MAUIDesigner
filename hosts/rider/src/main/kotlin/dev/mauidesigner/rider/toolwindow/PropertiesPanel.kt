@@ -85,7 +85,6 @@ class PropertiesPanel : DesignerStatePanel {
         table.tableHeader.reorderingAllowed = false
         table.selectionModel.selectionMode = ListSelectionModel.SINGLE_SELECTION
         table.putClientProperty("terminateEditOnFocusLost", true)
-        table.emptyText.text = "Select an element in the designer"
         table.setDefaultRenderer(Any::class.java, object : ColoredTableCellRenderer() {
             override fun customizeCellRenderer(
                 table: JTable, value: Any?, selected: Boolean, hasFocus: Boolean, row: Int, column: Int,
@@ -124,6 +123,7 @@ class PropertiesPanel : DesignerStatePanel {
 
     override fun refresh(controller: DesignerController?) {
         val newSelection = controller?.selection
+        table.emptyText.text = emptyStateText(controller, "Select an element in the designer")
         if (controller === this.controller && newSelection == selection) return
         this.controller = controller
         selection = newSelection
@@ -169,12 +169,15 @@ class PropertiesPanel : DesignerStatePanel {
 
     private fun updateHeader() {
         val current = selection
+        val controller = controller
         header.text = when {
-            controller == null -> "No designer is active"
+            // The table's empty text says why there is nothing.
+            controller == null || !controller.isRunning -> ""
             current == null || current.selectionCount == 0 -> "No selection"
             current.selectionCount > 1 -> "${current.selectionCount} elements selected"
             else -> current.displayName
         }
+        header.isVisible = header.text.isNotEmpty()
     }
 
     private inner class Model : AbstractTableModel() {

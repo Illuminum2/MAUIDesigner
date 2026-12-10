@@ -80,11 +80,13 @@ executable inside it. On Windows it accepts `MauiDesigner.exe` or its directory.
   then hard-links the designer directory next to it. It only builds on Windows. On other
   operating systems it fails with exit code 1 and a clear message.
 - **Cache:** `<key>` is a hash of the overlay format, `target`, the package ids and
-  versions, and the `MauiDesigner.dll` contents. A lock file serializes concurrent builds
+  versions, and the contents of the designer's own assemblies (`MauiDesigner*.dll`). A lock file serializes concurrent builds
   of the same key, also across IDEs. The default location is
   `~/Library/Caches/MauiDesigner/ProjectHosts` on macOS and
   `%LOCALAPPDATA%\MauiDesigner\ProjectHosts` on Windows. Delete a directory there to
-  force a rebuild.
+  force a rebuild. Only the staged `runtime` is kept (about 110 MB on a Mac); the build is
+  deleted once it is staged. Hosts not started for 14 days are removed, so the hosts of
+  earlier designer versions and earlier package sets do not pile up.
 
 ## Sample verification
 

@@ -200,7 +200,8 @@ class WindowsDesignerEmbedder(private val onShortcut: (String) -> Unit) : Dispos
             if (!designerHasFocus()) return false
             val control = (User32.INSTANCE.GetAsyncKeyState(VK_CONTROL).toInt() and 0x8000) != 0
             val alt = (info.flags and LLKHF_ALTDOWN) != 0
-            val command = ShortcutMap.resolve(key, control, alt) ?: return false
+            val shift = (User32.INSTANCE.GetAsyncKeyState(VK_SHIFT).toInt() and 0x8000) != 0
+            val command = ShortcutMap.resolve(key, control, alt, shift) ?: return false
             if (pressed.add(key)) onShortcut(command) // ignore auto-repeat
             return true
         }
@@ -232,6 +233,7 @@ class WindowsDesignerEmbedder(private val onShortcut: (String) -> Unit) : Dispos
         const val WM_KEYUP = 0x0101
         const val WM_SYSKEYDOWN = 0x0104
         const val WM_SYSKEYUP = 0x0105
+        const val VK_SHIFT = 0x10
         const val VK_CONTROL = 0x11
         const val LLKHF_ALTDOWN = 0x20
     }

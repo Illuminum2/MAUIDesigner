@@ -104,13 +104,16 @@ namespace MauiDesigner.Host.ProjectHosts
                     $"MauiDesigner.Core.dll in '{designer.AssemblyDirectory}'.");
             }
 
-            var key = ComputeKey(host.OverlayFormatVersion, designer.DesignerAssembly, projectControls);
-            var hostRoot = Path.Combine(cacheRoot ?? host.DefaultCacheRoot, key);
+            var key = ComputeKey(host.OverlayFormatVersion, DesignerAssemblies(designer), projectControls);
+            var root = cacheRoot ?? host.DefaultCacheRoot;
+            var hostRoot = Path.Combine(root, key);
             var runtimeRoot = Path.Combine(hostRoot, "runtime");
             var executablePath = host.ExecutablePath(runtimeRoot);
             var completionMarker = Path.Combine(runtimeRoot, ".complete");
             if (File.Exists(executablePath) && File.Exists(completionMarker))
             {
+                MarkUsed(completionMarker);
+                PruneCache(root, key, DateTime.UtcNow);
                 return new ProjectHostResult(executablePath, true);
             }
 
@@ -132,8 +135,13 @@ namespace MauiDesigner.Host.ProjectHosts
                         completionMarker,
                         DateTimeOffset.UtcNow.ToString("O"),
                         new UTF8Encoding(false));
+
+                    // The runtime is a copy; the build (about three times its size) is not used again.
+                    TryDeleteDirectory(buildRoot);
                 }
             }
+
+            PruneCache(root, key, DateTime.UtcNow);
 
             if (!File.Exists(executablePath))
             {
@@ -150,9 +158,19 @@ namespace MauiDesigner.Host.ProjectHosts
                 ? new WindowsProjectHost()
                 : new MacCatalystProjectHost();
 
+        /// <summary>
+        /// The designer's own assemblies, whose contents make up the designer build in the cache
+        /// key: a change in any of them (not only <c>MauiDesigner.dll</c>) needs a new host.
+        /// </summary>
+        private static IEnumerable<string> DesignerAssemblies(DesignerInstallation designer) =>
+            new[] { designer.DesignerAssembly, designer.CoreAssembly }
+                .Concat(Directory.EnumerateFiles(designer.AssemblyDirectory, "MauiDesigner.*.dll")
+                    .Where(path => !string.Equals(path, designer.CoreAssembly, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(path => path, StringComparer.Ordinal));
+
         internal static string ComputeKey(
             string overlayFormatVersion,
-            string designerAssembly,
+            IEnumerable<string> designerAssemblies,
             ProjectControlManifest projectControls)
         {
             var identity = new StringBuilder(overlayFormatVersion)
@@ -168,15 +186,94 @@ namespace MauiDesigner.Host.ProjectHosts
             }
 
             using var hash = SHA256.Create();
-            byte[] assemblyHash;
-            using (var stream = File.OpenRead(designerAssembly))
+            foreach (var assembly in designerAssemblies)
             {
-                assemblyHash = hash.ComputeHash(stream);
+                using var stream = File.OpenRead(assembly);
+                identity.Append('\n').Append(Convert.ToBase64String(hash.ComputeHash(stream)));
             }
 
-            identity.Append('\n').Append(Convert.ToBase64String(assemblyHash));
             var key = hash.ComputeHash(Encoding.UTF8.GetBytes(identity.ToString()));
             return string.Concat(key.Take(16).Select(value => value.ToString("x2")));
+        }
+
+        /// <summary>How long a host may go without being started before the cache removes it.</summary>
+        internal static readonly TimeSpan UnusedHostLifetime = TimeSpan.FromDays(14);
+
+        /// <summary>
+        /// Removes the hosts in <paramref name="cacheRoot"/>, other than <paramref name="keep"/>, that
+        /// were not started for <see cref="UnusedHostLifetime"/>: every designer update and every
+        /// change to a project's packages makes a new host, of a few hundred MB, and the old ones
+        /// are never started again. Hosts another process is building are left alone.
+        /// </summary>
+        internal static void PruneCache(string cacheRoot, string keep, DateTime nowUtc)
+        {
+            IEnumerable<string> entries;
+            try
+            {
+                entries = Directory.EnumerateDirectories(cacheRoot).ToList();
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            foreach (var entry in entries)
+            {
+                if (string.Equals(Path.GetFileName(entry), keep, StringComparison.OrdinalIgnoreCase) ||
+                    nowUtc - LastUsed(entry) < UnusedHostLifetime)
+                {
+                    continue;
+                }
+
+                FileStream lockStream;
+                try
+                {
+                    // Deleted on close, so no lock file is left behind either.
+                    lockStream = new FileStream(
+                        entry + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                }
+                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                using (lockStream)
+                {
+                    TryDeleteDirectory(entry);
+                }
+            }
+        }
+
+        /// <summary>When the host in <paramref name="entry"/> was last started, or built.</summary>
+        private static DateTime LastUsed(string entry)
+        {
+            var marker = Path.Combine(entry, "runtime", ".complete");
+            return File.Exists(marker) ? File.GetLastWriteTimeUtc(marker) : Directory.GetLastWriteTimeUtc(entry);
+        }
+
+        private static void MarkUsed(string completionMarker)
+        {
+            try
+            {
+                File.SetLastWriteTimeUtc(completionMarker, DateTime.UtcNow);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+            }
+        }
+
+        private static void TryDeleteDirectory(string path)
+        {
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, true);
+                }
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+            }
         }
 
         private static FileStream AcquireLock(string path)

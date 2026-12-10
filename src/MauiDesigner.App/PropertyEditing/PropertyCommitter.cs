@@ -4,6 +4,7 @@ using MauiDesigner.App.Rendering;
 using MauiDesigner.App.Common;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.Core.Documents;
+using MauiDesigner.Core.Xaml;
 
 namespace MauiDesigner.App.PropertyEditing;
 
@@ -79,6 +80,38 @@ public sealed class PropertyCommitter
         stopwatch.Stop();
         DesignerPerformance.Report("literal-property-commit", stopwatch.Elapsed, 16);
         _status.Success(newValue is null ? $"{property.Name} reset to its default" : $"{property.Name} updated");
+    }
+
+    /// <summary>
+    /// Binds <paramref name="propertyName"/> to <paramref name="binding"/>, replacing any value it
+    /// had, or removes the binding when it is <c>null</c>; one undoable change either way.
+    /// </summary>
+    public void CommitBinding(ElementId elementId, string propertyName, BindingMarkup? binding)
+    {
+        DesignerNode? element = _workspace.Session.Current.Find(elementId);
+        DesignerValue? value = binding is null ? null : new DesignerValue(binding.ToString(), DesignerValueKind.MarkupExtension);
+        if (element is null || element.Properties.GetValueOrDefault(propertyName) == value)
+        {
+            Rejected?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        _workspace.Session.Execute(new SetPropertyCommand(elementId, propertyName, value));
+        _status.Success(binding is null ? $"{propertyName} unbound" : $"{propertyName} bound to {binding.Path}");
+    }
+
+    /// <summary>Runs a document command from the inspector, reporting a failure in the status bar.</summary>
+    public void Execute(IDocumentCommand command, string commandName)
+    {
+        try
+        {
+            _workspace.Session.Execute(command);
+            _status.Success(command.Description);
+        }
+        catch (InvalidOperationException exception)
+        {
+            _status.ReportCommandFailure(commandName, exception.Message);
+        }
     }
 
     private void Reject(string message)

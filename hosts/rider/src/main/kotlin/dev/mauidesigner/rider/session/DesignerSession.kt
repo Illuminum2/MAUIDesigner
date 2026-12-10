@@ -20,12 +20,14 @@ import dev.mauidesigner.rider.protocol.HostCommand
 import dev.mauidesigner.rider.protocol.ManifestsPush
 import dev.mauidesigner.rider.protocol.ManifestsRequest
 import dev.mauidesigner.rider.protocol.Message
+import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.Protocol
 import dev.mauidesigner.rider.protocol.RevealSource
 import dev.mauidesigner.rider.protocol.SelectionChanged
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxChanged
 import dev.mauidesigner.rider.protocol.ToolboxItem
+import dev.mauidesigner.rider.protocol.WrapContainer
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -54,6 +56,10 @@ class DesignerSession(
     @Volatile
     var manifests: JsonObject = ManifestCli.emptyManifest()
 
+    /** Sent as `project.info` after the document on every handshake, so the designer can read the ViewModels. */
+    @Volatile
+    var projectInfo: ProjectInfo? = null
+
     @Volatile
     var state: SessionState = SessionState.STARTING
         private set
@@ -72,6 +78,11 @@ class DesignerSession(
 
     @Volatile
     var lastHierarchy: List<HierarchyItem> = emptyList()
+        private set
+
+    /** The containers Wrap In offers for a [lastHierarchy] item with `canWrap`. */
+    @Volatile
+    var lastHierarchyWrapContainers: List<WrapContainer> = emptyList()
         private set
 
     private var connection: DesignerConnection? = null
@@ -228,6 +239,7 @@ class DesignerSession(
             DesignerReady -> {
                 handshakeDone = true
                 sync.onDesignerReady(document.text(), xamlPath)
+                projectInfo?.let(::post)
                 val queued = synchronized(queuedCommands) { queuedCommands.toList().also { queuedCommands.clear() } }
                 queued.forEach(::post)
                 setState(SessionState.CONNECTED, null)
@@ -254,12 +266,14 @@ class DesignerSession(
                 listener.selectionChanged(message.selection)
             }
             is HierarchyChanged -> {
+                lastHierarchyWrapContainers = message.wrapContainers
                 lastHierarchy = message.items
                 listener.hierarchyChanged(message.items)
             }
             is DesignerError -> {
                 log.warn("MAUI Designer error: ${message.message}")
-                listener.designerError(message.message)
+                val command = message.command
+                if (command == null) listener.designerError(message.message) else listener.commandFailed(command, message.message)
             }
             is RevealSource -> listener.revealSource(message.start, message.end)
             else -> Unit

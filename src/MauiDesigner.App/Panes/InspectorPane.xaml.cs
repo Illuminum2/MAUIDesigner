@@ -1,16 +1,20 @@
 using MauiDesigner.App.Catalog;
+using MauiDesigner.App.Mvvm;
 using MauiDesigner.App.PropertyEditing;
 using MauiDesigner.App.Rendering;
 using MauiDesigner.App.Common;
 using MauiDesigner.App.Workspace;
+using MauiDesigner.App.Xaml;
 using MauiDesigner.Core.Documents;
+using MauiDesigner.Core.Xaml;
 
 namespace MauiDesigner.App.Panes;
 
 /// <summary>
 /// Edits the selected control. Like Scene Builder's inspector, its sections are an
-/// accordion: Properties (content, appearance, behavior) and Layout (size, spacing,
-/// alignment, grid placement). A search filters both.
+/// accordion: Properties (content, appearance, behavior), Layout (size, spacing,
+/// alignment, grid placement) and Bindings (the ViewModel it is connected to). A search
+/// filters the first two.
 /// </summary>
 public partial class InspectorPane : ContentView
 {
@@ -20,6 +24,8 @@ public partial class InspectorPane : ContentView
     private readonly PropertyCommitter _committer;
     private readonly PropertyDefaultValues _defaults;
     private readonly DesignerStatus _status;
+    private readonly DesignerBindings _bindings;
+    private readonly XamlWorkspace _xamlWorkspace;
 
     public InspectorPane(
         IControlCatalog catalog,
@@ -27,7 +33,9 @@ public partial class InspectorPane : ContentView
         PropertyEditorRegistry editors,
         PropertyCommitter committer,
         PropertyDefaultValues defaults,
-        DesignerStatus status)
+        DesignerStatus status,
+        DesignerBindings bindings,
+        XamlWorkspace xamlWorkspace)
     {
         InitializeComponent();
         _catalog = catalog;
@@ -36,12 +44,15 @@ public partial class InspectorPane : ContentView
         _committer = committer;
         _defaults = defaults;
         _status = status;
+        _bindings = bindings;
+        _xamlWorkspace = xamlWorkspace;
     }
 
     public void Refresh()
     {
         PropertiesHost.Clear();
         LayoutHost.Clear();
+        RenderBindings(_workspace.SelectionCount == 1 ? _workspace.Session.Current.Find(_workspace.SelectedId) : null);
         if (_workspace.SelectionCount > 1)
         {
             SelectionTitle.Text = $"{_workspace.SelectionCount} controls selected";
@@ -113,9 +124,17 @@ public partial class InspectorPane : ContentView
     }
 
     // A property the XAML sets has a bold name and a Reset button that removes the attribute;
-    // an unset one shows its default, dimmed (see PropertyEditorContext).
+    // an unset one shows its default, dimmed (see PropertyEditorContext). A bound one is
+    // read-only here and edited in the Bindings section.
     private View? CreateRow(DesignerNode selected, ControlDescriptor descriptor, PropertyDescriptor property)
     {
+        if (selected.Properties.TryGetValue(property.Name, out DesignerValue? written) &&
+            written.Kind == DesignerValueKind.MarkupExtension &&
+            BindingMarkup.TryParse(written.Text, out BindingMarkup? binding))
+        {
+            return BoundPropertyRow(property.Name, binding!);
+        }
+
         var name = new Label { Text = property.Name, FontSize = 10, VerticalTextAlignment = TextAlignment.Center };
         var reset = new Button
         {
@@ -170,6 +189,54 @@ public partial class InspectorPane : ContentView
         {
             Spacing = 3,
             Children = { header, editor }
+        };
+    }
+
+    /// <summary>
+    /// A bound property, read-only so a literal editor never overwrites the binding by
+    /// accident; "Edit binding" opens it in the Bindings section.
+    /// </summary>
+    private View BoundPropertyRow(string propertyName, BindingMarkup binding)
+    {
+        var line = new Grid
+        {
+            ColumnSpacing = 4,
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }
+        };
+        var text = new Label
+        {
+            Text = $"⇄ {binding}",
+            FontSize = 11,
+            LineBreakMode = LineBreakMode.TailTruncation,
+            VerticalTextAlignment = TextAlignment.Center,
+            TextColor = (Color)Application.Current!.Resources["Primary"]
+        };
+        SemanticProperties.SetDescription(text, $"{propertyName} is bound: {binding}");
+        line.Add(text, 0);
+        var edit = new Button
+        {
+            Text = "Edit binding",
+            Style = (Style)Application.Current!.Resources["CompactToolbarButton"],
+            FontSize = 10,
+            HeightRequest = 26,
+            MinimumHeightRequest = 26,
+            AutomationId = $"property-edit-binding-{propertyName}"
+        };
+        edit.Clicked += (_, _) => EditBinding(propertyName);
+        line.Add(edit, 1);
+        return new VerticalStackLayout
+        {
+            Spacing = 3,
+            Children =
+            {
+                new Label
+                {
+                    Text = propertyName,
+                    FontSize = 10,
+                    TextColor = (Color)Application.Current!.Resources["TextSecondary"]
+                },
+                line
+            }
         };
     }
 

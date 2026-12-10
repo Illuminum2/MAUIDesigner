@@ -21,7 +21,8 @@ public partial class CanvasPane : ContentView
     private readonly ControlMaterializer _materializer;
     private readonly DesignerViewportState _viewport;
     private readonly DesignerStatus _status;
-    private bool _viewportInitialized;
+    // Fit until the user zooms or pans by hand; the canvas then stays where they put it.
+    private bool _fitsViewport = true;
 
     public CanvasPane(
         IControlCatalog catalog,
@@ -72,6 +73,7 @@ public partial class CanvasPane : ContentView
     {
         if (_workspace.Session.Current.Find(elementId)?.Bounds is { } bounds)
         {
+            _fitsViewport = false;
             _viewport.CenterOn(
                 bounds.X + bounds.Width / 2,
                 bounds.Y + bounds.Height / 2,
@@ -129,18 +131,29 @@ public partial class CanvasPane : ContentView
     /// <summary>Redraws the selection, drop-target and drag chrome over the rendered controls.</summary>
     public void RefreshSelectionChrome() => _materializer.UpdateInteraction();
 
-    public void ZoomIn() => ZoomAtCenter(_viewport.Zoom + 0.1);
+    public void ZoomIn()
+    {
+        _fitsViewport = false;
+        ZoomAtCenter(_viewport.Zoom + 0.1);
+    }
 
-    public void ZoomOut() => ZoomAtCenter(_viewport.Zoom - 0.1);
+    public void ZoomOut()
+    {
+        _fitsViewport = false;
+        ZoomAtCenter(_viewport.Zoom - 0.1);
+    }
 
+    /// <summary>Fits the design into the canvas, and keeps it fitted as the canvas resizes until the user zooms or pans.</summary>
     public void ZoomToFit()
     {
+        _fitsViewport = true;
         _viewport.Fit(CanvasViewport.Width, CanvasViewport.Height);
         UpdateViewportVisuals();
     }
 
     public void ResetZoom()
     {
+        _fitsViewport = false;
         _viewport.Reset(CanvasViewport.Width, CanvasViewport.Height);
         UpdateViewportVisuals();
     }
@@ -194,12 +207,14 @@ public partial class CanvasPane : ContentView
 
     private void OnPanRequested(object? sender, CanvasPanEventArgs e)
     {
+        _fitsViewport = false;
         _viewport.PanBy(e.DeltaX, e.DeltaY);
         UpdateViewportVisuals();
     }
 
     private void OnZoomRequested(object? sender, CanvasZoomEventArgs e)
     {
+        _fitsViewport = false;
         double factor = e.Factor ?? (e.WheelDelta > 0 ? 1.1 : 0.9);
         _viewport.ZoomAt(_viewport.Zoom * factor, e.X, e.Y);
         UpdateViewportVisuals();
@@ -243,9 +258,8 @@ public partial class CanvasPane : ContentView
 
     private void OnViewportSizeChanged(object? sender, EventArgs e)
     {
-        if (!_viewportInitialized && CanvasViewport.Width > 0 && CanvasViewport.Height > 0)
+        if (_fitsViewport && CanvasViewport.Width > 0 && CanvasViewport.Height > 0)
         {
-            _viewportInitialized = true;
             ZoomToFit();
         }
     }
@@ -260,7 +274,7 @@ public partial class CanvasPane : ContentView
                 0))));
 
     private void OnToolboxDropFailed(object? sender, CanvasToolboxDropFailedEventArgs e) =>
-        _status.Error($"The Toolbox item could not be dropped: {e.Message}");
+        _status.ReportCommandFailure("insertControl", $"The Toolbox item could not be dropped: {e.Message}");
 
     private void ZoomAtCenter(double zoom)
     {
@@ -281,7 +295,7 @@ public partial class CanvasPane : ContentView
         UpdateToggleButton(GridButton, _viewport.ShowGrid);
         UpdateToggleButton(SnapButton, _viewport.SnapToGrid);
         UpdateToggleButton(RulersButton, _viewport.ShowRulers);
-        GridSizeLabel.Text = _viewport.GridSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        GridSizeLabel.Text = _viewport.GridSize.ToString(System.Globalization.CultureInfo.InvariantCulture) + " px";
         GridOverlay.Invalidate();
         RulerOverlay.Invalidate();
         _materializer.RefreshGridTrackOverlays();

@@ -286,6 +286,95 @@ public sealed class DesignerWorkspaceTests
         Assert.False(workspace.CanMoveSelectionDown);
     }
 
+    [Fact]
+    public void Bring_to_front_and_send_to_back_move_to_the_ends_of_the_drawing_order()
+    {
+        ReflectionControlCatalog catalog = CreateCatalog();
+        var workspace = new DesignerWorkspace(catalog);
+        ControlDescriptor button = Find(catalog, typeof(Button));
+        ElementId firstId = workspace.Add(button);
+        ElementId secondId = workspace.Add(button);
+        ElementId thirdId = workspace.Add(button);
+
+        workspace.Select(firstId);
+        Assert.True(workspace.BringSelectionToFront());
+        Assert.Equal(new[] { secondId, thirdId, firstId }, workspace.Session.Current.Root.Children.Select(child => child.Id));
+        Assert.False(workspace.BringSelectionToFront());
+
+        Assert.True(workspace.SendSelectionToBack());
+        Assert.Equal(new[] { firstId, secondId, thirdId }, workspace.Session.Current.Root.Children.Select(child => child.Id));
+        Assert.False(workspace.SendSelectionToBack());
+    }
+
+    [Fact]
+    public void Selection_steps_walk_to_the_parent_first_child_and_siblings()
+    {
+        ReflectionControlCatalog catalog = CreateCatalog();
+        var workspace = new DesignerWorkspace(catalog);
+        ElementId stackId = workspace.Add(Find(catalog, typeof(VerticalStackLayout)));
+        ElementId firstId = workspace.Add(Find(catalog, typeof(Label)), stackId);
+        ElementId secondId = workspace.Add(Find(catalog, typeof(Label)), stackId);
+        ElementId rootId = workspace.Session.Current.Root.Id;
+
+        workspace.Select(firstId);
+        Assert.Equal(secondId, workspace.FindSelectionStep(SelectionStep.NextSibling));
+        Assert.Null(workspace.FindSelectionStep(SelectionStep.PreviousSibling));
+        Assert.Null(workspace.FindSelectionStep(SelectionStep.FirstChild));
+
+        workspace.SelectStep(SelectionStep.Parent);
+        Assert.Equal(stackId, workspace.SelectedId);
+        workspace.SelectStep(SelectionStep.FirstChild);
+        Assert.Equal(firstId, workspace.SelectedId);
+
+        workspace.Select(rootId);
+        workspace.SelectStep(SelectionStep.Parent);
+        Assert.Equal(rootId, workspace.SelectedId);
+    }
+
+    [Fact]
+    public void Nudging_moves_absolute_layout_children_in_one_step_and_stops_at_zero()
+    {
+        ReflectionControlCatalog catalog = CreateCatalog();
+        var workspace = new DesignerWorkspace(catalog);
+        ElementId buttonId = workspace.Add(Find(catalog, typeof(Button)));
+        RectD before = workspace.Session.Current.Find(buttonId)!.Bounds!.Value;
+
+        Assert.True(workspace.CanNudgeSelection);
+        workspace.NudgeSelection(-1000, 10);
+
+        RectD after = workspace.Session.Current.Find(buttonId)!.Bounds!.Value;
+        Assert.Equal(before with { X = 0, Y = before.Y + 10 }, after);
+        Assert.True(workspace.Session.Undo());
+        Assert.Equal(before, workspace.Session.Current.Find(buttonId)!.Bounds);
+
+        ElementId stackId = workspace.Add(Find(catalog, typeof(VerticalStackLayout)));
+        workspace.Add(Find(catalog, typeof(Label)), stackId);
+        Assert.False(workspace.CanNudgeSelection);
+    }
+
+    [Fact]
+    public void Structure_capabilities_describe_any_element_not_only_the_selection()
+    {
+        ReflectionControlCatalog catalog = CreateCatalog();
+        var workspace = new DesignerWorkspace(catalog);
+        ElementId gridId = workspace.Add(Find(catalog, typeof(Grid)));
+        workspace.Session.Execute(new SetPropertyCommand(gridId, "RowDefinitions", DesignerValue.Literal("Auto,*")));
+        ElementId borderId = workspace.Add(Find(catalog, typeof(Border)), gridId);
+        ElementId labelId = workspace.Add(Find(catalog, typeof(Label)), borderId);
+        ElementId rootId = workspace.Session.Current.Root.Id;
+        workspace.Select(rootId);
+
+        Assert.False(workspace.CanWrap(rootId));
+        Assert.True(workspace.CanWrap(labelId));
+        Assert.True(workspace.CanUnwrap(borderId));
+        Assert.False(workspace.CanUnwrap(labelId));
+        Assert.True(workspace.TryGetGridCell(borderId, GridAxis.Row, out DesignerNode? grid, out int row));
+        Assert.Equal(gridId, grid!.Id);
+        Assert.Equal(0, row);
+        Assert.False(workspace.TryGetGridCell(labelId, GridAxis.Row, out _, out _));
+        Assert.False(workspace.CanUnwrapSelection);
+    }
+
     private static ReflectionControlCatalog CreateCatalog()
     {
         var catalog = new ReflectionControlCatalog(

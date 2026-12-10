@@ -84,6 +84,29 @@ val writeBuildInfo by tasks.registering {
 }
 sourceSets.main { resources.srcDir(writeBuildInfo) }
 
+// -PnativeDist=<dir> ships the designer and manifest CLI that tools/build-native.sh builds
+// into <dir> as the plugin's `native` folder, so an installed plugin needs no checkout
+// (see BundledNative.kt). Without it the plugin looks for them in a development root.
+val nativeDist = providers.gradleProperty("nativeDist").map { file(it) }
+// Every sandbox: buildPlugin's and runIde's (prepareSandbox_runIde).
+tasks.withType<org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask>().configureEach {
+    if (nativeDist.isPresent) {
+        val dist = nativeDist.get()
+        doFirst {
+            require(dist.resolve("cli/MauiDesigner.Cli.dll").isFile) { "$dist has no cli/MauiDesigner.Cli.dll; run tools/build-native.sh" }
+            require(dist.listFiles().orEmpty().any { it.name.startsWith("designer-") && it.name.endsWith(".zip") }) {
+                "$dist has no designer-<rid>.zip; run tools/build-native.sh"
+            }
+        }
+        from(dist) { into(pluginName.map { "$it/native" }) }
+    }
+}
+
+// ./gradlew runIde -PrunIdeOpen=../../samples/SampleApp opens a solution or folder in the sandbox IDE.
+tasks.runIde {
+    providers.gradleProperty("runIdeOpen").orNull?.let { args(file(it).canonicalPath) }
+}
+
 tasks.test {
     useJUnitPlatform()
     // Golden protocol messages shared with the .NET tests.

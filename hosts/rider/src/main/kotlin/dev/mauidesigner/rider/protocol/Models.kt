@@ -48,7 +48,7 @@ data class SelectionSnapshot(
     val canDeleteGridColumn: Boolean = false,
 )
 
-/** A container `wrapIn` accepts for the current selection. */
+/** A container `wrapIn` accepts for the selection (or, in a hierarchy snapshot, for a single element). */
 data class WrapContainer(
     val controlType: String,
     val displayName: String,
@@ -64,7 +64,56 @@ data class HierarchyItem(
     val canMoveUp: Boolean,
     val canMoveDown: Boolean,
     val canDelete: Boolean,
+    /** The element's `x:Name`, if it has one. */
+    val name: String? = null,
+    // The structure commands as they apply when this element alone is selected; designers
+    // that predate them send none, which reads as false.
+    val canWrap: Boolean = false,
+    val canUnwrap: Boolean = false,
+    val canEditGridRows: Boolean = false,
+    val canEditGridColumns: Boolean = false,
+    val canDeleteGridRow: Boolean = false,
+    val canDeleteGridColumn: Boolean = false,
 )
+
+/**
+ * The structure commands (Wrap In, Unwrap, Grid rows and columns) a hierarchy row's context
+ * menu enables. Same rule as `DesignerStructureCommands` in src/MauiDesigner.Host.
+ */
+data class StructureCommands(
+    val wrapContainers: List<WrapContainer>,
+    val canUnwrap: Boolean,
+    val canEditGridRows: Boolean,
+    val canEditGridColumns: Boolean,
+    val canDeleteGridRow: Boolean,
+    val canDeleteGridColumn: Boolean,
+) {
+    companion object {
+        /**
+         * The commands for a right-clicked [row]. A row that belongs to a selection of several
+         * elements keeps that selection ([keepsSelection]), so the selection snapshot applies.
+         * Any other row becomes the only selection, so its own capabilities apply: unlike the
+         * selection snapshot, they are current before the designer answers the `selectElement`
+         * the right-click sent. [wrapContainers] come from the hierarchy snapshot of [row].
+         */
+        fun forRow(row: HierarchyItem, selection: SelectionSnapshot?, wrapContainers: List<WrapContainer>): StructureCommands =
+            if (selection != null && keepsSelection(row, selection)) {
+                StructureCommands(
+                    selection.wrapContainers, selection.canUnwrap, selection.canEditGridRows,
+                    selection.canEditGridColumns, selection.canDeleteGridRow, selection.canDeleteGridColumn,
+                )
+            } else {
+                StructureCommands(
+                    if (row.canWrap) wrapContainers else emptyList(), row.canUnwrap, row.canEditGridRows,
+                    row.canEditGridColumns, row.canDeleteGridRow, row.canDeleteGridColumn,
+                )
+            }
+
+        /** Whether right-clicking [row] keeps the designer's selection: the row is one of several selected elements. */
+        fun keepsSelection(row: HierarchyItem, selection: SelectionSnapshot?): Boolean =
+            row.isSelected && (selection?.selectionCount ?: 0) > 1
+    }
+}
 
 /** Same rules as `DesignerToolboxCategories` in src/MauiDesigner.Host. */
 object ToolboxCategories {

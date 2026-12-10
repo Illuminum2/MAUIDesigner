@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:SampleApp.ViewModels"
+             xmlns:models="clr-namespace:SampleApp.Models"
+             x:Class="SampleApp.Views.ProductsPage"
+             x:DataType="vm:ProductsViewModel"
+             Title="{Binding Title}">
+
+    <Grid RowDefinitions="Auto,*" Padding="16" RowSpacing="12">
+        <HorizontalStackLayout Spacing="8">
+            <Entry
+                Placeholder="New product"
+                Text="{Binding NewProductName, Mode=TwoWay}"
+                WidthRequest="240" />
+            <Button
+                Text="Add"
+                Command="{Binding AddCommand}" />
+        </HorizontalStackLayout>
+
+        <RefreshView
+            Grid.Row="1"
+            IsRefreshing="{Binding IsBusy, Mode=TwoWay}"
+            Command="{Binding RefreshCommand}">
+            <CollectionView
+                ItemsSource="{Binding Products}"
+                SelectedItem="{Binding SelectedProduct, Mode=TwoWay}"
+                SelectionMode="Single">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="models:Product">
+                        <SwipeView>
+                            <SwipeView.RightItems>
+                                <SwipeItem
+                                    Text="Delete"
+                                    Command="{Binding DeleteCommand, Source={RelativeSource AncestorType={x:Type vm:ProductsViewModel}}, x:DataType=vm:ProductsViewModel}"
+                                    CommandParameter="{Binding .}" />
+                            </SwipeView.RightItems>
+                            <Grid ColumnDefinitions="*,Auto" Padding="0,8">
+                                <Label Text="{Binding Name}" />
+                                <Label
+                                    Grid.Column="1"
+                                    Text="{Binding Price, StringFormat='{0:C}'}" />
+                            </Grid>
+                        </SwipeView>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </RefreshView>
+    </Grid>
+
+</ContentPage>

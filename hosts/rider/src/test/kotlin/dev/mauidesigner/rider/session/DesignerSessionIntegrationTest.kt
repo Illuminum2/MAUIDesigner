@@ -2,6 +2,7 @@
 package dev.mauidesigner.rider.session
 
 import com.google.gson.JsonParser
+import dev.mauidesigner.rider.protocol.Commands
 import dev.mauidesigner.rider.protocol.DesignerClosed
 import dev.mauidesigner.rider.protocol.DesignerError
 import dev.mauidesigner.rider.protocol.DesignerReady
@@ -18,8 +19,10 @@ import dev.mauidesigner.rider.protocol.HostReady
 import dev.mauidesigner.rider.protocol.ManifestsPush
 import dev.mauidesigner.rider.protocol.ManifestsRequest
 import dev.mauidesigner.rider.protocol.Message
+import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.Protocol
 import dev.mauidesigner.rider.protocol.RevealSource
+import dev.mauidesigner.rider.protocol.WrapContainer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -48,6 +51,7 @@ class DesignerSessionIntegrationTest {
     private val timers = Executors.newSingleThreadScheduledExecutor()
     private val document = FakeDocument("<ContentPage>\n</ContentPage>")
     private val errors = LinkedBlockingQueue<String>()
+    private val failedCommands = LinkedBlockingQueue<String>()
     private val reveals = LinkedBlockingQueue<IntRange>()
     private val session = DesignerSession(
         xamlPath = "/project/MainPage.xaml",
@@ -60,6 +64,10 @@ class DesignerSessionIntegrationTest {
         listener = object : SessionListener {
             override fun designerError(message: String) {
                 errors += message
+            }
+
+            override fun commandFailed(command: String, message: String) {
+                failedCommands += "$command: $message"
             }
 
             override fun revealSource(start: Int, end: Int) {
@@ -114,11 +122,18 @@ class DesignerSessionIntegrationTest {
             assertEquals(DocumentLoad("<ContentPage>\n  <Button Text=\"Hi\" />\n</ContentPage>", "/project/MainPage.xaml"), designer.receive())
 
             // Snapshots and errors reach the listener / session state.
-            designer.send(HierarchyChanged(listOf(HierarchyItem("r", null, "ContentPage", 0, 0, true, false, false, false))))
+            designer.send(HierarchyChanged(
+                listOf(HierarchyItem("r", null, "ContentPage", 0, 0, true, false, false, false)),
+                listOf(WrapContainer("Microsoft.Maui.Controls.Grid", "Grid")),
+            ))
             designer.send(FocusChanged(true))
             designer.send(DesignerError("Something broke"))
+            designer.send(DesignerError("Nothing to unwrap", Commands.UNWRAP))
             assertEquals("Something broke", errors.poll(5, TimeUnit.SECONDS))
+            assertEquals("unwrap: Nothing to unwrap", failedCommands.poll(5, TimeUnit.SECONDS))
+            assertTrue(errors.isEmpty(), "a failed command is not a document error")
             assertEquals("ContentPage", onUi { session.lastHierarchy.single().displayName })
+            assertEquals("Grid", onUi { session.lastHierarchyWrapContainers.single().displayName })
             assertTrue(session.textInputFocused)
 
             // Commands go out as host.command.
@@ -133,6 +148,21 @@ class DesignerSessionIntegrationTest {
             assertEquals(SessionState.CLOSED, session.state)
         }
         assertFalse(Files.exists(socket), "socket file is deleted on close")
+    }
+
+    @Test
+    fun `project info follows the document on every handshake`() {
+        session.projectInfo = ProjectInfo("/project/App.csproj")
+        val socket = session.startServer()
+        repeat(2) {
+            FakeDesigner(socket).use { designer ->
+                designer.send(DesignerReady)
+                assertTrue(designer.receive() is HostReady)
+                assertTrue(designer.receive() is DocumentLoad)
+                assertEquals(ProjectInfo("/project/App.csproj"), designer.receive())
+            }
+            waitFor { session.state == SessionState.RECONNECTING }
+        }
     }
 
     @Test
