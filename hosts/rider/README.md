@@ -66,6 +66,7 @@ disabled so no IDE is started during the build.
 | Bring the designer window to the front when its tab is selected | macOS only, default on. |
 | Show the element selected in the designer in the XAML editor | Default on. |
 | Select the element at the XAML caret in the designer | Default on. |
+| Show the designer's binding problems in the XAML editor | Default off: Rider checks MAUI XAML itself. |
 
 Each path field shows what is currently resolved. A missing designer shows an error banner in the
 tab and a notification with an **Open settings** link. A missing CLI or `dotnet` is a warning: the
@@ -103,6 +104,25 @@ designer still starts, with the built-in controls only.
   on macOS the file switches from the designer tab to the XAML editor. Moving the caret in the
   XAML selects the element under it in the designer (150 ms after the caret stops). Both can be
   turned off under *Navigation* in the settings.
+- **ViewModels** (`docs/mvvm.md`, PROTOCOL.md section 8). `host.ready` declares `requestBuild`,
+  `revealSymbol` and `diagnostics`:
+  - *Build* in the designer builds the document's project with Rider's build (Build | Build
+    Project, `BuildHost.requestBuild`), so errors appear in Rider's Build window, and answers
+    `project.built`. If Rider is already building, the designer is told so. If Rider cannot
+    build (no solution loaded), `dotnet build <csproj>` runs in a background task instead,
+    reported by exit code.
+  - *Go to* opens the C# declaration: the `[ObservableProperty]` field or property or the
+    `[RelayCommand]` method, then the member, then the type. Rider's frontend has no C# PSI, so
+    `SymbolLocator` scans the `.cs` files of the project folder, then of the solution folder
+    (not `bin`, `obj` or dot folders; files that mention the type's name; partial types across
+    files) for namespaces, types and member declarations, skipping comments, strings and
+    bodies. Best effort, not a parser: positional record members and code that exists only as
+    generator output are not found and fall back to the type. A balloon says when nothing
+    was found. The IDE window is brought to the front.
+  - *Binding problems* (setting, default off): `designer.diagnostics` are marked in the XAML
+    editors (underline, error-stripe mark, gutter icon with the message as tooltip; error,
+    warning or weak-warning style). They are dropped as soon as the text differs from the text
+    the designer analysed, and cleared when the designer stops or the setting is turned off.
 
 ## Architecture
 
@@ -113,6 +133,9 @@ editor/DesignerController           per tab: manifest CLI + build-host (Task.Bac
 editor/DesignerView                 toolbar, error banner, status, Windows canvas / macOS companion panel
 editor/ActiveDesignerService        which tab the tool windows follow
 editor/IdeAdapters                  WriteCommandAction document writes, EDT executor, debounce scheduler, idea.log
+editor/ProjectBuild                 designer.requestBuild: Rider's BuildHost, `dotnet build` fallback
+editor/SymbolNavigator, SymbolLocator   designer.revealSymbol: C# declaration scanner (IDE-free) + open and focus
+editor/BindingProblems, BindingProblemHighlighter   designer.diagnostics: which still fit the text (IDE-free) + markup
 session/DesignerSession             IDE-free core: handshake, message dispatch, command queue, close (host.close -> designer.closed)
 session/DesignerConnection          AF_UNIX ServerSocketChannel, one reader + one writer thread per connection, reconnects
 session/DocumentSync                revision/ack + echo suppression rules (same rules as MauiDesigner.Host DesignerSession)
@@ -134,7 +157,7 @@ Session start (on first selection of the tab):
    `--designer-project-host`; on failure the plain designer starts and the banner says why.
 3. Open `<tmpdir>/mauid-<8 hex>.sock` (falls back to `/tmp` if the path is ≥ 100 bytes) and start
    the designer with `--designer-socket`, `--designer-startup-manifest`, `--designer-file`.
-4. On every `designer.ready`: `host.ready`, `document.load` with the current text, `project.info` with
+4. On every `designer.ready`: `host.ready` (with `features`), `document.load` with the current text, `project.info` with
    the document's project file (the designer finds the build in its `obj/` folder and reads the
    ViewModels from it, see `docs/mvvm.md`), then queued user commands. Each `manifests.request` gets a `manifests.push` with the CLI JSON passed through.
 
@@ -182,6 +205,13 @@ Text/Split/Design `TextEditorWithPreview`:
 - `DocumentSyncTest`, `TextDiffTest`: revision/ack, echo suppression, debounce conflicts, close rules.
 - `DesignerSessionIntegrationTest`: a fake designer (plain Java AF_UNIX client) against the real
   session server: handshake → `document.load` → `document.changed` → `document.applied` → debounced
-  host edit → `host.close` → `designer.closed` with final XAML; reconnect; close timeout.
+  host edit → `host.close` → `designer.closed` with final XAML; reconnect; close timeout; build
+  requests, symbol reveals and binding problems reaching the listener, `project.built` only after
+  the handshake.
+- `SymbolLocator`: CommunityToolkit.Mvvm ViewModels (fields, partial properties, relay command
+  methods), nested and generic types, records, file-scoped and block namespaces, partial types
+  across files, names in comments and strings.
+- `BindingProblems`: problems are shown only for the text both sides agree on and the designer
+  analysed, in range.
 - `ManifestCliTest`, `ToolLocatorTest`, `MauiProjectDetectorTest`, `SocketPathsTest`,
   `ShortcutMapTest`, `ToolWindowModelTest`.

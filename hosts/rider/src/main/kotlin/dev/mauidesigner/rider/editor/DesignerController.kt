@@ -22,9 +22,11 @@ import com.intellij.openapi.wm.ToolWindowManager
 import dev.mauidesigner.rider.MauiNotifications
 import dev.mauidesigner.rider.embed.WindowsDesignerEmbedder
 import dev.mauidesigner.rider.project.MauiProjectDetector
+import dev.mauidesigner.rider.protocol.BindingDiagnostic
 import dev.mauidesigner.rider.protocol.HierarchyItem
 import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
+import dev.mauidesigner.rider.protocol.Symbol
 import dev.mauidesigner.rider.protocol.ToolboxItem
 import dev.mauidesigner.rider.protocol.WrapContainer
 import dev.mauidesigner.rider.session.DesignerSession
@@ -37,6 +39,7 @@ import dev.mauidesigner.rider.settings.MauiDesignerSettings
 import dev.mauidesigner.rider.settings.ToolLocator
 import dev.mauidesigner.rider.toolwindow.ToolWindowIds
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -58,6 +61,7 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
     /** Child disposable holding the current session's document and caret listeners. */
     private var sessionDisposable: Disposable? = null
     private var navigator: SourceNavigator? = null
+    private var problems: BindingProblemHighlighter? = null
     private var manifestFile: Path? = null
     private var started = false
     private var toolWindowsShown = false
@@ -79,6 +83,11 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
         get() = if (isRunning) session?.lastHierarchyWrapContainers.orEmpty() else emptyList()
 
     val toolbox: List<ToolboxItem> get() = if (isRunning) session?.lastToolbox.orEmpty() else emptyList()
+
+    init {
+        ApplicationManager.getApplication().messageBus.connect(this)
+            .subscribe(MauiDesignerSettings.CHANGED, MauiDesignerSettings.ChangeListener { refreshBindingProblems() })
+    }
 
     fun onSelected() {
         ActiveDesignerService.getInstance(project).setActive(this)
@@ -260,6 +269,8 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
 
         val navigator = SourceNavigator(project, file, doc)
         this.navigator = navigator
+        val problems = BindingProblemHighlighter(project, doc)
+        this.problems = problems
         val documentAccess = IdeDocumentAccess(project, doc)
         val newSession = DesignerSession(
             xamlPath = file.path,
@@ -286,6 +297,8 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
                 } else {
                     EdtExecutor.execute { newSession.onHostDocumentChanged() }
                 }
+                // The marks refer to the text the designer analysed: drop them once it changes.
+                if (problems.isShowing) EdtExecutor.execute { refreshBindingProblems() }
             }
         }, disposable)
         navigator.listenToCaret(disposable, newSession::onCaretMoved)
@@ -328,7 +341,10 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
                     busy = false,
                 )
                 SessionState.RECONNECTING -> view.setStatus("The designer disconnected. Reconnecting…", busy = true)
-                SessionState.EXITED -> view.setStatus("The designer is not running.", busy = false)
+                SessionState.EXITED -> {
+                    view.setStatus("The designer is not running.", busy = false)
+                    refreshBindingProblems()
+                }
                 SessionState.CLOSED -> Unit
             }
             view.refreshToolbar()
@@ -370,6 +386,31 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
             navigator?.reveal(start, end, showTextEditor = !SystemInfo.isWindows)
         }
 
+        override fun buildRequested(projectFile: String) {
+            if (disposed) return
+            val requester = session ?: return
+            val path = try {
+                Paths.get(projectFile)
+            } catch (e: InvalidPathException) {
+                requester.reportBuildFinished(projectFile, false, "Not a project path: ${e.message}")
+                return
+            }
+            ProjectBuild.start(project, path) { succeeded, message ->
+                requester.reportBuildFinished(projectFile, succeeded, message)
+            }
+        }
+
+        override fun revealSymbol(symbol: Symbol) {
+            if (disposed) return
+            val projectDirectory = session?.projectInfo?.projectFile?.let { Paths.get(it).parent }
+                ?: file.parent?.let { Paths.get(it.path) }
+            SymbolNavigator.reveal(project, symbol, projectDirectory, this@DesignerController)
+        }
+
+        override fun diagnosticsChanged(items: List<BindingDiagnostic>) {
+            if (!disposed) refreshBindingProblems()
+        }
+
         override fun processExited(exitCode: Int, stderrTail: List<String>) {
             if (disposed) return
             // Closing the designer window (or quitting it) is not an error.
@@ -384,6 +425,20 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
                 settingsLink = false,
             )
         }
+    }
+
+    /** Shows the session's latest binding problems if the setting is on and they still fit the text, else none. */
+    private fun refreshBindingProblems() {
+        val highlighter = problems ?: return
+        val current = session
+        val doc = document
+        if (current == null || doc == null || !isRunning || !MauiDesignerSettings.getInstance().state.showBindingProblems) {
+            highlighter.clear()
+            return
+        }
+        highlighter.show(
+            BindingProblems.select(current.lastDiagnostics, current.lastDiagnosticsXaml, current.sync.currentXaml, doc.immutableCharSequence),
+        )
     }
 
     private fun showToolWindows() {
@@ -401,6 +456,8 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
         sessionDisposable = null
         navigator?.clearHighlight()
         navigator = null
+        problems?.clear()
+        problems = null
         session?.close(CLOSE_TIMEOUT_MILLIS)
         session = null
         manifestFile?.let { try { Files.deleteIfExists(it) } catch (_: Exception) { } }

@@ -39,6 +39,48 @@ class ProtocolTest {
         assertEquals(setOf("type", "command"), json.keySet())
         val load = JsonParser.parseString(Protocol.encode(DocumentLoad("<a/>", null))).asJsonObject
         assertEquals(setOf("type", "xaml"), load.keySet())
+        val ready = JsonParser.parseString(Protocol.encode(HostReady("rider", null))).asJsonObject
+        assertEquals(setOf("type", "host"), ready.keySet())
+        val built = JsonParser.parseString(Protocol.encode(ProjectBuilt("/a.csproj", true))).asJsonObject
+        assertEquals(setOf("type", "projectFile", "succeeded"), built.keySet())
+        val reveal = JsonParser.parseString(Protocol.encode(RevealSymbol(null, Symbol("A.B")))).asJsonObject
+        assertEquals(setOf("type", "symbol"), reveal.keySet())
+        assertEquals(setOf("typeName"), reveal["symbol"].asJsonObject.keySet())
+    }
+
+    @Test
+    fun `binding diagnostics are written with their source range`() {
+        val json = JsonParser.parseString(
+            Protocol.encode(Diagnostics(listOf(BindingDiagnostic("UnknownMember", "error", "m", 3, 9)))),
+        ).asJsonObject
+        val item = json["bindingDiagnostics"].asJsonArray.single().asJsonObject
+        assertEquals(setOf("code", "severity", "message", "sourceRange"), item.keySet())
+        assertEquals(3, item["sourceRange"].asJsonObject["start"].asInt)
+        assertEquals(9, item["sourceRange"].asJsonObject["end"].asInt)
+    }
+
+    @Test
+    fun `a reveal without a symbol is not understood, diagnostics without a list clear`() {
+        assertEquals(UnknownMessage(MessageTypes.REVEAL_SYMBOL), Protocol.decode("""{"type":"designer.revealSymbol","projectFile":"/a.csproj"}"""))
+        assertEquals(Diagnostics(emptyList()), Protocol.decode("""{"type":"designer.diagnostics"}"""))
+    }
+
+    @Test
+    fun `source type names drop nesting markers and generic arity`() {
+        assertEquals("App.ViewModels.MainViewModel", DesignerSymbols.sourceTypeName("App.ViewModels.MainViewModel"))
+        assertEquals("App.Models.Product.Dimensions", DesignerSymbols.sourceTypeName("App.Models.Product+Dimensions"))
+        assertEquals("App.Box", DesignerSymbols.sourceTypeName("App.Box`1"))
+        assertEquals("App.Outer.Inner", DesignerSymbols.sourceTypeName("App.Outer`2+Inner`1"))
+        assertEquals("Global", DesignerSymbols.sourceTypeName("Global"))
+    }
+
+    @Test
+    fun `member candidates are the source member, then the member, without blanks or repeats`() {
+        val command = Symbol("A.Vm", memberName = "SaveCommand", sourceMemberName = "SaveAsync", sourceMemberKind = SymbolKinds.METHOD)
+        assertEquals(listOf("SaveAsync", "SaveCommand"), DesignerSymbols.memberCandidates(command))
+        assertEquals(listOf("Title"), DesignerSymbols.memberCandidates(Symbol("A.Vm", memberName = "Title", sourceMemberName = " ")))
+        assertEquals(listOf("Name"), DesignerSymbols.memberCandidates(Symbol("A.Vm", memberName = "Name", sourceMemberName = "Name")))
+        assertEquals(emptyList<String>(), DesignerSymbols.memberCandidates(Symbol("A.Vm")))
     }
 
     @Test
@@ -170,6 +212,10 @@ class ProtocolTest {
         fun allMessages(): List<Message> = listOf(
             HostReady("rider", "/p/MainPage.xaml"),
             HostReady("rider", null),
+            HostReady("rider", "/p/MainPage.xaml", listOf(HostFeatures.REQUEST_BUILD, HostFeatures.REVEAL_SYMBOL, HostFeatures.DIAGNOSTICS)),
+            HostReady("rider", "/p/MainPage.xaml", emptyList()),
+            ProjectBuilt("/work/App/App.csproj", true),
+            ProjectBuilt("/work/App/App.csproj", false, "Build failed: 2 errors."),
             DocumentLoad("<ContentPage />", "/p/MainPage.xaml"),
             DocumentApplied(42),
             ManifestsPush(manifests),
@@ -221,6 +267,17 @@ class ProtocolTest {
             DesignerError("Boom"),
             DesignerError("Wrap in: no room", Commands.WRAP_IN),
             RevealSource(96, 131),
+            RequestBuild("/work/App/App.csproj"),
+            RevealSymbol(
+                "/work/App/App.csproj",
+                Symbol("App.ViewModels.MainViewModel", "App", "SaveCommand", "SaveAsync", SymbolKinds.METHOD),
+            ),
+            RevealSymbol(null, Symbol("App.Models.Product+Dimensions")),
+            Diagnostics(listOf(
+                BindingDiagnostic("UnknownMember", "error", "Text: 'Nmae' is not a public property of MainViewModel.", 118, 138),
+                BindingDiagnostic("MissingDataType", "info", "The page has no x:DataType.", 0, 96),
+            )),
+            Diagnostics(emptyList()),
         )
     }
 }

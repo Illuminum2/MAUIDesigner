@@ -29,6 +29,8 @@ data class PendingDesignerEdit(
  */
 class DocumentSync(
     private val hostKind: String,
+    /** Sent in every `host.ready`: the optional designer requests the host handles. */
+    private val features: List<String>,
     private val post: (Message) -> Unit,
 ) {
     var fileName: String? = null
@@ -63,7 +65,7 @@ class DocumentSync(
     /** Handshake (also on every reconnect): `host.ready`, then the current text. */
     fun onDesignerReady(currentText: String, fileName: String?) {
         designerReady = true
-        post(HostReady(hostKind, fileName))
+        post(HostReady(hostKind, fileName, features))
         openDocument(currentText, fileName)
     }
 

@@ -2,10 +2,12 @@
 package dev.mauidesigner.rider.session
 
 import com.google.gson.JsonParser
+import dev.mauidesigner.rider.protocol.BindingDiagnostic
 import dev.mauidesigner.rider.protocol.Commands
 import dev.mauidesigner.rider.protocol.DesignerClosed
 import dev.mauidesigner.rider.protocol.DesignerError
 import dev.mauidesigner.rider.protocol.DesignerReady
+import dev.mauidesigner.rider.protocol.Diagnostics
 import dev.mauidesigner.rider.protocol.DocumentApplied
 import dev.mauidesigner.rider.protocol.DocumentChanged
 import dev.mauidesigner.rider.protocol.DocumentLoad
@@ -19,9 +21,14 @@ import dev.mauidesigner.rider.protocol.HostReady
 import dev.mauidesigner.rider.protocol.ManifestsPush
 import dev.mauidesigner.rider.protocol.ManifestsRequest
 import dev.mauidesigner.rider.protocol.Message
+import dev.mauidesigner.rider.protocol.ProjectBuilt
 import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.Protocol
+import dev.mauidesigner.rider.protocol.RequestBuild
 import dev.mauidesigner.rider.protocol.RevealSource
+import dev.mauidesigner.rider.protocol.RevealSymbol
+import dev.mauidesigner.rider.protocol.Symbol
+import dev.mauidesigner.rider.protocol.SymbolKinds
 import dev.mauidesigner.rider.protocol.WrapContainer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -53,6 +60,9 @@ class DesignerSessionIntegrationTest {
     private val errors = LinkedBlockingQueue<String>()
     private val failedCommands = LinkedBlockingQueue<String>()
     private val reveals = LinkedBlockingQueue<IntRange>()
+    private val builds = LinkedBlockingQueue<String>()
+    private val symbols = LinkedBlockingQueue<Symbol>()
+    private val diagnostics = LinkedBlockingQueue<List<BindingDiagnostic>>()
     private val session = DesignerSession(
         xamlPath = "/project/MainPage.xaml",
         document = document,
@@ -72,6 +82,18 @@ class DesignerSessionIntegrationTest {
 
             override fun revealSource(start: Int, end: Int) {
                 reveals += start until end
+            }
+
+            override fun buildRequested(projectFile: String) {
+                builds += projectFile
+            }
+
+            override fun revealSymbol(symbol: Symbol) {
+                symbols += symbol
+            }
+
+            override fun diagnosticsChanged(items: List<BindingDiagnostic>) {
+                diagnostics += items
             }
         },
         debounceMillis = 50,
@@ -96,7 +118,7 @@ class DesignerSessionIntegrationTest {
         FakeDesigner(socket).use { designer ->
             designer.send(DesignerReady)
             designer.send(ManifestsRequest)
-            assertEquals(HostReady("rider", "/project/MainPage.xaml"), designer.receive())
+            assertEquals(HostReady("rider", "/project/MainPage.xaml", DesignerSession.HOST_FEATURES), designer.receive())
             assertEquals(DocumentLoad("<ContentPage>\n</ContentPage>", "/project/MainPage.xaml"), designer.receive())
             val push = designer.receive() as ManifestsPush
             assertEquals("no project controls in tests", push.body["diagnostics"].asJsonArray[0].asJsonObject["message"].asString)
@@ -166,12 +188,44 @@ class DesignerSessionIntegrationTest {
     }
 
     @Test
+    fun `build requests, symbol reveals and binding problems reach the listener`() {
+        val socket = session.startServer()
+        onUi { session.reportBuildFinished("/project/App.csproj", true) } // before the handshake: dropped
+        FakeDesigner(socket).use { designer ->
+            designer.send(DesignerReady)
+            val ready = designer.receive() as HostReady
+            assertEquals(listOf("requestBuild", "revealSymbol", "diagnostics"), ready.features)
+            assertTrue(designer.receive() is DocumentLoad)
+
+            designer.send(RequestBuild(""))
+            designer.send(RequestBuild("/project/App.csproj"))
+            assertEquals("/project/App.csproj", builds.poll(5, TimeUnit.SECONDS))
+            onUi { session.reportBuildFinished("/project/App.csproj", false, "Build failed.") }
+            assertEquals(ProjectBuilt("/project/App.csproj", false, "Build failed."), designer.receive())
+
+            val command = Symbol("App.MainViewModel", "App", "SaveCommand", "SaveAsync", SymbolKinds.METHOD)
+            designer.send(RevealSymbol("/project/App.csproj", Symbol("")))
+            designer.send(RevealSymbol("/project/App.csproj", command))
+            assertEquals(command, symbols.poll(5, TimeUnit.SECONDS))
+
+            val problems = listOf(BindingDiagnostic("UnknownMember", "error", "No 'Nmae'.", 13, 20))
+            designer.send(Diagnostics(problems))
+            assertEquals(problems, diagnostics.poll(5, TimeUnit.SECONDS))
+            assertEquals(problems, onUi { session.lastDiagnostics })
+            assertEquals("<ContentPage>\n</ContentPage>", onUi { session.lastDiagnosticsXaml })
+            designer.send(Diagnostics(emptyList()))
+            assertEquals(emptyList<BindingDiagnostic>(), diagnostics.poll(5, TimeUnit.SECONDS))
+            assertTrue(builds.isEmpty() && symbols.isEmpty(), "requests without a project or type are ignored")
+        }
+    }
+
+    @Test
     fun `reconnect repeats the handshake with the current text and flushes queued commands`() {
         val socket = session.startServer()
         onUi { session.activateDesignerWindow() } // queued until the first handshake
         FakeDesigner(socket).use { first ->
             first.send(DesignerReady)
-            assertEquals(HostReady("rider", "/project/MainPage.xaml"), first.receive())
+            assertEquals(HostReady("rider", "/project/MainPage.xaml", DesignerSession.HOST_FEATURES), first.receive())
             assertTrue(first.receive() is DocumentLoad)
             assertEquals(HostActivate, first.receive())
         }
@@ -186,7 +240,7 @@ class DesignerSessionIntegrationTest {
 
         FakeDesigner(socket).use { second ->
             second.send(DesignerReady)
-            assertEquals(HostReady("rider", "/project/MainPage.xaml"), second.receive())
+            assertEquals(HostReady("rider", "/project/MainPage.xaml", DesignerSession.HOST_FEATURES), second.receive())
             assertEquals(DocumentLoad("<ContentPage><Entry /></ContentPage>", "/project/MainPage.xaml"), second.receive())
             assertEquals(HostCommand("zoomIn"), second.receive())
             waitFor { session.state == SessionState.CONNECTED }
