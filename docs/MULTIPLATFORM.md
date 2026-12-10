@@ -84,11 +84,18 @@ None of these renders what users ship to their target platforms, and third-party
 
 ## CI (GitHub Actions)
 
-`.github/workflows/ci.yml` exists; it has not run yet (the repository has no GitHub remote).
-Compared with the plan below it has no path filters, Windows runs on x64 only, `designer-win`
-skips `fake_host.py` (it uses a Unix socket), and `vsix` has no install check yet. A
-`rider-plugin` job packs the plugin with the macOS and Windows designers that `designer-mac`
-and `designer-win` build with `tools/build-native.sh`.
+`.github/workflows/ci.yml` and `release.yml` exist; neither has run on GitHub yet.
+Compared with the plan below `ci.yml` has no path filters, Windows runs on x64 only,
+`designer-win` skips `fake_host.py` (it uses a Unix socket), and `vsix` has no install check
+yet. A `rider-plugin` job packs the plugin with the macOS and Windows designers that
+`designer-mac` and `designer-win` build with `tools/build-native.sh`.
+
+`release.yml` (details and asset names: [`RELEASES.md`](RELEASES.md)) runs on `v*` tags on
+`main`, calls `ci.yml` with the tag's version, builds the universal macOS designer and
+creates the GitHub Release with the assets, `release-manifest.json`, `SHA256SUMS` and the
+Rider and Visual Studio update feeds. Compared with the plan below it signs and notarizes
+nothing, publishes to no marketplace (the Rider plugin and the VSIX update from the
+release feeds instead), and builds no `win-arm64` designer.
 
 The plan: `ci.yml` runs on PRs with path filters and `concurrency: cancel-in-progress`:
 
@@ -102,7 +109,7 @@ The plan: `ci.yml` runs on PRs with path filters and `concurrency: cancel-in-pro
 
 **Caching:** NuGet through `setup-dotnet cache: true` with lock files; Gradle and IDE downloads through `setup-gradle`. Pin the workload set instead of caching workloads.
 
-**`release.yml`** runs on a `v*` tag that is an ancestor of `main` (upstream's check):
+**`release.yml`** (the original plan; what exists is above) runs on a `v*` tag that is an ancestor of `main` (upstream's check):
 1. Notarize `designer-macos-universal.zip`; sign `designer-win-{x64,arm64}.zip`.
 2. Build `manifests-cli.zip` and SHA-256 checksums.
 3. Run `publishPlugin` (`eap` channel for pre-releases); publish the VSIX and the VS Code extension.
@@ -116,7 +123,7 @@ Secrets: Developer ID `.p12`, App Store Connect key, Azure signing, Marketplace 
 |---|---|---|
 | 0 | ~~Identities, credits~~ (done); `dotnet-core` and `rider` CI jobs | Cheap (days) |
 | 1 | Windows bring-up (designer, Rider embedding, win-arm64, `designer-win`) | Medium (1–2 weeks; needs a Windows machine) |
-| 2 | Standalone mode, Mac notarization, `release.yml`, Marketplace variants | Medium–high (3–4 weeks) |
+| 2 | Standalone mode, Mac notarization, ~~`release.yml`~~ (done, unsigned), Marketplace variants | Medium–high (3–4 weeks) |
 | 3 | Thin VSIX with install-check; VS Code extension | Medium (2–3 weeks) |
 | 4 | MAUI 11 designer; Linux GTK4 spike | High / optional |
 

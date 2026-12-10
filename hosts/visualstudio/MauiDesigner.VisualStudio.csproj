@@ -85,6 +85,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Registers the release feed as a private gallery (docs/RELEASES.md). -->
+    <Content Include="ExtensionGallery.pkgdef">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
     <None Include="source.extension.vsixmanifest">
       <SubType>Designer</SubType>
     </None>
@@ -146,7 +151,13 @@
   <Target Name="PublishNativeDesigner"
           BeforeTargets="IncludeNativeDesigner">
     <RemoveDir Directories="$(NativeDesignerPublishDirectory);$(NativeDesignerArtifactsDirectory)" />
-    <Exec Command="dotnet publish &quot;$(NativeDesignerProject)&quot; -f $(NativeDesignerFramework) -c Release -r win-x64 --self-contained true --nologo --artifacts-path &quot;$(NativeDesignerArtifactsDirectory)&quot; -o &quot;$(NativeDesignerPublishDirectory)&quot;" />
+    <!-- The release workflow stamps the designer: /p:MauiDesignerVersion=<version> /p:MauiDesignerBuildNumber=<run>. -->
+    <PropertyGroup>
+      <NativeDesignerVersionArguments />
+      <NativeDesignerVersionArguments Condition="'$(MauiDesignerVersion)' != ''">$(NativeDesignerVersionArguments) -p:Version=$(MauiDesignerVersion)</NativeDesignerVersionArguments>
+      <NativeDesignerVersionArguments Condition="'$(MauiDesignerBuildNumber)' != ''">$(NativeDesignerVersionArguments) -p:ApplicationVersion=$(MauiDesignerBuildNumber)</NativeDesignerVersionArguments>
+    </PropertyGroup>
+    <Exec Command="dotnet publish &quot;$(NativeDesignerProject)&quot; -f $(NativeDesignerFramework) -c Release -r win-x64 --self-contained true$(NativeDesignerVersionArguments) --nologo --artifacts-path &quot;$(NativeDesignerArtifactsDirectory)&quot; -o &quot;$(NativeDesignerPublishDirectory)&quot;" />
   </Target>
 
   <Target Name="IncludeNativeDesigner" BeforeTargets="GetVsixSourceItems">

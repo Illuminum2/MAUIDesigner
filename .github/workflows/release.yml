@@ -1,0 +1,189 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Builds every part into a GitHub Release when a version tag is pushed:
+#   git tag v0.2.0 && git push origin v0.2.0
+# The assets, feeds and versions are the contract in docs/RELEASES.md.
+#
+#   prepare                  the tag's version (tools/release.py), the tag must be on main
+#   ci                       ci.yml with that version: every test, then the designers, the
+#                            CLI, the Rider plugin with both designers and the VSIX, stamped
+#   designer-mac-universal   the universal macOS designer (the release asset; the Rider
+#                            plugin bundles per-architecture designers from ci)
+#   publish                  renames and checks the assets, writes release-manifest.json,
+#                            SHA256SUMS, updatePlugins.xml and vs-gallery.atom, and creates
+#                            the release (pre-release when the tag has a suffix)
+#
+# Run by hand (workflow_dispatch) it is a dry run: everything is built and uploaded as the
+# `release` workflow artifact, and no release is created.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build, without the leading v (dry run, creates no release)
+        required: true
+        default: 0.0.0-dryrun.1
+
+# One release at a time, never cancelled half way. (GitHub keeps one pending run per group:
+# a third tag pushed while one runs and one waits replaces the waiting one; re-run it.)
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_VERSION: 10.0.x
+
+jobs:
+  prepare:
+    name: Version and tag checks
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Release tool tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
+      - name: Version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then source="$GITHUB_REF_NAME"; else source="$INPUT_VERSION"; fi
+          python3 tools/release.py version "$source" --build "$GITHUB_RUN_NUMBER" | tee -a "$GITHUB_OUTPUT"
+      # Only commits that went through main are released (docs/MULTIPLATFORM.md).
+      - name: The tag is on main
+        if: github.event_name == 'push'
+        run: |
+          commit="$(git rev-parse HEAD)"
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at $commit, which is not on main. Delete the tag (git push origin :refs/tags/$GITHUB_REF_NAME) and tag a commit of main."
+            exit 1
+          fi
+
+  ci:
+    name: Test and build
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  designer-mac-universal:
+    name: Designer (macOS universal)
+    needs: prepare
+    runs-on: macos-26
+    env:
+      # See ci.yml (designer-mac).
+      ValidateXcodeVersion: false
+      MAUI_DESIGNER_VERSION: ${{ needs.prepare.outputs.version }}
+      MAUI_DESIGNER_BUILD_NUMBER: ${{ github.run_number }}
+      MAUI_DESIGNER_MAC_ARCHS: universal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Install the MAUI workload
+        run: dotnet workload install maui
+      - name: Build
+        run: tools/build-native.sh "$RUNNER_TEMP/native"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-mac-universal
+          path: ${{ runner.temp }}/native/designer-maccatalyst-universal.zip
+          if-no-files-found: error
+
+  publish:
+    name: Release
+    needs: [prepare, ci, designer-mac-universal]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # native-mac (CLI, per-architecture designers), native-win, native-mac-universal,
+      # rider-plugin and vsix, each into a folder of its name.
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist/in
+      - name: Package
+        run: |
+          set -euo pipefail
+          in=dist/in
+          out="$GITHUB_WORKSPACE/dist/release"
+          mkdir -p "$out"
+          cp "$in/native-mac-universal/designer-maccatalyst-universal.zip" "$out/MAUIDesigner-$VERSION-macos-universal.zip"
+          cp "$in/native-win/designer-win-x64.zip" "$out/MAUIDesigner-$VERSION-win-x64.zip"
+          (cd "$in/native-mac/cli" && zip -q -r -X "$out/MAUIDesigner-Cli-$VERSION.zip" .)
+          cp "$in/rider-plugin/maui-designer-rider-$VERSION.zip" "$out/"
+          vsix="$(find "$in/vsix" -name '*.vsix')"
+          [ "$(echo "$vsix" | grep -c .)" -eq 1 ] || { echo "::error::Expected one .vsix, found: $vsix"; exit 1; }
+          cp "$vsix" "$out/MauiDesigner.VisualStudio-$VERSION.vsix"
+
+          python3 tools/release.py rider-feed --plugin "$out/maui-designer-rider-$VERSION.zip" \
+            --version "$VERSION" --tag "$TAG" --repository "$GITHUB_REPOSITORY" --out "$out/updatePlugins.xml"
+          python3 tools/release.py vs-feed --vsix "$out/MauiDesigner.VisualStudio-$VERSION.vsix" \
+            --version "$VERSION" --tag "$TAG" --repository "$GITHUB_REPOSITORY" --out "$out/vs-gallery.atom"
+          python3 tools/release.py assets --dir "$out" --version "$VERSION" --tag "$TAG" --repository "$GITHUB_REPOSITORY"
+          (cd "$out" && sha256sum -c SHA256SUMS)
+          ls -l "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/release
+          if-no-files-found: error
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          previous="$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+          {
+            echo "## Changes"
+            echo
+            git log --no-merges --max-count=250 --format='- %s (%h)' "${previous:+$previous..}HEAD"
+            echo
+            if [ -n "$previous" ]; then
+              echo "Full changelog: https://github.com/$GITHUB_REPOSITORY/compare/$previous...$TAG"
+              echo
+            fi
+            echo "## Install"
+            echo
+            echo "See the README's Install section. The builds are not signed: on macOS, open the app once with"
+            echo "*System Settings / Privacy & Security / Open Anyway*. Checksums: \`SHA256SUMS\`."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      - name: Create the GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          files=(dist/release/*)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # A re-run after a failed upload: replace the assets of the existing release.
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            flags=(--verify-tag --title "MAUI Designer $VERSION" --notes-file "$RUNNER_TEMP/notes.md")
+            if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${flags[@]}" "${files[@]}"
+          fi

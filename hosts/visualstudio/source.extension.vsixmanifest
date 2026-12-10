@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Id="dev.mauidesigner.visualstudio" Version="0.1.0.0" Language="en-US" Publisher="MAUI Designer contributors" />
+    <Identity Id="dev.mauidesigner.visualstudio" Version="0.0.0.0" Language="en-US" Publisher="MAUI Designer contributors" />
     <DisplayName>MAUI Designer</DisplayName>
     <Description xml:space="preserve">A native WYSIWYG designer for .NET MAUI XAML pages, hosted out of process for Visual Studio stability. Derived from MAUI-Designer by GMPrakhar (https://github.com/GMPrakhar/MAUI-Designer), GPL-3.0.</Description>
     <License>LICENSE.txt</License>
@@ -23,5 +23,7 @@
   </Prerequisites>
   <Assets>
     <Asset Type="Microsoft.VisualStudio.VsPackage" d:Source="Project" d:ProjectName="%CurrentProject%" Path="|%CurrentProject%;PkgdefProjectOutputGroup|" />
+    <!-- The private gallery feed for updates (ExtensionGallery.pkgdef). -->
+    <Asset Type="Microsoft.VisualStudio.VsPackage" d:Source="File" Path="ExtensionGallery.pkgdef" />
   </Assets>
 </PackageManifest>

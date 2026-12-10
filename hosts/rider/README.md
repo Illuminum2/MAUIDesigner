@@ -16,7 +16,7 @@ Requirements: Gradle wrapper (included), a JDK to run Gradle (21 works), and a *
 ```sh
 cd hosts/rider
 export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
-./gradlew test buildPlugin          # -> build/distributions/maui-designer-rider-0.1.0.zip
+./gradlew test buildPlugin          # -> build/distributions/maui-designer-rider-0.0.0-dev.zip
 ./gradlew verifyPlugin              # Plugin Verifier against the local Rider
 ```
 
@@ -44,11 +44,29 @@ The build compiles against the local Rider at `/Applications/Rider.app`. Overrid
 `riderVersion` (default `2026.2.1`, see `gradle.properties`). `buildSearchableOptions` is
 disabled so no IDE is started during the build.
 
+The version is `pluginVersion` in `gradle.properties` (`0.0.0-dev`); release builds pass the
+tag's version with `-PpluginVersion=<version>`, which also goes into `plugin.xml`.
+
+## Install a release
+
+Download `maui-designer-rider-<version>.zip` from the
+[Releases](https://github.com/Illuminum2/MAUIDesigner/releases) page (the designers for macOS
+and Windows are bundled) and install it as below. For updates, add the custom plugin repository
+under **Settings | Plugins | ⚙ | Manage Plugin Repositories…**:
+
+```
+https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/updatePlugins.xml
+```
+
+That feed always describes the latest release (not pre-releases); Rider then offers new versions
+like Marketplace updates. `release.yml` generates it from the built plugin's `plugin.xml`
+(`since-build`/`until-build`), see [`docs/RELEASES.md`](../../docs/RELEASES.md).
+
 ## Install from disk
 
 1. `./gradlew buildPlugin`
 2. Rider: **Settings | Plugins | ⚙ | Install Plugin from Disk…** and pick
-   `hosts/rider/build/distributions/maui-designer-rider-0.1.0.zip`, then restart Rider.
+   `hosts/rider/build/distributions/maui-designer-rider-0.0.0-dev.zip`, then restart Rider.
 3. Unless the plugin was built with `-PnativeDist`: build the designer (`src/MauiDesigner.App`)
    and the manifest CLI (`src/MauiDesigner.Cli`), or point the settings at them (see the
    top-level README).

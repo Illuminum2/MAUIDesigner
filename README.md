@@ -10,6 +10,27 @@ This is a fork of [MAUI-Designer](https://github.com/GMPrakhar/MAUI-Designer) by
 Londhe (GMPrakhar). See [`NOTICE`](NOTICE) for what it is derived from and what changed.
 License: GPL-3.0-only ([`LICENSE.md`](LICENSE.md)).
 
+## Install
+
+Everything is on the [Releases](https://github.com/Illuminum2/MAUIDesigner/releases) page
+(`SHA256SUMS` lists the checksums; details in [`docs/RELEASES.md`](docs/RELEASES.md)):
+
+| You use | Download | Updates |
+|---|---|---|
+| Rider (Windows, macOS) | `maui-designer-rider-<version>.zip`, then *Settings / Plugins / ⚙ / Install Plugin from Disk…*. The designer is inside. | Add `https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/updatePlugins.xml` under *Settings / Plugins / ⚙ / Manage Plugin Repositories…*; Rider then offers new versions like Marketplace ones. |
+| Visual Studio 2022/2026 (Windows) | `MauiDesigner.VisualStudio-<version>.vsix`, double-click to install. The designer is inside. | Automatic: the extension registers its own gallery, so *Extensions / Manage Extensions / Updates* offers new versions. |
+| The designer on its own | macOS: `MAUIDesigner-<version>-macos-universal.zip`; Windows: `MAUIDesigner-<version>-win-x64.zip` (run `MauiDesigner.exe`, no install needed). | Not yet automatic; download the new zip. |
+| The manifest CLI | `MAUIDesigner-Cli-<version>.zip`, run `dotnet MauiDesigner.Cli.dll` (needs a .NET 10 runtime). | Download the new zip. |
+
+The builds are not signed yet. **macOS:** the app from a browser download is quarantined
+and blocked on first start; open it once with *System Settings / Privacy & Security /
+Open Anyway*, or run `xattr -dr com.apple.quarantine "MAUI Designer.app"`. The designer
+inside the Rider plugin is not affected. **Windows:** SmartScreen warns on first start
+(*More info / Run anyway*).
+
+Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) from a
+`v*` tag on `main`.
+
 ## Layout
 
 | Path | What |
@@ -23,7 +44,9 @@ License: GPL-3.0-only ([`LICENSE.md`](LICENSE.md)).
 | `tests` | .NET tests, the VSIX compile check, fake MAUI assemblies |
 | `samples` | `SampleApp` (a MAUI app with third-party controls and a CommunityToolkit.Mvvm page), fixture control packages, their local feed, a sample page |
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests of the designer |
-| `docs` | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`PROTOCOL.md`](docs/PROTOCOL.md), [`designer.md`](docs/designer.md), [`cli.md`](docs/cli.md), [`MULTIPLATFORM.md`](docs/MULTIPLATFORM.md), [`mvvm.md`](docs/mvvm.md), [`protocol-fixtures/`](docs/protocol-fixtures) |
+| `tools/build-native.sh` | Release builds of the designer and CLI (for the Rider plugin and releases) |
+| `tools/release.py` | Release workflow helpers: versions, VSIX stamping, `release-manifest.json`, checksums, update feeds ([`docs/RELEASES.md`](docs/RELEASES.md)) |
+| `docs` | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`PROTOCOL.md`](docs/PROTOCOL.md), [`designer.md`](docs/designer.md), [`cli.md`](docs/cli.md), [`MULTIPLATFORM.md`](docs/MULTIPLATFORM.md), [`RELEASES.md`](docs/RELEASES.md), [`mvvm.md`](docs/mvvm.md), [`protocol-fixtures/`](docs/protocol-fixtures) |
 
 ## Requirements
 
@@ -120,3 +143,6 @@ See [`hosts/visualstudio/README.md`](hosts/visualstudio/README.md).
   WinUI designer code and the app tests compile on macOS (Windows compile check), but
   the Windows build itself, the app tests, the VSIX package and Windows embedding have
   not been run.
+- Releases: `release.yml` and `ci.yml` have not run on GitHub yet. The release packaging
+  (`tools/release.py`) is tested, and was run here on a real universal macOS designer,
+  CLI and Rider plugin.
