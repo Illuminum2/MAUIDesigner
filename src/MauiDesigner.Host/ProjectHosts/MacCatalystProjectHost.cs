@@ -58,7 +58,7 @@ namespace MauiDesigner.Host.ProjectHosts
 
         private readonly string _runtimeIdentifier = DesignerPlatform.MacCatalyst.DefaultRuntimeIdentifier;
 
-        public string OverlayFormatVersion => "maccatalyst-2/" + _runtimeIdentifier;
+        public string OverlayFormatVersion => "maccatalyst-3/" + _runtimeIdentifier;
 
         public string DefaultCacheRoot => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -239,18 +239,23 @@ namespace MauiDesigner.Host.ProjectHosts
             return references;
         }
 
+        /// <summary>
+        /// The .NET runtime (every assembly of the shared framework this process runs on, so
+        /// <c>System.Text.Json</c> but not a NuGet-only <c>System.Reflection.MetadataLoadContext</c>),
+        /// the platform binding and the MAUI/CommunityToolkit base packages.
+        /// </summary>
         private static bool IsProvidedByBuild(string assemblyName) =>
-            assemblyName.StartsWith("System.", StringComparison.OrdinalIgnoreCase) ||
+            File.Exists(Path.Combine(SharedFrameworkDirectory, assemblyName + ".dll")) ||
             assemblyName.StartsWith("Microsoft.Maui.Controls", StringComparison.OrdinalIgnoreCase) ||
             assemblyName.StartsWith("CommunityToolkit.Maui", StringComparison.OrdinalIgnoreCase) ||
-            assemblyName.StartsWith("Microsoft.Win32.", StringComparison.OrdinalIgnoreCase) ||
-            assemblyName.StartsWith("Microsoft.VisualBasic", StringComparison.OrdinalIgnoreCase) ||
             new[]
             {
-                "System", "mscorlib", "netstandard", "WindowsBase", "Microsoft.CSharp",
                 "Microsoft.MacCatalyst", "Microsoft.Maui", "Microsoft.Maui.Essentials",
                 "Microsoft.Maui.Graphics"
             }.Contains(assemblyName, StringComparer.OrdinalIgnoreCase);
+
+        private static readonly string SharedFrameworkDirectory =
+            Path.GetDirectoryName(typeof(object).Assembly.Location)!;
 
         private static bool IsManagedAssembly(string path)
         {

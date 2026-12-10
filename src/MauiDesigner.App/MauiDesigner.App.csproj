@@ -54,6 +54,13 @@
 			NuGet cache at runtime, so they must be able to run in the interpreter.
 		-->
 		<UseInterpreter>true</UseInterpreter>
+		<!--
+			Release builds default to the managed-static registrar, which adds a module
+			initializer to the designer's own assemblies. The project host (ProjectHostBuilder)
+			reuses those assemblies in a Debug build, where that initializer crashes at
+			startup, so Release keeps the registrar Debug builds use.
+		-->
+		<Registrar>partial-static</Registrar>
 	</PropertyGroup>
 
 	<ItemGroup>
