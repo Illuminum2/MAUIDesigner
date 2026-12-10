@@ -34,6 +34,7 @@ namespace MauiDesigner.VisualStudio.Tests
         private const string EditorFactoryTypeName = "MauiDesigner.VisualStudio.DesignerEditorFactory";
         private const string HierarchyWindowTypeName =
             "MauiDesigner.VisualStudio.DesignerHierarchyToolWindow";
+        private const string OptionsPageTypeName = "MauiDesigner.VisualStudio.GeneralOptionsPage";
 
         private readonly MetadataLoadContext _context;
         private readonly Assembly _extension;
@@ -105,6 +106,28 @@ namespace MauiDesigner.VisualStudio.Tests
             Assert.True(
                 Guid.TryParse(GuidOf(hierarchyWindow), out var windowGuid) &&
                 windowGuid != Guid.Empty);
+        }
+
+        [Fact]
+        public void The_options_page_is_registered_and_shows_no_binding_problems_by_default()
+        {
+            var package = _extension.GetType(PackageTypeName, throwOnError: true)!;
+            var optionsPage = _extension.GetType(OptionsPageTypeName, throwOnError: true)!;
+            var registration = Attribute(package, "ProvideOptionPageAttribute");
+            var registeredPage = Assert.IsAssignableFrom<Type>(registration.ConstructorArguments[0].Value);
+
+            Assert.Equal(optionsPage.FullName, registeredPage.FullName);
+            Assert.Equal("MAUI Designer", registration.ConstructorArguments[1].Value);
+            Assert.Equal("General", registration.ConstructorArguments[2].Value);
+            Assert.True(InheritsFrom(optionsPage, "Microsoft.VisualStudio.Shell.DialogPage"));
+
+            // Visual Studio stores the page's settings under its GUID, so it must not change.
+            Assert.True(Guid.TryParse(GuidOf(optionsPage), out var pageGuid) && pageGuid != Guid.Empty);
+
+            // Visual Studio checks MAUI XAML bindings itself; the designer's findings are opt-in.
+            var option = optionsPage.GetProperty("ShowBindingProblemsInErrorList")!;
+            Assert.Equal(typeof(bool).FullName, option.PropertyType.FullName);
+            Assert.Equal(false, Attribute(option, "DefaultValueAttribute").ConstructorArguments[0].Value);
         }
 
         [Fact]
@@ -405,12 +428,12 @@ namespace MauiDesigner.VisualStudio.Tests
             return lowerOk && (inclusiveUpper ? version <= upper : version < upper);
         }
 
-        private static CustomAttributeData Attribute(Type type, string attributeTypeName)
+        private static CustomAttributeData Attribute(MemberInfo member, string attributeTypeName)
         {
-            var attribute = type.GetCustomAttributesData()
+            var attribute = member.GetCustomAttributesData()
                 .FirstOrDefault(candidate => candidate.AttributeType.Name == attributeTypeName);
 
-            Assert.True(attribute is not null, $"{type.Name} is missing [{attributeTypeName}].");
+            Assert.True(attribute is not null, $"{member.Name} is missing [{attributeTypeName}].");
             return attribute!;
         }
 
