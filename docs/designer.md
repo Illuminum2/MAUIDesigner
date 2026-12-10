@@ -17,6 +17,7 @@ the overall picture in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 | `tests/MauiDesigner.App.Tests` | App tests that need MAUI controls (WinUI, Windows only) |
 | `samples/Pages`, `samples/TestPackages` | A sample page and the fixture control packages |
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests (python3 stdlib) |
+| `tools/fake_release_server.py` | Fake GitHub Releases for testing [updates](#updates) (python3 stdlib) |
 
 ## Build and run on macOS
 
@@ -249,6 +250,7 @@ attribute. The IDE hosts get the same information (`isSet`, `defaultValue`,
 | `MainPage.Hosting.cs` | The IDE side ([`PROTOCOL.md`](PROTOCOL.md)): document load and close, host commands, the toolbox, hierarchy and selection snapshots, and source navigation |
 | `MainPage.Keyboard.cs` | Shortcuts: WinUI accelerators on Windows, the menu responder on macOS |
 | `MainPage.File.cs` | Standalone mode: open, save, the edited marker, changes on disk, the file's project ([Standalone mode](#standalone-mode)) |
+| `MainPage.Updates.cs`, `Updates/` | Standalone updates: the checks, the status bar notice, the update panel, the menu items ([Updates](#updates)) |
 | `Panes/` | `LibraryPane`, `HierarchyPane`, `InspectorPane`, `CanvasPane` and `XamlPane`, each a XAML `ContentView` created by dependency injection |
 | `Controls/PaneSection`, `PaneStack` | Collapsible titled sections, and the stack (or accordion) that shares the height among them |
 | `PropertyEditing/InspectorProperties` | Which properties are editable, plus their order, group and section. Used by the inspector and the IDE property snapshots alike |
@@ -297,6 +299,84 @@ disk). Everything below applies only without a host.
   them, so they work in every responder state). On Windows the page gets a File menu bar
   with the same items and their accelerators. Hosted designers show neither, nor the
   toolbar's Open and Save.
+
+## Updates
+
+A standalone designer updates itself from GitHub Releases, following the contract in
+[`RELEASES.md`](RELEASES.md). It never does when an IDE host started it (the host owns that
+designer), and never in a build without a release version: a build without `-p:Version` is
+`0.0.0-dev` (`0.0.0` on Mac Catalyst, see [`RELEASES.md`](RELEASES.md)); any `0.0.0` counts.
+
+- **Check.** On start, in the background, at most once per 24 hours (the anonymous GitHub API
+  allows 60 requests an hour). It asks `releases/latest` with the last ETag (a 304 reuses the
+  cached answer), reads the release's `release-manifest.json` and compares its version with
+  the running one (the assembly's informational version, SemVer 2.0 precedence). Failures
+  are only written to stderr. A newer version shows **Version X is available — Update…** in
+  the status bar (`status-update`).
+- **Update panel** (`Updates/UpdatePanel`, AutomationIds `update-*`): the version, the size,
+  a link to the release notes, and **Update Now**, **Skip This Version** (automatic checks no
+  longer offer it) and **Later** (Cancel while downloading).
+- **Update Now** downloads the designer asset for the platform (`macos-universal`,
+  `win-x64`) into the temp folder, checking its size and SHA-256 against the manifest while
+  it streams; a file that fails is deleted. It then unpacks it into a hidden
+  `.maui-designer-update-<id>` folder beside the installed designer (same volume) and checks
+  it: on macOS, `ditto -x -k`, one `.app` with this app's bundle identifier, a
+  `CFBundleShortVersionString` equal to the release's `MAJOR.MINOR.PATCH` and its
+  executable; on Windows, `MauiDesigner.exe` at the root whose product version is the
+  release's. With unsaved changes it asks first (the Save / Don't Save / Cancel question of
+  File > Close). Then a detached script (`Core/Updates/UpdateInstallScripts`: `/bin/sh` on
+  macOS, `powershell -File` on Windows) waits for the designer to exit (60 seconds at most),
+  moves the installed bundle or folder aside, moves the new one in, deletes the old one,
+  removes `com.apple.quarantine` if present, and starts the new designer with the open
+  file (`open` on macOS). If a move fails, it puts the old one back and starts it. The
+  designer quits as soon as the script runs.
+- **Not writable.** When the designer's folder cannot be written to (for example
+  `/Applications` or Program Files without permission, or an app macOS translocated), the
+  designer says so and offers to show the verified download in Finder or File Explorer.
+- **Menus.** macOS: **Check for Updates…** and **Automatically Check for Updates** (a check
+  mark) under About in the app menu (`AppDelegate`). Windows: the same in a **Help** menu
+  (the check mark is a ✓ in the text; MAUI menu items have none). A manual check also
+  offers a skipped version and reports "You're up to date" or the error.
+- **State.** Preference `designer.updates` (`Core/Updates/UpdateState`): the automatic-checks
+  setting, the last check, the skipped version and the cached release with its ETag.
+- **Test server.** `MAUI_DESIGNER_UPDATE_URL` replaces the latest-release URL; with it the
+  24-hour limit does not apply (automatic checks still can be turned off).
+
+The logic is in `src/MauiDesigner.Core/Updates` (SemVer, manifest validation, the GitHub
+client and verified download, the check policy, the scripts) and tested on any OS; the tests
+run both scripts for real (the PowerShell one when `pwsh` is on the PATH). The platform
+installers are `Platforms/MacCatalyst/MacUpdateInstaller.cs` and
+`Platforms/Windows/WindowsUpdateInstaller.cs`.
+
+### End-to-end update check (macOS)
+
+`tools/fake_release_server.py` serves one latest release the way GitHub does: the release
+JSON (with ETag and 304), its manifest with the zip's real size and SHA-256, and the zip,
+made with `ditto -c -k --keepParent` as `release.yml` does. It prints each request with its
+`User-Agent` and `If-None-Match`. `--corrupt` changes one byte of the served zip.
+
+```sh
+# Two Debug designers (DevFlow is Debug only), stamped 0.1.0 and 0.2.0.
+for v in 0.1.0 0.2.0; do
+  dotnet build src/MauiDesigner.App -f net10.0-maccatalyst -p:Version=$v
+  ditto "src/MauiDesigner.App/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/MAUI Designer.app" "/tmp/upd/$v/MAUI Designer.app"
+done
+ditto "/tmp/upd/0.1.0/MAUI Designer.app" "/tmp/upd/install/MAUI Designer.app"
+python3 tools/fake_release_server.py --version 0.2.0 --app "/tmp/upd/0.2.0/MAUI Designer.app" --port 9480 &
+MAUI_DESIGNER_UPDATE_URL=http://127.0.0.1:9480/repos/Illuminum2/MAUIDesigner/releases/latest \
+MAUI_DESIGNER_DEVFLOW_PORT=9422 \
+  "/tmp/upd/install/MAUI Designer.app/Contents/MacOS/MauiDesigner" /tmp/upd/Page.xaml &
+```
+
+Then, through the DevFlow agent on port 9422 (claim the mutation lease and tap by
+AutomationId as `fake_host.py` does): wait for `status-update`, tap it, tap `update-now`.
+The designer exits, `/tmp/upd/install/MAUI Designer.app` becomes 0.2.0
+(`CFBundleShortVersionString`) and runs again with `Page.xaml`. With `--corrupt`,
+`update-status` reports the SHA-256 mismatch, the designer keeps running and the bundle stays
+0.1.0. A read-only `/tmp/upd/install` gives the not-writable message in `status-message`.
+The checks write `designer.updates` to the designer's preferences
+(`defaults delete dev.mauidesigner.designer designer.updates` removes it), and the
+relaunched designer is started by `open`, so it has neither environment variable.
 
 ## Changes from the original designer
 
@@ -450,7 +530,28 @@ re-verified with `fake_host.py` (see the top-level README).
   restored, and after `dotnet restore` loaded its packages' controls (DesignerFixture,
   Syncfusion) into the library.
 
+- **Updates** (December 2026, Debug builds stamped 0.1.0 and 0.2.0, the [end-to-end
+  procedure](#end-to-end-update-check-macos)): the 0.1.0 designer found 0.2.0 on start (the
+  server saw `User-Agent: MAUIDesigner-Updater/0.1.0`, and on later starts `If-None-Match`
+  answered with 304 and the cached release), showed the notice and panel, downloaded and
+  verified the 50 MB zip, quit, and the script swapped the bundle in place: it was 0.2.0
+  (bundle version and informational version), relaunched with the page, and only the new
+  bundle was left in the folder, with the download deleted. A corrupted zip was refused with
+  the SHA-256 mismatch, the designer kept running and stayed 0.1.0, and no partial file was
+  left. With an unsaved edit, Update Now unpacked the update and waited at the question
+  without installing; a staging folder left behind that way is removed by the next update.
+  A read-only install folder gave the not-writable message and kept the download. Hosted
+  (`fake_host.py` with a 0.1.0 designer) and unstamped standalone designers sent no request.
+
 ## Known gaps
+
+- **Updates, not verified:** anything on Windows (the installer and the PowerShell script
+  under Windows PowerShell 5.1; the script itself ran under PowerShell 7 on macOS), the menu
+  items and their check mark (DevFlow cannot use menus), the manual check's dialogs, the
+  unsaved-changes question's Save and Don't Save answers, Reveal in Finder, a Release
+  (universal) build, `/Applications`, an app quarantined or translocated by macOS, and the
+  real GitHub API. The relaunched designer does not get the environment variables of the
+  old one.
 
 - **Pointer input.** The coordinate math (pan deltas, zoom at a point, marquee, handles,
   resize, snapping, drop positions) is tested on any OS, and the [pointer

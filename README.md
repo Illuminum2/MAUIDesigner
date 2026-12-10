@@ -46,6 +46,7 @@ Releases are built by [`.github/workflows/release.yml`](.github/workflows/releas
 | `tools/fake_host.py` | Fake IDE host for end-to-end tests of the designer |
 | `tools/build-native.sh` | Release builds of the designer and CLI (for the Rider plugin and releases) |
 | `tools/release.py` | Release workflow helpers: versions, VSIX stamping, `release-manifest.json`, checksums, update feeds ([`docs/RELEASES.md`](docs/RELEASES.md)) |
+| `tools/fake_release_server.py` | Fake GitHub Releases for end-to-end tests of the designer's self-update |
 | `docs` | [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`PROTOCOL.md`](docs/PROTOCOL.md), [`designer.md`](docs/designer.md), [`cli.md`](docs/cli.md), [`MULTIPLATFORM.md`](docs/MULTIPLATFORM.md), [`RELEASES.md`](docs/RELEASES.md), [`mvvm.md`](docs/mvvm.md), [`protocol-fixtures/`](docs/protocol-fixtures) |
 
 ## Requirements

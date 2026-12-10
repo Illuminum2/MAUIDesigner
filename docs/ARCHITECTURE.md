@@ -29,7 +29,7 @@ shows its window, and keeps the XAML document and the designer in sync.
 
 | Component | Runs where | What it does |
 |---|---|---|
-| `src/MauiDesigner.Core` (net10.0) | designer process | Document model, XAML reader, canonical and formatting-preserving XAML writers, undo, geometry; the project's ViewModels read from its compiled assembly (metadata only) and binding analysis ([`mvvm.md`](mvvm.md)). No MAUI dependency, so it is tested on any OS. |
+| `src/MauiDesigner.Core` (net10.0) | designer process | Document model, XAML reader, canonical and formatting-preserving XAML writers, undo, geometry; the standalone designer's update logic ([`RELEASES.md`](RELEASES.md)); the project's ViewModels read from its compiled assembly (metadata only) and binding analysis ([`mvvm.md`](mvvm.md)). No MAUI dependency, so it is tested on any OS. |
 | `src/MauiDesigner.App` (`net10.0-maccatalyst`, `net10.0-windows10.0.19041.0`) | designer process | The designer UI: canvas, toolbox, hierarchy, property editors, preview. Reflects over MAUI, CommunityToolkit and project assemblies to build its control catalog. Runs standalone or hosted (`Hosting/`). |
 | `src/MauiDesigner.Host` (netstandard2.0) | IDE process (VS), CLI, designer | The protocol messages and `DesignerSession`; `project.assets.json` reading; control manifest generation with `MetadataLoadContext`; the project-specific host builder. netstandard2.0 so .NET Framework (Visual Studio) can load it; the designer uses only its protocol and manifest types. |
 | `src/MauiDesigner.Cli` (net10.0) | child process of the Rider plugin | `manifests` and `build-host` on the command line, for hosts that are not .NET. |

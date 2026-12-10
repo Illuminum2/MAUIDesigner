@@ -101,6 +101,23 @@ Download URL of an asset: `https://github.com/Illuminum2/MAUIDesigner/releases/d
 Failures (offline, rate-limited, bad checksum) are silent apart from a log line; updating is
 never required to use the designer.
 
+Details the standalone designer relies on:
+
+- Asset URLs are taken from the release JSON's `assets[].browser_download_url` (the same
+  URLs as above), so a stand-in server can serve them too. `MAUI_DESIGNER_UPDATE_URL`
+  replaces the `releases/latest` URL for tests (`tools/fake_release_server.py`).
+- Before installing, it checks the unpacked designer's version: on macOS the bundle's
+  `CFBundleShortVersionString` (`ApplicationDisplayVersion`) must be the manifest version's
+  `<MAJOR>.<MINOR>.<PATCH>`, and its `CFBundleIdentifier` the running app's; on Windows the
+  product version of `MauiDesigner.exe` (the informational version, `-p:Version`) must be
+  the manifest version. Both follow from `-p:Version` (the csproj derives
+  `ApplicationDisplayVersion` from it).
+- Any `0.0.0` version counts as a development build. An unstamped Mac Catalyst designer
+  reports `0.0.0`, not `0.0.0-dev`: the Mac Catalyst SDK sets `Version` to
+  `ApplicationDisplayVersion` unless `Version` is a global property (`-p:Version`).
+- A manifest whose `minimumUpdaterSchema` is above the updater's schema (1) is not used;
+  a later `schema` with `minimumUpdaterSchema` 1 is read, ignoring unknown fields.
+
 ## The updaters
 
 | Part | Mechanism | Where |

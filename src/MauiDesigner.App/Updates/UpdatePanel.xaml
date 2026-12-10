@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    The update offer, shown over the designer when the user opens the status bar's update
+    notice: the version, a link to the release notes, Update now / Skip this version / Later,
+    and the download's progress. MainPage.Updates.cs runs the update.
+-->
+<ContentView
+    x:Class="MauiDesigner.App.Updates.UpdatePanel"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    AutomationId="update-panel">
+    <Grid BackgroundColor="#66F8FAFC" InputTransparent="False">
+        <Border
+            Padding="24,20"
+            HorizontalOptions="Center"
+            VerticalOptions="Center"
+            WidthRequest="440"
+            BackgroundColor="{StaticResource Surface}"
+            Stroke="{StaticResource BorderStrong}"
+            StrokeShape="RoundRectangle 12"
+            Shadow="{Shadow Brush=#475569, Opacity=0.2, Radius=22, Offset='0,8'}">
+            <VerticalStackLayout Spacing="12">
+                <Label
+                    x:Name="TitleLabel"
+                    AutomationId="update-title"
+                    FontAttributes="Bold"
+                    FontSize="15"
+                    TextColor="{StaticResource TextPrimary}" />
+                <Label
+                    x:Name="DetailLabel"
+                    AutomationId="update-detail"
+                    FontSize="12"
+                    TextColor="{StaticResource TextSecondary}" />
+                <Label
+                    x:Name="ReleaseNotesLink"
+                    AutomationId="update-release-notes"
+                    FontSize="12"
+                    Text="Release notes"
+                    TextColor="{StaticResource AccentBlue}"
+                    TextDecorations="Underline">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnReleaseNotesTapped" />
+                    </Label.GestureRecognizers>
+                </Label>
+                <ProgressBar
+                    x:Name="DownloadProgress"
+                    AutomationId="update-progress"
+                    IsVisible="False"
+                    ProgressColor="{StaticResource Primary}" />
+                <Label
+                    x:Name="StatusLabel"
+                    AutomationId="update-status"
+                    FontSize="12"
+                    IsVisible="False"
+                    TextColor="{StaticResource TextSecondary}" />
+                <HorizontalStackLayout HorizontalOptions="End" Spacing="8">
+                    <Button
+                        x:Name="LaterButton"
+                        AutomationId="update-later"
+                        Clicked="OnLaterClicked"
+                        Style="{StaticResource ToolbarButton}"
+                        Text="Later" />
+                    <Button
+                        x:Name="SkipButton"
+                        AutomationId="update-skip"
+                        Clicked="OnSkipClicked"
+                        Style="{StaticResource ToolbarButton}"
+                        Text="Skip This Version" />
+                    <Button
+                        x:Name="UpdateButton"
+                        AutomationId="update-now"
+                        Clicked="OnUpdateClicked"
+                        Style="{StaticResource ToolbarPrimaryButton}"
+                        Text="Update Now" />
+                </HorizontalStackLayout>
+            </VerticalStackLayout>
+        </Border>
+    </Grid>
+</ContentView>

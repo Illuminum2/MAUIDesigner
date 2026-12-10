@@ -10,6 +10,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:controls="clr-namespace:MauiDesigner.App.Controls"
+    xmlns:updates="clr-namespace:MauiDesigner.App.Updates"
     BackgroundColor="{StaticResource SurfaceSubtle}">
 
     <Grid x:Name="ApplicationGrid" RowDefinitions="48,*,Auto,24">
@@ -196,7 +197,7 @@
             BackgroundColor="{StaticResource SurfaceMuted}"
             Stroke="{StaticResource Border}"
             StrokeThickness="1">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
                 <Label
                     x:Name="StatusLabel"
                     AutomationId="status-message"
@@ -205,8 +206,20 @@
                     LineBreakMode="TailTruncation"
                     TextColor="{StaticResource TextSecondary}" />
                 <Label
-                    x:Name="BindingProblemsLabel"
+                    x:Name="UpdateNoticeLabel"
                     Grid.Column="1"
+                    AutomationId="status-update"
+                    VerticalOptions="Center"
+                    FontSize="11"
+                    IsVisible="False"
+                    TextColor="{StaticResource Primary}">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnUpdateNoticeTapped" />
+                    </Label.GestureRecognizers>
+                </Label>
+                <Label
+                    x:Name="BindingProblemsLabel"
+                    Grid.Column="2"
                     AutomationId="status-binding-problems"
                     VerticalOptions="Center"
                     FontSize="11"
@@ -217,6 +230,8 @@
                 </Label>
             </Grid>
         </Border>
+
+        <updates:UpdatePanel x:Name="UpdatePanel" Grid.RowSpan="4" />
 
         <Grid
             x:Name="BusyOverlay"

@@ -13,6 +13,8 @@ public class AppDelegate : MauiUIApplicationDelegate
 	// list is its MainPage.ExecuteFileCommand command, or the path for Open Recent.
 	private const string FileCommandSelector = "designerFileCommand:";
 	private const string OpenRecentSelector = "designerOpenRecent:";
+	// The app menu's update items; the property list is the MainPage.ExecuteUpdateCommand command.
+	private const string UpdateCommandSelector = "designerUpdateCommand:";
 
 	protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
 
@@ -63,6 +65,13 @@ public class AppDelegate : MauiUIApplicationDelegate
 			builder.ReplaceMenu(
 				UIMenuIdentifier.Quit.GetConstant()!,
 				Inline(FileCommand("Quit MAUI Designer", "quit", "q", UIKeyModifierFlags.Command)));
+
+			// Under About, where Mac apps keep them (docs/designer.md, "Updates").
+			builder.InsertSiblingMenuAfter(
+				Inline(
+					UpdateCommand("Check for Updates…", "checkForUpdates"),
+					UpdateCommand("Automatically Check for Updates", "toggleAutomaticUpdateChecks")),
+				UIMenuIdentifier.About.GetConstant()!);
 		}
 	}
 
@@ -73,6 +82,25 @@ public class AppDelegate : MauiUIApplicationDelegate
 			!(MainPage?.CanExecuteFileCommand(PropertyListOf(command) ?? string.Empty) ?? false))
 		{
 			command.Attributes |= UIMenuElementAttributes.Disabled;
+		}
+
+		if (command.Action?.Name == UpdateCommandSelector && PropertyListOf(command) == "toggleAutomaticUpdateChecks")
+		{
+			bool? automatic = MainPage?.AutomaticUpdateChecks;
+			command.State = automatic == true ? UIMenuElementState.On : UIMenuElementState.Off;
+			if (automatic is null)
+			{
+				command.Attributes |= UIMenuElementAttributes.Disabled;
+			}
+		}
+	}
+
+	[Export(UpdateCommandSelector)]
+	public void DesignerUpdateCommand(NSObject? sender)
+	{
+		if (PropertyListOf(sender) is string command)
+		{
+			MainPage?.ExecuteUpdateCommand(command);
 		}
 	}
 
@@ -100,6 +128,9 @@ public class AppDelegate : MauiUIApplicationDelegate
 
 	private static UIKeyCommand FileCommand(string title, string command, string input, UIKeyModifierFlags modifiers) =>
 		UIKeyCommand.Create(title, null, new Selector(FileCommandSelector), input, modifiers, new NSString(command));
+
+	private static UICommand UpdateCommand(string title, string command) =>
+		UICommand.Create(title, null, new Selector(UpdateCommandSelector), new NSString(command));
 
 	// Rebuilt whenever the list changes (MainPage.SaveRecentFiles).
 	private static UIMenu OpenRecentMenu()

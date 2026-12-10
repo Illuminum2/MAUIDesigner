@@ -6,6 +6,7 @@ using MauiDesigner.App.Hosting;
 using MauiDesigner.App.Mvvm;
 using MauiDesigner.App.Panes;
 using MauiDesigner.App.Preview;
+using MauiDesigner.App.Updates;
 using MauiDesigner.App.PropertyEditing;
 using MauiDesigner.App.Common;
 using MauiDesigner.App.Viewport;
@@ -46,6 +47,7 @@ public partial class MainPage : ContentPage
     private readonly CanvasPane _canvas;
     private readonly XamlPane _xaml;
     private readonly DesignerBindings _bindings;
+    private readonly DesignerUpdates _updates;
     private readonly PendingXamlRenderBatch _pendingRender = new();
     private bool _renderScheduled;
     private int _busyOperations;
@@ -70,7 +72,8 @@ public partial class MainPage : ContentPage
         InspectorPane inspector,
         CanvasPane canvas,
         XamlPane xaml,
-        DesignerBindings bindings)
+        DesignerBindings bindings,
+        DesignerUpdates updates)
     {
         InitializeComponent();
         _catalog = catalog;
@@ -88,6 +91,7 @@ public partial class MainPage : ContentPage
         _canvas = canvas;
         _xaml = xaml;
         _bindings = bindings;
+        _updates = updates;
         LibrarySlot.Content = library;
         HierarchySlot.Content = hierarchy;
         CanvasSlot.Content = canvas;
