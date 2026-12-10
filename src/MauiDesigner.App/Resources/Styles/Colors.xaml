@@ -1,38 +1,65 @@
 <?xml version="1.0" encoding="UTF-8" ?>
+<!--
+    The designer's palette: neutral greys in the manner of an IDE (Visual Studio, Rider,
+    Figma), with one restrained blue for selection, focus and the primary action. Code looks
+    these keys up by name (Application.Current.Resources["Primary"]), so keep the keys when
+    changing values.
+-->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
 
-    <Color x:Key="Primary">#6554C0</Color>
-    <Color x:Key="PrimaryHover">#5746B1</Color>
-    <Color x:Key="PrimaryPressed">#493A9D</Color>
-    <Color x:Key="AccentBlue">#2563EB</Color>
-    <Color x:Key="AccentSoft">#F0EDFF</Color>
-    <Color x:Key="AccentBorder">#CFC7F7</Color>
+    <!-- Accent: selection, focus, the primary button. -->
+    <Color x:Key="Primary">#2F6FE4</Color>
+    <Color x:Key="PrimaryHover">#2861CC</Color>
+    <Color x:Key="PrimaryPressed">#2254B2</Color>
+    <Color x:Key="AccentBlue">#2F6FE4</Color>
+    <Color x:Key="AccentSoft">#E3ECFC</Color>
+    <Color x:Key="AccentBorder">#B3CAF5</Color>
 
     <Color x:Key="White">#FFFFFF</Color>
-    <Color x:Key="Black">#0F172A</Color>
+    <Color x:Key="Black">#1E1F22</Color>
     <Color x:Key="Surface">#FFFFFF</Color>
-    <Color x:Key="SurfaceSubtle">#F8FAFC</Color>
-    <Color x:Key="SurfaceMuted">#F1F5F9</Color>
-    <Color x:Key="CanvasBackdrop">#E9EEF5</Color>
-    <Color x:Key="Border">#D8E0EA</Color>
-    <Color x:Key="BorderStrong">#B8C3D1</Color>
-    <Color x:Key="TextPrimary">#172033</Color>
-    <Color x:Key="TextSecondary">#536176</Color>
-    <Color x:Key="TextMuted">#718096</Color>
-    <Color x:Key="Danger">#C9364B</Color>
-    <Color x:Key="DangerSoft">#FFF1F2</Color>
-    <Color x:Key="Success">#16835A</Color>
+    <Color x:Key="SurfaceSubtle">#F7F8FA</Color>
+    <Color x:Key="SurfaceMuted">#F0F1F3</Color>
+    <Color x:Key="CanvasBackdrop">#E6E7EA</Color>
+    <Color x:Key="Border">#DFE1E5</Color>
+    <Color x:Key="BorderStrong">#C5C8CE</Color>
+    <Color x:Key="TextPrimary">#1E1F22</Color>
+    <Color x:Key="TextSecondary">#5B5E66</Color>
+    <Color x:Key="TextMuted">#868A93</Color>
+    <Color x:Key="Danger">#CC2F3A</Color>
+    <Color x:Key="DangerSoft">#FDF1F1</Color>
+    <Color x:Key="DangerBorder">#F2C4C7</Color>
+    <Color x:Key="Success">#1F7F45</Color>
+    <Color x:Key="Warning">#A86200</Color>
 
-    <Color x:Key="Gray100">#F1F5F9</Color>
-    <Color x:Key="Gray200">#E2E8F0</Color>
-    <Color x:Key="Gray300">#CBD5E1</Color>
-    <Color x:Key="Gray400">#94A3B8</Color>
-    <Color x:Key="Gray500">#64748B</Color>
-    <Color x:Key="Gray600">#475569</Color>
-    <Color x:Key="Gray900">#0F172A</Color>
-    <Color x:Key="Gray950">#020617</Color>
+    <!-- Hover and pressed backgrounds of flat (toolbar) buttons and rows. -->
+    <Color x:Key="ControlHover">#EBECEF</Color>
+    <Color x:Key="ControlPressed">#DFE1E5</Color>
+
+    <!-- Canvas adornments. -->
+    <Color x:Key="SelectionChrome">#2F6FE4</Color>
+    <Color x:Key="SelectionFill">#1F2F6FE4</Color>
+    <Color x:Key="DropTarget">#0E9F6E</Color>
+    <Color x:Key="DropTargetFill">#260E9F6E</Color>
+    <Color x:Key="CanvasGridLine">#D8DADF</Color>
+    <Color x:Key="RulerBackground">#F7F8FA</Color>
+    <Color x:Key="RulerCorner">#ECEDF0</Color>
+    <Color x:Key="RulerTick">#B9BDC4</Color>
+    <Color x:Key="RulerText">#6F737B</Color>
+    <!-- The translucent layer behind dialogs over the designer, and their shadow. -->
+    <Color x:Key="Scrim">#99F7F8FA</Color>
+    <Color x:Key="ShadowColor">#1E1F22</Color>
+
+    <Color x:Key="Gray100">#F0F1F3</Color>
+    <Color x:Key="Gray200">#E4E5E8</Color>
+    <Color x:Key="Gray300">#CDD0D5</Color>
+    <Color x:Key="Gray400">#A1A5AC</Color>
+    <Color x:Key="Gray500">#6F737B</Color>
+    <Color x:Key="Gray600">#4E5157</Color>
+    <Color x:Key="Gray900">#1E1F22</Color>
+    <Color x:Key="Gray950">#111214</Color>
 
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Primary}" />
     <SolidColorBrush x:Key="WhiteBrush" Color="{StaticResource White}" />

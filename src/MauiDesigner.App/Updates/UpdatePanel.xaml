@@ -9,7 +9,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     AutomationId="update-panel">
-    <Grid BackgroundColor="#66F8FAFC" InputTransparent="False">
+    <Grid BackgroundColor="{StaticResource Scrim}" InputTransparent="False">
         <Border
             Padding="24,20"
             HorizontalOptions="Center"
@@ -17,8 +17,8 @@
             WidthRequest="440"
             BackgroundColor="{StaticResource Surface}"
             Stroke="{StaticResource BorderStrong}"
-            StrokeShape="RoundRectangle 12"
-            Shadow="{Shadow Brush=#475569, Opacity=0.2, Radius=22, Offset='0,8'}">
+            StrokeShape="RoundRectangle 8"
+            Shadow="{Shadow Brush=#1E1F22, Opacity=0.16, Radius=20, Offset='0,8'}">
             <VerticalStackLayout Spacing="12">
                 <Label
                     x:Name="TitleLabel"

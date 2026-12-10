@@ -623,7 +623,7 @@ public sealed class ControlMaterializer
             MinimumWidthRequest = 28,
             HeightRequest = CanvasGeometry.MoveHandleHeight,
             IsVisible = false,
-            BackgroundColor = Color.FromArgb("#7C5CFF"),
+            BackgroundColor = DesignerPalette.Get("SelectionChrome"),
             StrokeThickness = 0,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
             {
@@ -693,7 +693,7 @@ public sealed class ControlMaterializer
             WidthRequest = CanvasGeometry.ResizeHandleSize,
             HeightRequest = CanvasGeometry.ResizeHandleSize,
             IsVisible = false,
-            BackgroundColor = Color.FromArgb("#7C5CFF"),
+            BackgroundColor = DesignerPalette.Get("SelectionChrome"),
             Stroke = Colors.White,
             StrokeThickness = 1,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
@@ -854,9 +854,9 @@ public sealed class ControlMaterializer
         bool selected = _workspace.SelectedIds.Contains(id);
         bool dropTarget = id == _workspace.DropTargetId;
         outline.Stroke = dropTarget
-            ? Color.FromArgb("#38BDF8")
+            ? DesignerPalette.Get("DropTarget")
             : selected
-                ? Color.FromArgb("#7C5CFF")
+                ? DesignerPalette.Get("SelectionChrome")
                 : Colors.Transparent;
         outline.StrokeThickness = dropTarget ? 3 : selected ? 2 : 0;
     }

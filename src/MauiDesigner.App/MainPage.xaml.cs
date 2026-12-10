@@ -24,12 +24,12 @@ namespace MauiDesigner.App;
 /// </summary>
 public partial class MainPage : ContentPage
 {
-    private static readonly IReadOnlyDictionary<DesignerStatusKind, Color> StatusColors =
-        new Dictionary<DesignerStatusKind, Color>
+    private static readonly IReadOnlyDictionary<DesignerStatusKind, string> StatusColorKeys =
+        new Dictionary<DesignerStatusKind, string>
         {
-            [DesignerStatusKind.Info] = Color.FromArgb("#536176"),
-            [DesignerStatusKind.Success] = Color.FromArgb("#16A34A"),
-            [DesignerStatusKind.Error] = Color.FromArgb("#DC2626")
+            [DesignerStatusKind.Info] = "TextSecondary",
+            [DesignerStatusKind.Success] = "Success",
+            [DesignerStatusKind.Error] = "Danger"
         };
 
     private readonly IControlCatalog _catalog;
@@ -157,7 +157,7 @@ public partial class MainPage : ContentPage
     private void OnStatusChanged(object? sender, DesignerStatusMessage message)
     {
         StatusLabel.Text = message.Text;
-        StatusLabel.TextColor = StatusColors[message.Kind];
+        StatusLabel.TextColor = DesignerPalette.Get(StatusColorKeys[message.Kind]);
     }
 
     /// <summary>A new binding analysis or project state: the glyphs, the summary and the Bindings section follow.</summary>
@@ -169,12 +169,12 @@ public partial class MainPage : ContentPage
         {
             BindingDiagnosticSeverity worst = problems.Max(problem => problem.Severity);
             BindingProblemsLabel.Text = problems.Length == 1 ? "1 binding problem" : $"{problems.Length} binding problems";
-            BindingProblemsLabel.TextColor = worst switch
+            BindingProblemsLabel.TextColor = DesignerPalette.Get(worst switch
             {
-                BindingDiagnosticSeverity.Error => StatusColors[DesignerStatusKind.Error],
-                BindingDiagnosticSeverity.Warning => Color.FromArgb("#B45309"),
-                _ => StatusColors[DesignerStatusKind.Info]
-            };
+                BindingDiagnosticSeverity.Error => "Danger",
+                BindingDiagnosticSeverity.Warning => "Warning",
+                _ => "TextSecondary"
+            });
         }
 
         _hierarchy.Refresh();

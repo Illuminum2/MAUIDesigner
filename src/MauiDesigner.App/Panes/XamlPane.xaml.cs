@@ -13,9 +13,9 @@ namespace MauiDesigner.App.Panes;
 /// </summary>
 public partial class XamlPane : ContentView
 {
-    private static readonly Color Neutral = Color.FromArgb("#64748B");
-    private static readonly Color Good = Color.FromArgb("#16A34A");
-    private static readonly Color Bad = Color.FromArgb("#DC2626");
+    private static Color Neutral => DesignerPalette.Get("TextSecondary");
+    private static Color Good => DesignerPalette.Get("Success");
+    private static Color Bad => DesignerPalette.Get("Danger");
 
     private readonly DesignerWorkspace _workspace;
     private readonly XamlWorkspace _xaml;

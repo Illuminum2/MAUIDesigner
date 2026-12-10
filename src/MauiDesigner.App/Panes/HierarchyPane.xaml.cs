@@ -177,7 +177,7 @@ public partial class HierarchyPane : ContentView
             TextColor = worst switch
             {
                 BindingDiagnosticSeverity.Error => (Color)Application.Current!.Resources["Danger"],
-                BindingDiagnosticSeverity.Warning => Color.FromArgb("#B45309"),
+                BindingDiagnosticSeverity.Warning => DesignerPalette.Get("Warning"),
                 _ => (Color)Application.Current!.Resources["TextMuted"]
             },
             AutomationId = $"hierarchy-binding-problem-{node.Id.Value}"

@@ -82,7 +82,7 @@ public partial class LibraryPane : ContentView
                 new ColumnDefinition(GridLength.Auto)
             }
         };
-        Color accent = (Color)Application.Current!.Resources["Primary"];
+        Color accent = DesignerPalette.Get("TextSecondary");
         header.Add(new Label { Text = expanded ? "▾" : "▸", FontSize = 10, TextColor = accent }, 0);
         header.Add(new Label
         {
