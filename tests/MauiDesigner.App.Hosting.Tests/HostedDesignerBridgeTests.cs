@@ -299,6 +299,12 @@ public sealed class HostedDesignerBridgeTests
                   "isRoot": true
                 }
               ],
+              "nativeLibraries": [
+                {
+                  "path": "C:\\packages\\runtimes\\win-x64\\native\\contoso.dll",
+                  "package": "Contoso.Native"
+                }
+              ],
               "startupMethods": [
                 {
                   "package": "Syncfusion.Maui.Core",
@@ -322,6 +328,7 @@ public sealed class HostedDesignerBridgeTests
         Assert.Equal("net10.0-windows10.0.19041.0/win-x64", controls.Target);
         Assert.True(Assert.Single(controls.Assemblies).IsRoot);
         Assert.Equal("ConfigureSyncfusionCore", Assert.Single(controls.StartupMethods).Method);
+        Assert.Equal("Contoso.Native", Assert.Single(controls.NativeLibraries).Package);
     }
 
     [Fact]

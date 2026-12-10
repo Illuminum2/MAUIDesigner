@@ -45,6 +45,14 @@ public sealed class PreviewDocumentRenderer
         {
             view = _catalog.Create(node.ControlType);
             ApplyProperties(view, descriptor, node);
+            if (DesignerHandlerProbe.TryGetPlaceholderReason(
+                    descriptor.Id,
+                    view,
+                    out string? handlerFailure))
+            {
+                return CreatePlaceholder(node, handlerFailure!);
+            }
+
             if (!node.Properties.ContainsKey(nameof(VisualElement.AutomationId)))
             {
                 view.AutomationId = $"preview-{node.Id.Value}";

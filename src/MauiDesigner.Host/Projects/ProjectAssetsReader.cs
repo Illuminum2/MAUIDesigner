@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 
+using MauiDesigner.Host.Manifests;
+
 namespace MauiDesigner.Host.Projects
 {
     /// <summary>A NuGet package restored for a project, with the assemblies it contributes.</summary>
@@ -14,13 +16,15 @@ namespace MauiDesigner.Host.Projects
             string version,
             IReadOnlyList<string> assemblyPaths,
             IReadOnlyList<string>? runtimeAssemblyPaths = null,
-            IReadOnlyList<string>? dependencies = null)
+            IReadOnlyList<string>? dependencies = null,
+            IReadOnlyList<string>? nativeLibraryPaths = null)
         {
             Id = id;
             Version = version;
             AssemblyPaths = assemblyPaths;
             RuntimeAssemblyPaths = runtimeAssemblyPaths ?? assemblyPaths;
             Dependencies = dependencies ?? Array.Empty<string>();
+            NativeLibraryPaths = nativeLibraryPaths ?? Array.Empty<string>();
         }
 
         public string Id { get; }
@@ -33,6 +37,12 @@ namespace MauiDesigner.Host.Projects
         public IReadOnlyList<string> RuntimeAssemblyPaths { get; }
 
         public IReadOnlyList<string> Dependencies { get; }
+
+        /// <summary>
+        /// Absolute paths to the package's loadable native libraries for the target's RID
+        /// (<c>runtimes/&lt;rid&gt;/native/</c>) that exist on disk.
+        /// </summary>
+        public IReadOnlyList<string> NativeLibraryPaths { get; }
     }
 
     public sealed class ProjectAssetsSnapshot
@@ -291,12 +301,14 @@ namespace MauiDesigner.Host.Projects
                 var version = entry.Name.Substring(separator + 1);
                 var compile = Resolve(roots, id, version, RelativeAssemblyPaths(entry.Value, "compile"));
                 var runtime = Resolve(roots, id, version, RuntimeAssemblyPaths(entry.Value, selectedRuntimeIdentifier));
+                var native = Resolve(roots, id, version, NativeLibraryPaths(entry.Value, selectedRuntimeIdentifier));
                 packages.Add(new PackageReferenceInfo(
                     id,
                     version,
                     compile.Count > 0 ? compile : runtime,
                     runtime.Count > 0 ? runtime : compile,
-                    Dependencies(entry.Value)));
+                    Dependencies(entry.Value),
+                    native));
             }
 
             return new ProjectAssetsSnapshot(selected.Name, packages);
@@ -434,6 +446,41 @@ namespace MauiDesigner.Host.Projects
             }
 
             return paths.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>
+        /// The <c>native</c> assets of a RID-specific target, which NuGet already picked for
+        /// the RID, plus the <c>runtimeTargets</c> native assets of <paramref name="runtimeIdentifier"/>
+        /// (a RID-less target lists those instead).
+        /// </summary>
+        private static IReadOnlyList<string> NativeLibraryPaths(
+            JsonElement package,
+            string runtimeIdentifier)
+        {
+            var paths = new List<string>();
+            if (package.TryGetProperty("native", out var native) &&
+                native.ValueKind == JsonValueKind.Object)
+            {
+                paths.AddRange(native.EnumerateObject().Select(item => item.Name));
+            }
+
+            if (package.TryGetProperty("runtimeTargets", out var targets) &&
+                targets.ValueKind == JsonValueKind.Object)
+            {
+                paths.AddRange(targets.EnumerateObject()
+                    .Where(item =>
+                        item.Value.TryGetProperty("assetType", out var assetType) &&
+                        string.Equals(assetType.GetString(), "native", StringComparison.OrdinalIgnoreCase) &&
+                        item.Value.TryGetProperty("rid", out var rid) &&
+                        string.Equals(rid.GetString(), runtimeIdentifier, StringComparison.OrdinalIgnoreCase))
+                    .Select(item => item.Name));
+            }
+
+            return paths
+                .Where(NativeLibraryResolver.IsLoadable)
+                .Select(path => path.Replace('/', Path.DirectorySeparatorChar))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         private static IReadOnlyList<string> Dependencies(JsonElement package)

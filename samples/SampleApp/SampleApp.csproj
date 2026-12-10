@@ -70,6 +70,7 @@
 		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
 		<!-- Control packages for the manifest CLI: the local fixture feed (../LocalFeed) and a real NuGet package. -->
 		<PackageReference Include="DesignerFixture.Controls" Version="1.0.0" />
+		<PackageReference Include="DesignerFixture.Native" Version="1.0.0" />
 		<PackageReference Include="Syncfusion.Maui.Toolkit" Version="1.0.12" />
 		<!-- MVVM sample (Views/ProductsPage, ViewModels/ProductsViewModel): generated properties and commands. -->
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />

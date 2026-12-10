@@ -259,6 +259,15 @@ public sealed class ControlMaterializer
         {
             View view = _catalog.Create(node.ControlType);
             ApplyProperties(view, descriptor, node);
+            if (DesignerHandlerProbe.TryGetPlaceholderReason(
+                    descriptor.Id,
+                    view,
+                    out string? handlerFailure))
+            {
+                View placeholder = CreateDesignTimePlaceholder(node, handlerFailure!);
+                return isRoot ? placeholder : CreateChrome(placeholder, node);
+            }
+
             if (!isRoot && DesignerInputPolicy.SuppressRuntimeInput(descriptor))
             {
                 view.InputTransparent = true;

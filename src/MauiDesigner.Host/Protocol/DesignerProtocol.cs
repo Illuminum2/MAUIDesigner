@@ -127,6 +127,10 @@ namespace MauiDesigner.Host.Protocol
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<RuntimePackageDefinition>? Packages { get; set; }
 
+        [JsonPropertyName("nativeLibraries")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<NativeLibraryDefinition>? NativeLibraries { get; set; }
+
         [JsonPropertyName("startupMethods")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<PackageStartupMethod>? StartupMethods { get; set; }
@@ -252,6 +256,7 @@ namespace MauiDesigner.Host.Protocol
                 Manifests = projectControls.Manifests,
                 Assemblies = projectControls.Assemblies,
                 Packages = projectControls.Packages,
+                NativeLibraries = projectControls.NativeLibraries,
                 StartupMethods = projectControls.StartupMethods,
                 Diagnostics = projectControls.Diagnostics
             });

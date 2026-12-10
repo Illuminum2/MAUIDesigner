@@ -125,6 +125,9 @@ namespace MauiDesigner.Host.Tests
         {
             var managed = Touch("contoso.native", "2.0.0", "runtimes", "maccatalyst-arm64", "lib", "net10.0", "Contoso.Native.dll");
             Touch("contoso.native", "2.0.0", "runtimes", "maccatalyst-x64", "lib", "net10.0", "Contoso.Native.dll");
+            var native = Touch("contoso.native", "2.0.0", "runtimes", "maccatalyst-arm64", "native", "libcontoso.dylib");
+            Touch("contoso.native", "2.0.0", "runtimes", "maccatalyst-x64", "native", "libcontoso.dylib");
+            Touch("contoso.native", "2.0.0", "runtimes", "maccatalyst-arm64", "native", "libcontoso.a");
             var json = $$"""
                 {
                   "targets": {
@@ -134,7 +137,9 @@ namespace MauiDesigner.Host.Tests
                         "runtimeTargets": {
                           "runtimes/maccatalyst-arm64/lib/net10.0/Contoso.Native.dll": { "assetType": "runtime", "rid": "maccatalyst-arm64" },
                           "runtimes/maccatalyst-x64/lib/net10.0/Contoso.Native.dll": { "assetType": "runtime", "rid": "maccatalyst-x64" },
-                          "runtimes/maccatalyst-arm64/native/libcontoso.a": { "assetType": "native", "rid": "maccatalyst-arm64" }
+                          "runtimes/maccatalyst-arm64/native/libcontoso.a": { "assetType": "native", "rid": "maccatalyst-arm64" },
+                          "runtimes/maccatalyst-arm64/native/libcontoso.dylib": { "assetType": "native", "rid": "maccatalyst-arm64" },
+                          "runtimes/maccatalyst-x64/native/libcontoso.dylib": { "assetType": "native", "rid": "maccatalyst-x64" }
                         }
                       }
                     }
@@ -146,7 +151,40 @@ namespace MauiDesigner.Host.Tests
             var snapshot = ProjectAssetsReader.ReadMacCatalystJson(json, "maccatalyst-arm64");
 
             Assert.Equal("net10.0-maccatalyst26.0", snapshot.Target);
-            Assert.Equal(new[] { managed }, Assert.Single(snapshot.Packages).RuntimeAssemblyPaths);
+            var package = Assert.Single(snapshot.Packages);
+            Assert.Equal(new[] { managed }, package.RuntimeAssemblyPaths);
+            Assert.Equal(new[] { native }, package.NativeLibraryPaths);
+        }
+
+        [Fact]
+        public void A_rid_specific_restore_reads_the_native_assets_nuget_picked()
+        {
+            var dylib = Touch("contoso.native", "2.0.0", "runtimes", "maccatalyst-arm64", "native", "libcontoso.dylib");
+            var framework = Touch("contoso.native", "2.0.0", "runtimes", "maccatalyst", "native", "Contoso.framework", "Contoso");
+            Touch("contoso.native", "2.0.0", "runtimes", "maccatalyst", "native", "Contoso.framework", "Info.plist");
+            var json = $$"""
+                {
+                  "targets": {
+                    "net10.0-maccatalyst/maccatalyst-arm64": {
+                      "Contoso.Native/2.0.0": {
+                        "type": "package",
+                        "native": {
+                          "runtimes/maccatalyst-arm64/native/libcontoso.dylib": {},
+                          "runtimes/maccatalyst/native/Contoso.framework/Contoso": {},
+                          "runtimes/maccatalyst/native/Contoso.framework/Info.plist": {},
+                          "runtimes/maccatalyst-arm64/native/libmissing.dylib": {},
+                          "runtimes/maccatalyst-arm64/native/_._": {}
+                        }
+                      }
+                    }
+                  },
+                  "packageFolders": { "{{Root}}": {} }
+                }
+                """;
+
+            var snapshot = ProjectAssetsReader.ReadMacCatalystJson(json, "maccatalyst-arm64");
+
+            Assert.Equal(new[] { dylib, framework }, Assert.Single(snapshot.Packages).NativeLibraryPaths);
         }
 
         [Fact]

@@ -131,6 +131,14 @@ namespace MauiDesigner.Host.Manifests
         public List<RuntimePackageDefinition> Packages { get; set; } =
             new List<RuntimePackageDefinition>();
 
+        /// <summary>
+        /// The native libraries of the same packages for the target's RID
+        /// (<c>runtimes/&lt;rid&gt;/native/</c>), which the designer resolves for their P/Invokes.
+        /// </summary>
+        [JsonPropertyName("nativeLibraries")]
+        public List<NativeLibraryDefinition> NativeLibraries { get; set; } =
+            new List<NativeLibraryDefinition>();
+
         [JsonPropertyName("startupMethods")]
         public List<PackageStartupMethod> StartupMethods { get; set; } =
             new List<PackageStartupMethod>();
@@ -150,6 +158,15 @@ namespace MauiDesigner.Host.Manifests
 
         [JsonPropertyName("isRoot")]
         public bool IsRoot { get; set; }
+    }
+
+    public sealed class NativeLibraryDefinition
+    {
+        [JsonPropertyName("path")]
+        public string Path { get; set; } = string.Empty;
+
+        [JsonPropertyName("package")]
+        public string Package { get; set; } = string.Empty;
     }
 
     public sealed class RuntimePackageDefinition

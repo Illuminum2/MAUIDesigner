@@ -17,6 +17,7 @@ Example:
 import argparse
 import json
 import os
+import platform
 import queue
 import re
 import secrets
@@ -197,7 +198,46 @@ def fixture_controls(directory, target):
     }
 
 
-def check_project_controls(connection, directory):
+def check_canvas_text(fragment, description):
+    """Checks through the DevFlow agent (Debug only) that an element's text contains fragment."""
+    wait_for_tree(lambda tree: any(fragment in text for element in tree for text in texts(element)),
+                  description, 15)
+    check(True, description)
+
+
+def native_fixture_controls(directory):
+    """Startup manifest part for the DesignerFixture.Native test package, built for net10.0-maccatalyst."""
+    directory = os.path.abspath(directory)
+    rid = "maccatalyst-arm64" if platform.machine() == "arm64" else "maccatalyst-x64"
+    return {
+        "manifests": [{"package": "DesignerFixture.Native",
+                       "xmlns": {"uri": "clr-namespace:DesignerFixture.Native;assembly=DesignerFixture.Native"}}],
+        "assemblies": [{"path": os.path.join(directory, "DesignerFixture.Native.dll"),
+                        "package": "DesignerFixture.Native", "isRoot": True}],
+        "nativeLibraries": [{"path": os.path.join(directory, "runtimes", rid, "native", "libDesignerFixtureNative.dylib"),
+                             "package": "DesignerFixture.Native"}],
+        "startupMethods": [{"package": "DesignerFixture.Native", "assembly": "DesignerFixture.Native",
+                            "type": "DesignerFixture.Native.NativeFixtureHostingExtensions",
+                            "method": "ConfigureNativeFixture"}],
+    }
+
+
+def check_native_control(connection, project_host):
+    """Inserts NativeFixtureControl; in a project host it calls into its native library."""
+    connection.send({"type": "host.command", "command": "insertControl",
+                     "controlType": "DesignerFixture.Native.NativeFixtureControl"})
+    change = expect_document_change(connection, "inserting the native fixture control changed the document",
+                                    lambda text: "NativeFixtureControl" in text)
+    connection.send({"type": "document.applied", "revision": change["revision"]})
+    if project_host:
+        check_canvas_text("Native answer: 42", "the control shows the value from its native library")
+    connection.send({"type": "host.command", "command": "undo"})
+    undone = expect_document_change(connection, "undo removed the native fixture control",
+                                    lambda text: "NativeFixtureControl" not in text)
+    connection.send({"type": "document.applied", "revision": undone["revision"]})
+
+
+def check_project_controls(connection, directory, project_host):
     connection.send(fixture_controls(directory, "net10.0-windows10.0.19041.0/win-x64"))
     error = connection.expect(of_type("designer.error"), "designer.error for a Windows manifest", 10)
     check("Mac Catalyst" in error["message"], "a Windows-targeted manifest is rejected with designer.error")
@@ -212,6 +252,10 @@ def check_project_controls(connection, directory):
                      "controlType": "DesignerFixture.Controls.FixtureControl"})
     change = expect_document_change(connection, "inserting the project control changed the document",
                                     lambda text: "FixtureControl" in text)
+    if project_host:
+        # FixtureControl is a bare View without a MAUI handler.
+        check_canvas_text("no MAUI handler is registered for FixtureControl",
+                          "the control without a handler is a design-time placeholder")
     connection.send({"type": "document.applied", "revision": change["revision"]})
     connection.send({"type": "host.command", "command": "undo"})
     undone = expect_document_change(connection, "undo removed the project control",
@@ -599,6 +643,7 @@ def run(args):
 
     command = [args.designer, "--designer-socket", path, "--designer-file", xaml_path]
     manifest_path = None
+    manifest = None
     if args.startup_manifest:
         # Project controls known at launch, including a startup method (as the IDE does).
         manifest = fixture_controls(args.startup_manifest, "net10.0-maccatalyst")
@@ -606,6 +651,13 @@ def run(args):
             "package": "DesignerFixture.Controls", "assembly": "DesignerFixture.Controls",
             "type": "DesignerFixture.Controls.FixtureHostingExtensions", "method": "ConfigureFixture"}]
         del manifest["type"]
+    if args.native_fixture_dir:
+        # Its startup method calls the native library, so a failed lookup is a designer.error.
+        manifest = manifest or {"target": "net10.0-maccatalyst", "manifests": [], "assemblies": [],
+                                "startupMethods": [], "diagnostics": []}
+        for key, values in native_fixture_controls(args.native_fixture_dir).items():
+            manifest.setdefault(key, []).extend(values)
+    if manifest:
         manifest_path = path + ".manifest.json"
         with open(manifest_path, "w", encoding="utf-8") as stream:
             json.dump(manifest, stream)
@@ -633,6 +685,10 @@ def run(args):
             check(any(m.get("type") == "designer.toolboxChanged" and any(
                 item["controlType"] == "DesignerFixture.Controls.FixtureControl" for item in m["toolboxItems"])
                 for m in settled), "startup manifest controls are in the toolbox")
+        if args.native_fixture_dir:
+            check(any(m.get("type") == "designer.toolboxChanged" and any(
+                item["controlType"] == "DesignerFixture.Native.NativeFixtureControl" for item in m["toolboxItems"])
+                for m in settled), "the native fixture control is in the toolbox")
         base_buttons = xaml.count("<Button")
 
         if args.screenshot:
@@ -680,7 +736,10 @@ def run(args):
             check_bindings(connection, undone["xaml"], xaml_path)
 
         if args.fixture_dir:
-            check_project_controls(connection, args.fixture_dir)
+            check_project_controls(connection, args.fixture_dir, args.project_host)
+
+        if args.native_fixture_dir:
+            check_native_control(connection, args.project_host)
 
         if args.reconnect:
             connection.close()
@@ -749,6 +808,9 @@ def main():
                              "tests manifests.push with project controls")
     parser.add_argument("--startup-manifest", metavar="FIXTURE_DIR",
                         help="pass the fixture controls in FIXTURE_DIR via --designer-startup-manifest")
+    parser.add_argument("--native-fixture-dir", metavar="DIR",
+                        help="folder with DesignerFixture.Native.dll built for net10.0-maccatalyst; adds it to the "
+                             "startup manifest and checks that its native library is resolved")
     parser.add_argument("--project-host", action="store_true", help="also pass --designer-project-host")
     parser.add_argument("--project", metavar="CSPROJ",
                         help="send project.info naming this project after document.load (its build is read for bindings)")

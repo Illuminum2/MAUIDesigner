@@ -40,6 +40,31 @@ public sealed class ThirdPartyControlPipelineTests
     }
 
     [Fact]
+    public void Project_hosts_probe_the_handlers_of_third_party_controls_only()
+    {
+        var gauge = new ControlTypeId(
+            "Acme.Widgets",
+            "Acme.Widgets.Gauge",
+            "clr-namespace:Acme.Widgets;assembly=Acme.Widgets",
+            "Gauge");
+        var button = new ControlTypeId(
+            "Microsoft.Maui.Controls",
+            "Microsoft.Maui.Controls.Button",
+            "http://schemas.microsoft.com/dotnet/2021/maui",
+            "Button");
+
+        Assert.True(DesignerControlSafetyPolicy.RequiresHandlerProbe(gauge, hasProjectResources: true));
+        Assert.False(DesignerControlSafetyPolicy.RequiresHandlerProbe(gauge, hasProjectResources: false));
+        Assert.False(DesignerControlSafetyPolicy.RequiresHandlerProbe(button, hasProjectResources: true));
+        Assert.Contains(
+            "no MAUI handler is registered for Gauge",
+            DesignerControlSafetyPolicy.HandlerFailureReason("Gauge", null));
+        Assert.Contains(
+            "handler of Gauge failed: boom.",
+            DesignerControlSafetyPolicy.HandlerFailureReason("Gauge", "boom."));
+    }
+
+    [Fact]
     public void Catalog_controls_sharing_the_framework_xaml_namespace_require_placeholders()
     {
         var catalog = new ReflectionControlCatalog(

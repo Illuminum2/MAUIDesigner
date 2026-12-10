@@ -177,6 +177,8 @@ The startup-manifest file and the `manifests.push` body have the same shape:
   "assemblies": [{ "path": "/Users/me/.nuget/packages/designerfixture.controls/1.0.0/lib/net10.0-maccatalyst26.0/DesignerFixture.Controls.dll",
                    "package": "DesignerFixture.Controls", "isRoot": true }],
   "packages": [{ "id": "DesignerFixture.Controls", "version": "1.0.0" }],
+  "nativeLibraries": [{ "path": "/Users/me/.nuget/packages/designerfixture.native/1.0.0/runtimes/maccatalyst-arm64/native/libDesignerFixtureNative.dylib",
+                        "package": "DesignerFixture.Native" }],
   "startupMethods": [{ "package": "DesignerFixture.Controls", "assembly": "DesignerFixture.Controls",
                        "type": "DesignerFixture.Controls.FixtureHostingExtensions", "method": "ConfigureFixture" }],
   "diagnostics": [{ "package": "", "message": "..." }]
@@ -187,9 +189,13 @@ The startup-manifest file and the `manifests.push` body have the same shape:
   (`net10.0-maccatalyst/maccatalyst-arm64`, `net10.0-windows10.0.19041.0/win-x64`), or `""`
   when none was found.
 - The designer reads the same `ProjectControlManifest` type, but uses only `target`, `manifests[].package`, `manifests[].xmlns.uri`, `assemblies`,
-  `startupMethods` and `diagnostics`; it ignores the other manifest fields and `packages`.
+  `nativeLibraries`, `startupMethods` and `diagnostics`; it ignores the other manifest fields and `packages`.
   `packages` (the control packages plus their non-framework dependency closure) is what
   `build-host` needs. Hosts should pass the JSON through unchanged.
+- `nativeLibraries` (added later; a missing field means none) are the loadable native
+  libraries of the same packages for the target's RID (`runtimes/<rid>/native/`: `.dylib`,
+  `.so`, `.dll` and framework binaries). The designer resolves the packages' P/Invokes
+  against them.
 - `startupMethods` are public static `Configure*(this MauiAppBuilder)` extension methods,
   not `Use*`.
 - Diagnostics that concern the whole project have `"package": ""`.
