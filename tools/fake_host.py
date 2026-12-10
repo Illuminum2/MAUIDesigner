@@ -34,7 +34,8 @@ DEFAULT_TIMEOUT = 30.0
 MAX_SOCKET_PATH = 100
 # Debug builds embed the Microsoft.Maui.DevFlow agent, which renders the app's own window.
 # Hosted designers start it only when MAUI_DESIGNER_DEVFLOW_PORT is set.
-DEVFLOW_PORT = 9323
+# FAKE_HOST_DEVFLOW_PORT picks another port, so several checks can run at once.
+DEVFLOW_PORT = int(os.environ.get("FAKE_HOST_DEVFLOW_PORT", "9323"))
 DEVFLOW_SCREENSHOT_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/screenshot"
 DEVFLOW_TREE_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/tree"
 DEVFLOW_TAP_URL = f"http://localhost:{DEVFLOW_PORT}/api/v1/ui/actions/tap"
