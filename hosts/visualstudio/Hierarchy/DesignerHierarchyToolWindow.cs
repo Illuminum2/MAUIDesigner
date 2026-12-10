@@ -14,10 +14,16 @@ using Microsoft.VisualStudio.Shell;
 
 namespace MauiDesigner.VisualStudio
 {
+    /// <summary>
+    /// The designer's element tree. Docked as a tab beside Solution Explorer by default
+    /// (MauiDesignerPackage's ProvideToolWindow); also under View › Other Windows.
+    /// </summary>
     [Guid(WindowGuidString)]
     public sealed class DesignerHierarchyToolWindow : ToolWindowPane
     {
-        public const string WindowGuidString = "500d70e3-670d-4ea1-89cd-7f1816187661";
+        // Visual Studio remembers a tool window's position by this GUID. Version 0.1.0 had no
+        // default dock and opened floating; a new GUID lets existing installs start docked.
+        public const string WindowGuidString = "19ea1f77-aa55-4a21-9030-539c3889b257";
         private readonly DesignerHierarchyControl _control;
 
         public DesignerHierarchyToolWindow() : base(null)
@@ -39,6 +45,8 @@ namespace MauiDesigner.VisualStudio
     {
         private const string DragFormat = "MauiDesigner.HierarchyElement";
         private readonly ListBox _items;
+        private readonly DockPanel _content;
+        private readonly TextBlock _placeholder;
         private DesignerPane? _owner;
         private IReadOnlyList<DesignerWrapContainer> _wrapContainers = new List<DesignerWrapContainer>();
         private DesignerHierarchyItem? _rightClickedRow;
@@ -74,10 +82,34 @@ namespace MauiDesigner.VisualStudio
             _items.DragOver += OnDragOver;
             _items.Drop += OnDrop;
             root.Children.Add(_items);
-            Content = root;
+            _content = root;
+
+            // Also what a window restored with the IDE's layout shows until a designer opens.
+            _placeholder = new TextBlock
+            {
+                Text = "Open a XAML file with MAUI Designer to see its hierarchy.",
+                Margin = new Thickness(12),
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _placeholder.SetResourceReference(
+                TextBlock.ForegroundProperty,
+                Microsoft.VisualStudio.PlatformUI.EnvironmentColors.ToolWindowTextBrushKey);
+            Content = _placeholder;
         }
 
-        internal void SetOwner(DesignerPane? owner) => _owner = owner;
+        /// <summary>The designer tab whose tree is shown; <c>null</c> when none is open.</summary>
+        internal void SetOwner(DesignerPane? owner)
+        {
+            _owner = owner;
+            if (owner is null)
+            {
+                _items.Items.Clear();
+                Content = _placeholder;
+            }
+        }
 
         internal void UpdateItems(
             IReadOnlyList<DesignerHierarchyItem> items,
@@ -86,6 +118,7 @@ namespace MauiDesigner.VisualStudio
             _updating = true;
             try
             {
+                Content = _content;
                 _wrapContainers = wrapContainers;
                 string? selectedId = items.FirstOrDefault(item => item.IsSelected)?.ElementId;
                 _items.Items.Clear();

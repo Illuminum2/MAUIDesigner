@@ -16,14 +16,28 @@ namespace MauiDesigner.VisualStudio
     /// <remarks>
     /// The priority is deliberately lower than the built-in XAML editor so the
     /// designer never steals the default double-click experience; it is offered
-    /// through <c>File &gt; Open With</c> and the context menu instead.
+    /// through <c>Open With</c> and Solution Explorer's <i>Open in MAUI Designer</i>
+    /// (MauiDesignerPackage.vsct), which the package loads for in the background when a
+    /// <c>.xaml</c> file is selected. The hierarchy window docks as a tab beside
+    /// Solution Explorer and is also under <i>View › Other Windows</i>.
     /// </remarks>
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
     [Guid(PackageGuidString)]
     [ProvideEditorFactory(typeof(DesignerEditorFactory), 110, TrustLevel = __VSEDITORTRUSTLEVEL.ETL_AlwaysTrusted)]
     [ProvideEditorExtension(typeof(DesignerEditorFactory), ".xaml", 0x10, NameResourceID = 110)]
     [ProvideEditorLogicalView(typeof(DesignerEditorFactory), VSConstants.LOGVIEWID.Designer_string)]
-    [ProvideToolWindow(typeof(DesignerHierarchyToolWindow))]
+    [ProvideToolWindow(
+        typeof(DesignerHierarchyToolWindow),
+        Style = VsDockStyle.Tabbed,
+        Window = ToolWindowGuids.SolutionExplorer)]
+    [ProvideMenuResource("Menus.ctmenu", 1)]
+    [ProvideUIContextRule(
+        MauiDesignerCommands.XamlFileSelectedContextGuidString,
+        "MAUI Designer: a XAML file is selected",
+        "XamlFile",
+        new[] { "XamlFile" },
+        new[] { "HierSingleSelectionName:.xaml$" })]
+    [ProvideAutoLoad(MauiDesignerCommands.XamlFileSelectedContextGuidString, PackageAutoLoadFlags.BackgroundLoad)]
     [ProvideOptionPage(typeof(GeneralOptionsPage), "MAUI Designer", "General", 0, 0, true)]
     public sealed class MauiDesignerPackage : AsyncPackage
     {
@@ -39,6 +53,7 @@ namespace MauiDesigner.VisualStudio
             await JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
 
             RegisterEditorFactory(new DesignerEditorFactory(this));
+            await MauiDesignerCommands.InitializeAsync(this, cancellationToken);
         }
 
         internal GeneralOptionsPage GeneralOptions

@@ -109,6 +109,79 @@ namespace MauiDesigner.VisualStudio.Tests
         }
 
         [Fact]
+        public void The_hierarchy_window_docks_as_a_tab_beside_solution_explorer()
+        {
+            var package = _extension.GetType(PackageTypeName, throwOnError: true)!;
+            var registration = Attribute(package, "ProvideToolWindowAttribute");
+            var style = registration.NamedArguments.Single(argument => argument.MemberName == "Style").TypedValue;
+            var window = registration.NamedArguments.Single(argument => argument.MemberName == "Window").TypedValue;
+
+            // Without a dock style the window opened floating over the editor.
+            Assert.Equal("Tabbed", EnumName(style));
+            Assert.Equal(
+                new Guid("3ae79031-e1bc-11d0-8f78-00a0c9110057"), // Solution Explorer
+                Guid.Parse((string)window.Value!));
+        }
+
+        [Fact]
+        public void The_menu_commands_of_the_vsct_are_the_ones_the_package_handles()
+        {
+            var package = _extension.GetType(PackageTypeName, throwOnError: true)!;
+            var commands = _extension.GetType("MauiDesigner.VisualStudio.MauiDesignerCommands", throwOnError: true)!;
+            XNamespace ns = "http://schemas.microsoft.com/VisualStudio/2005-10-18/CommandTable";
+            var table = XDocument.Load(Path.Combine(ExtensionDirectory(), "MauiDesignerPackage.vsct")).Root!;
+            var symbols = table.Element(ns + "Symbols")!.Elements(ns + "GuidSymbol")
+                .ToDictionary(symbol => symbol.Attribute("name")!.Value);
+
+            Guid SymbolGuid(string name) => Guid.Parse(symbols[name].Attribute("value")!.Value);
+            int SymbolId(string guid, string id) => Convert.ToInt32(
+                symbols[guid].Elements(ns + "IDSymbol").Single(symbol => symbol.Attribute("name")!.Value == id)
+                    .Attribute("value")!.Value,
+                16);
+            object Constant(string name) => commands.GetField(name, BindingFlags.Public | BindingFlags.Static)!
+                .GetRawConstantValue()!;
+
+            // The VSCT compiler only runs on Windows; a mismatch here would silently leave the
+            // commands without a handler (or the handlers without a menu item).
+            Assert.Equal(Guid.Parse(GuidOf(package)), SymbolGuid("guidMauiDesignerPackage"));
+            Assert.Equal("guidMauiDesignerPackage", table.Element(ns + "Commands")!.Attribute("package")!.Value);
+            Assert.Equal(Guid.Parse((string)Constant("CommandSetGuidString")), SymbolGuid("guidMauiDesignerCommandSet"));
+            Assert.Equal(Constant("OpenInDesignerId"), SymbolId("guidMauiDesignerCommandSet", "cmdidOpenInDesigner"));
+            Assert.Equal(Constant("ShowHierarchyId"), SymbolId("guidMauiDesignerCommandSet", "cmdidShowHierarchy"));
+
+            // The Solution Explorer command is shown for .xaml files by the UI context that also
+            // loads the package, whose BeforeQueryStatus then keeps it to MAUI projects.
+            var context = Guid.Parse((string)Constant("XamlFileSelectedContextGuidString"));
+            var visibility = table.Element(ns + "VisibilityConstraints")!.Elements(ns + "VisibilityItem").Single();
+            Assert.Equal("cmdidOpenInDesigner", visibility.Attribute("id")!.Value);
+            Assert.Equal(context, SymbolGuid(visibility.Attribute("context")!.Value));
+            var rule = Attribute(package, "ProvideUIContextRuleAttribute");
+            Assert.Equal(context, Guid.Parse((string)rule.ConstructorArguments[0].Value!));
+            Assert.Contains(
+                "HierSingleSelectionName:.xaml$",
+                ((IEnumerable<CustomAttributeTypedArgument>)rule.ConstructorArguments[4].Value!).Select(term => (string)term.Value!));
+            Assert.Equal(context, Guid.Parse((string)Attribute(package, "ProvideAutoLoadAttribute").ConstructorArguments[0].Value!));
+
+            var openInDesigner = table.Descendants(ns + "Button")
+                .Single(button => button.Attribute("id")!.Value == "cmdidOpenInDesigner");
+            Assert.Contains("DynamicVisibility", openInDesigner.Elements(ns + "CommandFlag").Select(flag => flag.Value));
+        }
+
+        [Fact]
+        public void The_vsct_is_compiled_into_the_menu_resource_the_package_registers()
+        {
+            var package = _extension.GetType(PackageTypeName, throwOnError: true)!;
+            var project = XDocument.Load(Path.Combine(ExtensionDirectory(), "MauiDesigner.VisualStudio.csproj"));
+            var vsct = project.Descendants()
+                .Single(element => element.Name.LocalName == "VSCTCompile"
+                                   && element.Attribute("Include")?.Value == "MauiDesignerPackage.vsct");
+
+            Assert.Equal(
+                Attribute(package, "ProvideMenuResourceAttribute").ConstructorArguments[0].Value,
+                vsct.Elements().Single(element => element.Name.LocalName == "ResourceName").Value);
+        }
+
+        [Fact]
         public void The_options_page_is_registered_and_shows_no_binding_problems_by_default()
         {
             var package = _extension.GetType(PackageTypeName, throwOnError: true)!;
@@ -450,6 +523,11 @@ namespace MauiDesigner.VisualStudio.Tests
             Assert.True(attribute is not null, $"{member.Name} is missing [{attributeTypeName}].");
             return attribute!;
         }
+
+        private static string EnumName(CustomAttributeTypedArgument argument) =>
+            argument.ArgumentType.GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Single(field => Equals(field.GetRawConstantValue(), argument.Value))
+                .Name;
 
         private static string GuidOf(Type type)
         {
