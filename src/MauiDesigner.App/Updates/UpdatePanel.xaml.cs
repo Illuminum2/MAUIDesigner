@@ -1,3 +1,4 @@
+using MauiDesigner.App.Common;
 using MauiDesigner.Core.Updates;
 
 namespace MauiDesigner.App.Updates;
@@ -5,8 +6,8 @@ namespace MauiDesigner.App.Updates;
 /// <summary>The update offer and the download's progress; the shell (MainPage.Updates.cs) acts on its buttons.</summary>
 public partial class UpdatePanel : ContentView
 {
-    private static readonly Color Neutral = Color.FromArgb("#536176");
-    private static readonly Color Bad = Color.FromArgb("#DC2626");
+    private static Color Neutral => DesignerPalette.Get("TextSecondary");
+    private static Color Bad => DesignerPalette.Get("Danger");
 
     private Uri? _releaseNotes;
 

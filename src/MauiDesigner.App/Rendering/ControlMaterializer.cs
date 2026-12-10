@@ -460,6 +460,8 @@ public sealed class ControlMaterializer
         _handleLayer.Add(handles.Resize);
         chrome.SizeChanged += OnSelectedChromeLayoutChanged;
         chrome.PropertyChanged += OnSelectedChromePropertyChanged;
+        // Its width keeps it inside the canvas's right edge.
+        handles.Move.SizeChanged += OnSelectedChromeLayoutChanged;
         SchedulePositionSelectionHandles();
     }
 
@@ -473,6 +475,7 @@ public sealed class ControlMaterializer
         _handles = null;
         handles.Chrome.SizeChanged -= OnSelectedChromeLayoutChanged;
         handles.Chrome.PropertyChanged -= OnSelectedChromePropertyChanged;
+        handles.Move.SizeChanged -= OnSelectedChromeLayoutChanged;
         _handleLayer?.Remove(handles.Move);
         _handleLayer?.Remove(handles.Resize);
     }
@@ -504,7 +507,8 @@ public sealed class ControlMaterializer
         });
     }
 
-    // Puts the handles on the selected element's corners, in the handle layer's points.
+    // Puts the handles on the selected element's corners, in the handle layer's points (the
+    // canvas viewport's), kept clear of the rulers and inside the canvas.
     private void PositionSelectionHandles()
     {
         if (_handles is not SelectionHandles handles || _handleLayer is null)
@@ -515,6 +519,13 @@ public sealed class ControlMaterializer
         RectD layer = default;
         bool placed = TryGetWindowBounds(handles.Chrome, out RectD element) &&
             TryGetWindowBounds(_handleLayer, out layer);
+        RectD local = element with { X = element.X - layer.X, Y = element.Y - layer.Y };
+        RectD area = CanvasGeometry.SelectionChromeArea(
+            layer.Width,
+            layer.Height,
+            new PointD(_viewport.PanX, _viewport.PanY),
+            _viewport.ShowRulers);
+        placed = placed && CanvasGeometry.IsInChromeArea(local, area);
         handles.Move.IsVisible = placed;
         handles.Resize.IsVisible = placed;
         if (!placed)
@@ -522,14 +533,19 @@ public sealed class ControlMaterializer
             return;
         }
 
-        RectD local = element with { X = element.X - layer.X, Y = element.Y - layer.Y };
-        PointD move = CanvasGeometry.MoveHandleOrigin(local);
+        PointD move = CanvasGeometry.PlaceMoveHandle(local, new SizeD(MoveHandleWidth(handles.Move), CanvasGeometry.MoveHandleHeight), area);
         AbsoluteLayout.SetLayoutBounds(
             handles.Move,
             new Rect(move.X, move.Y, AbsoluteLayout.AutoSize, CanvasGeometry.MoveHandleHeight));
-        RectD resize = CanvasGeometry.ResizeHandle(local);
+        RectD resize = CanvasGeometry.PlaceResizeHandle(local, area);
         AbsoluteLayout.SetLayoutBounds(handles.Resize, new Rect(resize.X, resize.Y, resize.Width, resize.Height));
     }
+
+    // The move handle sizes itself to the element's name; before its first layout, measure it.
+    private static double MoveHandleWidth(View move) =>
+        move.Width > 0
+            ? move.Width
+            : move.Measure(double.PositiveInfinity, CanvasGeometry.MoveHandleHeight).Width;
 
     private Grid CreateGridTrackSurface(Grid content, ElementId elementId)
     {
@@ -623,7 +639,7 @@ public sealed class ControlMaterializer
             MinimumWidthRequest = 28,
             HeightRequest = CanvasGeometry.MoveHandleHeight,
             IsVisible = false,
-            BackgroundColor = Color.FromArgb("#7C5CFF"),
+            BackgroundColor = DesignerPalette.Get("SelectionChrome"),
             StrokeThickness = 0,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
             {
@@ -693,7 +709,7 @@ public sealed class ControlMaterializer
             WidthRequest = CanvasGeometry.ResizeHandleSize,
             HeightRequest = CanvasGeometry.ResizeHandleSize,
             IsVisible = false,
-            BackgroundColor = Color.FromArgb("#7C5CFF"),
+            BackgroundColor = DesignerPalette.Get("SelectionChrome"),
             Stroke = Colors.White,
             StrokeThickness = 1,
             StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
@@ -854,9 +870,9 @@ public sealed class ControlMaterializer
         bool selected = _workspace.SelectedIds.Contains(id);
         bool dropTarget = id == _workspace.DropTargetId;
         outline.Stroke = dropTarget
-            ? Color.FromArgb("#38BDF8")
+            ? DesignerPalette.Get("DropTarget")
             : selected
-                ? Color.FromArgb("#7C5CFF")
+                ? DesignerPalette.Get("SelectionChrome")
                 : Colors.Transparent;
         outline.StrokeThickness = dropTarget ? 3 : selected ? 2 : 0;
     }

@@ -62,6 +62,7 @@ public partial class MainPage
 
     private void OnXamlTextApplied(object? sender, string xaml)
     {
+        ClearLoadError();
         if (_hostDocumentLoaded)
         {
             DocumentOwner?.SendDocumentChanged(xaml);
@@ -76,6 +77,7 @@ public partial class MainPage
         {
             XamlDiagnostic diagnostic = result.Diagnostics.First();
             _xaml.ShowError(diagnostic.Message);
+            _canvas.ShowLoadError(diagnostic);
             ReportHostedError(diagnostic.Line is null
                 ? $"The XAML could not be loaded: {diagnostic.Message}"
                 : $"The XAML could not be loaded (line {diagnostic.Line}, column {diagnostic.Column}): {diagnostic.Message}");
@@ -87,11 +89,22 @@ public partial class MainPage
         {
             _workspace.ReplaceDocument(result.Document);
             _hostDocumentLoaded = true;
+            ClearLoadError();
             _xaml.ShowLoaded(xaml, _hostBridge.IsHosted ? "Connected to the IDE" : "Reloaded from the file");
         }
         finally
         {
             _loadingHostDocument = false;
+        }
+    }
+
+    // The XAML loaded: the canvas and the status bar stop showing the last load error.
+    private void ClearLoadError()
+    {
+        if (_canvas.IsShowingLoadError)
+        {
+            _canvas.HideLoadError();
+            _status.Info("The XAML loaded");
         }
     }
 

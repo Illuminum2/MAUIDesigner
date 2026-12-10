@@ -34,7 +34,7 @@ public sealed class SidebarResizeHandleHandler
         new()
         {
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(
-                Windows.UI.Color.FromArgb(255, 241, 245, 249)),
+                Windows.UI.Color.FromArgb(255, 240, 241, 243)), // SurfaceMuted
             HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Stretch,
             IsTabStop = true,
             VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Stretch

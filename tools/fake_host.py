@@ -930,7 +930,7 @@ def check_pointer_input(connection, xaml):
 
         if zoom == 1:
             select_with_handles(connection, "TopEdge")
-            check(True, f"{prefix} the move handle of an element at the top of the page (above it) can be hit")
+            check(True, f"{prefix} the move handle of an element at the top of the page (below it, clear of the ruler) can be hit")
 
         state = devflow("canvas-state")
         first = state["elements"]["MoveTarget"]["chrome"]

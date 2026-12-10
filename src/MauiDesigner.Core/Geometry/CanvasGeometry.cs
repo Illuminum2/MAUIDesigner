@@ -169,4 +169,75 @@ public static class CanvasGeometry
     /// <summary>The move handle's top-left corner for an element at <paramref name="element"/> (viewport points).</summary>
     public static PointD MoveHandleOrigin(RectD element) =>
         new(element.X - MoveHandleOffset, element.Y - MoveHandleOffset - MoveHandleHeight);
+
+    /// <summary>
+    /// The part of a <paramref name="viewportWidth"/> × <paramref name="viewportHeight"/>
+    /// canvas (viewport points) where the selection chrome may go: all of it, or with
+    /// <paramref name="rulers"/> what lies right of and below the rulers. The rulers run along
+    /// the design's top and left edges (<paramref name="designOrigin"/>, held inside the
+    /// viewport), so chrome there would cover them.
+    /// </summary>
+    public static RectD SelectionChromeArea(
+        double viewportWidth,
+        double viewportHeight,
+        PointD designOrigin,
+        bool rulers)
+    {
+        double width = Math.Max(0, viewportWidth);
+        double height = Math.Max(0, viewportHeight);
+        double left = rulers ? Math.Clamp(designOrigin.X, 0, width) : 0;
+        double top = rulers ? Math.Clamp(designOrigin.Y, 0, height) : 0;
+        return new RectD(left, top, width - left, height - top);
+    }
+
+    /// <summary>
+    /// Whether an element at <paramref name="element"/> shows any part inside the chrome
+    /// <paramref name="area"/> (<see cref="SelectionChromeArea"/>); its handles are hidden
+    /// otherwise, rather than left stuck to the edge of the canvas.
+    /// </summary>
+    public static bool IsInChromeArea(RectD element, RectD area) =>
+        element.X < area.Right && element.Right > area.X &&
+        element.Y < area.Bottom && element.Bottom > area.Y;
+
+    /// <summary>
+    /// The top-left corner of a move handle of size <paramref name="handle"/> for an element
+    /// at <paramref name="element"/>, kept inside the chrome <paramref name="area"/>: above the
+    /// element's top-left corner (<see cref="MoveHandleOrigin"/>) where there is room, else
+    /// below the element (clear of the resize handle), else just inside its top edge. It is
+    /// then moved into the area, so that an element at the edge of the canvas or under a
+    /// ruler keeps its handle in sight.
+    /// </summary>
+    public static PointD PlaceMoveHandle(RectD element, SizeD handle, RectD area)
+    {
+        double above = element.Y - MoveHandleOffset - handle.Height;
+        double below = element.Bottom + ResizeHandleSize / 2 + MoveHandleOffset;
+        double y = above >= area.Y
+            ? above
+            : below + handle.Height <= area.Bottom
+                ? below
+                : element.Y + MoveHandleOffset;
+        return new PointD(
+            KeepInside(element.X - MoveHandleOffset, handle.Width, area.X, area.Right),
+            KeepInside(y, handle.Height, area.Y, area.Bottom));
+    }
+
+    /// <summary>
+    /// The resize handle's rectangle (<see cref="ResizeHandle"/>) moved inside the chrome
+    /// <paramref name="area"/>, so that it can still be grabbed when the element's
+    /// bottom-right corner lies beyond the canvas edge or under a ruler.
+    /// </summary>
+    public static RectD PlaceResizeHandle(RectD element, RectD area)
+    {
+        RectD handle = ResizeHandle(element);
+        return handle with
+        {
+            X = KeepInside(handle.X, handle.Width, area.X, area.Right),
+            Y = KeepInside(handle.Y, handle.Height, area.Y, area.Bottom)
+        };
+    }
+
+    // Moves a span of `size` starting at `start` inside [min, max]; a span longer than the
+    // range starts at min.
+    private static double KeepInside(double start, double size, double min, double max) =>
+        Math.Max(min, Math.Min(start, max - size));
 }
