@@ -37,7 +37,13 @@
 		<!-- App Identifier -->
 		<ApplicationId>dev.mauidesigner.designer</ApplicationId>
 
-		<!-- Versions -->
+		<!--
+			Versions. Releases pass -p:Version (docs/RELEASES.md); without it the designer is a
+			development build, which never updates itself (the SDK's default would be 1.0.0). On Mac
+			Catalyst the SDK sets Version to ApplicationDisplayVersion (1.0) unless Version is passed
+			on the command line; 1.0 is not a SemVer version, so that build never updates either.
+		-->
+		<Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 		<ApplicationVersion>1</ApplicationVersion>
 

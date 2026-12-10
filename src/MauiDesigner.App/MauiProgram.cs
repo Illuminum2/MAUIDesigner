@@ -95,6 +95,12 @@ public static class MauiProgram
 		builder.Services.AddSingleton<InspectorPane>();
 		builder.Services.AddSingleton<CanvasPane>();
 		builder.Services.AddSingleton<XamlPane>();
+#if MACCATALYST
+		builder.Services.AddSingleton<Updates.IUpdateInstaller, MacUpdateInstaller>();
+#elif WINDOWS
+		builder.Services.AddSingleton<Updates.IUpdateInstaller, WinUI.WindowsUpdateInstaller>();
+#endif
+		builder.Services.AddSingleton<Updates.DesignerUpdates>();
 		builder.Services.AddSingleton<MainPage>();
 
 		return builder.Build();

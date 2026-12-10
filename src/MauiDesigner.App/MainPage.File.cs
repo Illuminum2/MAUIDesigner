@@ -90,11 +90,14 @@ public partial class MainPage
 #if WINDOWS
             ConfirmWindowsClose();
 #endif
+            _ = CheckForUpdatesOnStartAsync();
         };
         Loaded += loaded;
 #if WINDOWS
         AddWindowsFileMenu();
+        AddWindowsHelpMenu();
 #endif
+        StartUpdates();
         // A path ending in .xaml, alone or after --designer-file; --designer-project names its
         // project as it does for a host.
         string? path = Environment.GetCommandLineArgs()
@@ -294,11 +297,15 @@ public partial class MainPage
 
     private async Task QuitAsync()
     {
-        if (!await ConfirmUnsavedChangesAsync())
+        if (await ConfirmUnsavedChangesAsync())
         {
-            return;
+            Quit();
         }
+    }
 
+    /// <summary>Quits without asking about unsaved changes.</summary>
+    private void Quit()
+    {
         _file?.Dispose();
 #if MACCATALYST
         MacStandalone.Quit();
