@@ -67,7 +67,18 @@ public sealed record BindingTargetProperty(string Name, ClrTypeName Type)
 }
 
 /// <summary>A command property of the element and the commands it can bind to.</summary>
-public sealed record CommandBindingRow(string PropertyName, BindingSite? Site, ImmutableArray<DataTypeMember> Commands);
+/// <param name="ParameterProperty">The property that passes the command's parameter (<c>CommandParameter</c>), if the element has one.</param>
+/// <param name="ParameterSite">The binding of <paramref name="ParameterProperty"/>, if it is bound.</param>
+public sealed record CommandBindingRow(
+    string PropertyName,
+    BindingSite? Site,
+    ImmutableArray<DataTypeMember> Commands,
+    string? ParameterProperty = null,
+    BindingSite? ParameterSite = null)
+{
+    /// <summary>The parameter type of the bound command (<c>IRelayCommand&lt;T&gt;</c>), when it has one.</summary>
+    public ClrTypeName? ParameterType => Site?.Member?.CommandParameterType;
+}
 
 /// <summary>A bound property: <see cref="Detail"/> is what it resolves to, as in <c>string · Title (observable)</c>.</summary>
 /// <param name="CanEdit">Written as an attribute; a <c>&lt;Binding&gt;</c> property element is shown only.</param>
@@ -81,6 +92,8 @@ public sealed record BoundPropertyRow(BindingSite Site, string Detail, bool CanE
 /// <param name="ContextSource">How the context was found: <c>x:DataType</c>, <c>constructor</c>, <c>by name</c>, ...</param>
 /// <param name="SetsPageContext">Whether the element binds to the page's context, which the picker sets as the page's <c>x:DataType</c>.</param>
 /// <param name="Unbound">The bindable properties that are not bound, for "Bind property".</param>
+/// <param name="IsPage">Whether the element is the page's root, whose <c>x:DataType</c> is the page's.</param>
+/// <param name="DeclaresDataType">Whether the element has an <c>x:DataType</c> of its own.</param>
 public sealed record BindingsInspection(
     DataScope Context,
     string ContextSource,
@@ -88,7 +101,9 @@ public sealed record BindingsInspection(
     ImmutableArray<CommandBindingRow> Commands,
     ImmutableArray<BoundPropertyRow> Bindings,
     ImmutableArray<BindingDiagnostic> Diagnostics,
-    ImmutableArray<BindingTargetProperty> Unbound)
+    ImmutableArray<BindingTargetProperty> Unbound,
+    bool IsPage = false,
+    bool DeclaresDataType = false)
 {
     /// <param name="elementRange">The element's extent in <see cref="BindingSnapshot.Xaml"/>.</param>
     /// <param name="properties">The element's bindable properties.</param>
@@ -115,22 +130,32 @@ public sealed record BindingsInspection(
             .OrderBy(member => member.Name, StringComparer.OrdinalIgnoreCase)
             .ToImmutableArray() ?? [];
 
+        string[] propertyNames = properties.Select(property => property.Name).ToArray();
         ImmutableArray<CommandBindingRow> commandRows = properties
             .Where(property => property.IsCommand)
             .OrderBy(property => property.Name, StringComparer.Ordinal)
-            .Select(property => new CommandBindingRow(
-                property.Name,
-                sites.FirstOrDefault(site => site.PropertyName == property.Name),
-                commands))
+            .Select(property =>
+            {
+                string? parameter = AncestorCommands.ParameterProperty(property.Name, propertyNames);
+                return new CommandBindingRow(
+                    property.Name,
+                    sites.FirstOrDefault(site => site.PropertyName == property.Name),
+                    commands,
+                    parameter,
+                    parameter is null ? null : sites.FirstOrDefault(site => site.PropertyName == parameter));
+            })
             .ToImmutableArray();
-        var commandNames = commandRows.Select(row => row.PropertyName).ToHashSet(StringComparer.Ordinal);
+        // Command parameters show with their commands.
+        var commandNames = commandRows
+            .SelectMany(row => row.ParameterProperty is null ? [row.PropertyName] : new[] { row.PropertyName, row.ParameterProperty })
+            .ToHashSet(StringComparer.Ordinal);
         ImmutableArray<BoundPropertyRow> bound = sites
             .Where(site => !commandNames.Contains(site.PropertyName))
             .Select(site => new BoundPropertyRow(site, Detail(site), !site.IsPropertyElement))
             .ToImmutableArray();
         var boundNames = sites.Select(site => site.PropertyName).ToHashSet(StringComparer.Ordinal);
         ImmutableArray<BindingTargetProperty> unbound = properties
-            .Where(property => !property.IsCommand && !boundNames.Contains(property.Name))
+            .Where(property => !commandNames.Contains(property.Name) && !boundNames.Contains(property.Name))
             .OrderBy(property => property.Name, StringComparer.Ordinal)
             .ToImmutableArray();
 
@@ -141,7 +166,9 @@ public sealed record BindingsInspection(
             commandRows,
             bound,
             diagnostics.ToImmutableArray(),
-            unbound);
+            unbound,
+            isPage,
+            scope?.DeclaresDataType == true);
     }
 
     /// <summary>What a binding resolves to: <c>string · Title (observable)</c>, or why it is not checked.</summary>

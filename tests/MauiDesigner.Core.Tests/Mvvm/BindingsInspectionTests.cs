@@ -95,6 +95,42 @@ public sealed class BindingsInspectionTests
         Assert.Equal("string[]", ClrTypeName.Of(typeof(string[])).DisplayName);
     }
 
+    [Fact]
+    public void Command_parameters_show_with_their_commands()
+    {
+        string xaml = Page("""x:DataType="vm:MainViewModel" """, """
+            <VerticalStackLayout>
+                <Button Command="{Binding DeleteCommand}" CommandParameter="{Binding SelectedProduct}" />
+                <CollectionView ItemsSource="{Binding Products}">
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate x:DataType="models:Product">
+                            <Button Command="{Binding DeleteCommand, Source={RelativeSource AncestorType={x:Type vm:MainViewModel}}}" />
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </VerticalStackLayout>
+            """);
+        BindingSnapshot snapshot = BindingSnapshot.Create(_types, xaml, 1, null);
+        BindingTargetProperty[] properties = [new("Command", Command), new("CommandParameter", ClrTypeName.Object), new("Text", Text)];
+
+        BindingsInspection button = Inspect(snapshot, xaml, "<Button", properties);
+        BindingsInspection templateButton = Inspect(snapshot, xaml, "<Button Command=\"{Binding DeleteCommand, Source", properties);
+
+        CommandBindingRow command = Assert.Single(button.Commands);
+        Assert.Equal(("CommandParameter", "SelectedProduct"), (command.ParameterProperty, command.ParameterSite!.Binding.Path));
+        Assert.Equal(ContosoApp.Model("Product"), command.ParameterType);
+        Assert.Empty(button.Bindings);
+        Assert.Equal(["Text"], button.Unbound.Select(property => property.Name));
+        CommandBindingRow parentCommand = Assert.Single(templateButton.Commands);
+        Assert.Equal(("CommandParameter", null), (parentCommand.ParameterProperty, parentCommand.ParameterSite));
+        Assert.Equal(ContosoApp.Model("Product"), parentCommand.ParameterType);
+        Assert.Equal(ContosoApp.Model("Product"), templateButton.Context.Type);
+        Assert.False(button.IsPage);
+        Assert.False(button.DeclaresDataType);
+        Assert.True(Inspect(snapshot, xaml, "<DataTemplate", []).DeclaresDataType);
+        Assert.True(Inspect(snapshot, xaml, "<ContentPage", []).IsPage);
+    }
+
     private static BindingsInspection Inspect(BindingSnapshot snapshot, string xaml, string startTag, IReadOnlyList<BindingTargetProperty> properties)
     {
         ElementScope scope = snapshot.Analysis.Scopes.First(candidate =>
