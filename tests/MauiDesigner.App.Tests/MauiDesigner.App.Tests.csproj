@@ -22,6 +22,11 @@
     <WindowsPackageType>None</WindowsPackageType>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <PublishReadyToRun>false</PublishReadyToRun>
+    <!--
+      Resizetizer would import the app's MAUI images and icon through the project reference
+      and process them a second time (duplicate "appicon" on Windows). The tests need none.
+    -->
+    <DisableResizetizer>true</DisableResizetizer>
   </PropertyGroup>
 
   <!-- Resource (PRI) indexing runs makepri.exe, a Windows executable. -->
