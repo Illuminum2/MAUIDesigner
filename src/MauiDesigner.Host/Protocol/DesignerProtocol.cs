@@ -414,6 +414,20 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("value")]
         public string? Value { get; set; }
 
+        /// <summary>
+        /// Whether the XAML sets the property. Null from designers that predate the field:
+        /// read it as <c>Value != null</c> (<see cref="IsSetOrLegacy"/>).
+        /// </summary>
+        [JsonPropertyName("isSet")]
+        public bool? IsSet { get; set; }
+
+        /// <summary>The value the property has when the XAML does not set it, if known.</summary>
+        [JsonPropertyName("defaultValue")]
+        public string? DefaultValue { get; set; }
+
+        [JsonIgnore]
+        public bool IsSetOrLegacy => IsSet ?? Value != null;
+
         [JsonPropertyName("valueType")]
         public string ValueType { get; set; } = typeof(string).FullName;
 

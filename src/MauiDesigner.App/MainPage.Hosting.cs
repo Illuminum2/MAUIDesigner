@@ -369,6 +369,8 @@ public partial class MainPage
                 Value = selected.Properties.TryGetValue(property.Name, out DesignerValue? value)
                     ? value.Text
                     : PropertyInspectorDescriptorSource.DefaultValue(property.Name),
+                IsSet = selected.Properties.ContainsKey(property.Name),
+                DefaultValue = _defaults.Get(descriptor, property.Name),
                 ValueType = property.ValueType.FullName ?? typeof(string).FullName!,
                 Category = InspectorProperties.Group(property),
                 IsReadOnly = property.IsReadOnly,

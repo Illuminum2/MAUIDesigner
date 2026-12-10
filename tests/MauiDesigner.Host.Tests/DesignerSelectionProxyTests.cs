@@ -131,5 +131,121 @@ namespace MauiDesigner.Host.Tests
 
             Assert.Equal("Center", changedValue);
         }
+
+        [Fact]
+        public void Unset_properties_show_their_default_and_cannot_be_reset()
+        {
+            var proxy = new DesignerSelectionProxy(
+                Snapshot(new DesignerPropertySnapshot
+                {
+                    Name = "IsVisible",
+                    ValueType = typeof(bool).FullName!,
+                    IsSet = false,
+                    DefaultValue = "True"
+                }),
+                (_, _) => Assert.Fail("Showing a property must not edit it."));
+
+            PropertyDescriptor property = Assert.Single(
+                ((ICustomTypeDescriptor)proxy).GetProperties().Cast<PropertyDescriptor>());
+
+            Assert.Equal(true, property.GetValue(proxy));
+            Assert.False(property.CanResetValue(proxy));
+            Assert.False(property.ShouldSerializeValue(proxy));
+        }
+
+        [Fact]
+        public void Set_properties_are_bold_and_reset_reports_a_null_value()
+        {
+            string? changedName = null;
+            string? changedValue = "unchanged";
+            var proxy = new DesignerSelectionProxy(
+                Snapshot(new DesignerPropertySnapshot
+                {
+                    Name = "IsVisible",
+                    Value = "False",
+                    ValueType = typeof(bool).FullName!,
+                    IsSet = true,
+                    DefaultValue = "True"
+                }),
+                (name, value) =>
+                {
+                    changedName = name;
+                    changedValue = value;
+                });
+
+            PropertyDescriptor property = Assert.Single(
+                ((ICustomTypeDescriptor)proxy).GetProperties().Cast<PropertyDescriptor>());
+            Assert.Equal(false, property.GetValue(proxy));
+            Assert.True(property.ShouldSerializeValue(proxy));
+            Assert.True(property.CanResetValue(proxy));
+
+            property.ResetValue(proxy);
+
+            Assert.Equal("IsVisible", changedName);
+            Assert.Null(changedValue);
+            Assert.Equal(true, property.GetValue(proxy));
+            Assert.False(property.CanResetValue(proxy));
+        }
+
+        [Fact]
+        public void Without_is_set_a_property_with_a_value_counts_as_set()
+        {
+            var proxy = new DesignerSelectionProxy(
+                Snapshot(
+                    new DesignerPropertySnapshot { Name = "Text", Value = "Hi" },
+                    new DesignerPropertySnapshot { Name = "Placeholder" }),
+                (_, _) => { });
+
+            PropertyDescriptor[] properties =
+                ((ICustomTypeDescriptor)proxy).GetProperties().Cast<PropertyDescriptor>().ToArray();
+
+            Assert.True(properties[0].CanResetValue(proxy));
+            Assert.False(properties[1].CanResetValue(proxy));
+        }
+
+        [Fact]
+        public void Grid_definitions_can_be_reset_through_the_reflected_properties()
+        {
+            string? changedValue = "unchanged";
+            var proxy = new DesignerSelectionProxy(
+                Snapshot(
+                    new DesignerPropertySnapshot
+                    {
+                        Name = "RowDefinitions",
+                        Value = "Auto,*",
+                        ValueType = "Microsoft.Maui.Controls.RowDefinitionCollection",
+                        IsSet = true
+                    },
+                    new DesignerPropertySnapshot
+                    {
+                        Name = "ColumnDefinitions",
+                        ValueType = "Microsoft.Maui.Controls.ColumnDefinitionCollection",
+                        IsSet = false
+                    }),
+                (_, value) => changedValue = value,
+                typeof(object));
+
+            PropertyDescriptorCollection properties = ((ICustomTypeDescriptor)proxy).GetProperties();
+            PropertyDescriptor rows = properties["RowDefinitions"]!;
+            Assert.True(rows.CanResetValue(proxy));
+            Assert.False(properties["ColumnDefinitions"]!.CanResetValue(proxy));
+
+            rows.ResetValue(proxy);
+
+            Assert.Null(changedValue);
+            Assert.False(rows.CanResetValue(proxy));
+        }
+
+        private static DesignerSelectionSnapshot Snapshot(params DesignerPropertySnapshot[] properties)
+        {
+            var snapshot = new DesignerSelectionSnapshot
+            {
+                SelectionCount = 1,
+                ElementId = "e1",
+                DisplayName = "Grid"
+            };
+            snapshot.Properties.AddRange(properties);
+            return snapshot;
+        }
     }
 }
