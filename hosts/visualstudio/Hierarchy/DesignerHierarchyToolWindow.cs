@@ -44,6 +44,8 @@ namespace MauiDesigner.VisualStudio
     internal sealed class DesignerHierarchyControl : UserControl
     {
         private const string DragFormat = "MauiDesigner.HierarchyElement";
+        private const string NoDesignerText = "Open a XAML file with MAUI Designer to see its hierarchy.";
+        private const string LoadingText = "The hierarchy appears when the designer has loaded the page.";
         private readonly ListBox _items;
         private readonly DockPanel _content;
         private readonly TextBlock _placeholder;
@@ -87,7 +89,7 @@ namespace MauiDesigner.VisualStudio
             // Also what a window restored with the IDE's layout shows until a designer opens.
             _placeholder = new TextBlock
             {
-                Text = "Open a XAML file with MAUI Designer to see its hierarchy.",
+                Text = NoDesignerText,
                 Margin = new Thickness(12),
                 TextWrapping = TextWrapping.Wrap,
                 TextAlignment = TextAlignment.Center,
@@ -100,15 +102,21 @@ namespace MauiDesigner.VisualStudio
             Content = _placeholder;
         }
 
-        /// <summary>The designer tab whose tree is shown; <c>null</c> when none is open.</summary>
+        /// <summary>
+        /// The designer tab whose tree is shown; <c>null</c> when none is open. Another tab's tree
+        /// is cleared, so a tab whose designer is still starting shows that it is loading.
+        /// </summary>
         internal void SetOwner(DesignerPane? owner)
         {
-            _owner = owner;
-            if (owner is null)
+            if (ReferenceEquals(owner, _owner))
             {
-                _items.Items.Clear();
-                Content = _placeholder;
+                return;
             }
+
+            _owner = owner;
+            _items.Items.Clear();
+            _placeholder.Text = owner is null ? NoDesignerText : LoadingText;
+            Content = _placeholder;
         }
 
         internal void UpdateItems(
