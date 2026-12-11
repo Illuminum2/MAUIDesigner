@@ -67,7 +67,7 @@ public sealed class LayoutAdapterRegistry
             var grid = (Grid)parent;
             GridCell cell = GridGeometry.LocateCell(
                 position,
-                new RectD(0, 0, Math.Max(0, grid.Width), Math.Max(0, grid.Height)),
+                GridTrackSizes.ContentBounds(grid),
                 GridTrackSizes.Rows(grid),
                 GridTrackSizes.Columns(grid),
                 grid.RowSpacing,
@@ -89,7 +89,7 @@ public sealed class LayoutAdapterRegistry
 
             return new DropIndicator(
                 GridGeometry.CellBounds(
-                    new RectD(0, 0, grid.Width, grid.Height),
+                    GridTrackSizes.ContentBounds(grid),
                     GridTrackSizes.Rows(grid),
                     GridTrackSizes.Columns(grid),
                     grid.RowSpacing,

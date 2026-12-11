@@ -168,15 +168,21 @@ public sealed class CanvasInteractionOverlay : IDrawable
         canvas.StrokeDashPattern = null;
         if (layout.Tracks is { } tracks)
         {
-            DrawGridTracks(canvas, transform, layout.Bounds, tracks);
+            DrawGridTracks(canvas, transform, layout, tracks);
         }
     }
 
     // Scene Builder style: dashed lines between the tracks, and each track's definition in a
     // strip along the grid's top (columns) and left (rows) edges.
-    private void DrawGridTracks(ICanvas canvas, CanvasTransform transform, RectD grid, GridTracks tracks)
+    private void DrawGridTracks(ICanvas canvas, CanvasTransform transform, LayoutDetail grid, GridTracks tracks)
     {
-        RectD bounds = transform.DesignToViewport(grid);
+        // The tracks lie inside the grid's padding.
+        Thickness padding = grid.Padding;
+        RectD bounds = transform.DesignToViewport(new RectD(
+            grid.Bounds.X + padding.Left,
+            grid.Bounds.Y + padding.Top,
+            Math.Max(0, grid.Bounds.Width - padding.HorizontalThickness),
+            Math.Max(0, grid.Bounds.Height - padding.VerticalThickness)));
         double zoom = transform.Zoom;
         canvas.StrokeColor = DesignerPalette.Get("SelectionChrome");
         canvas.StrokeDashPattern = TrackDash;
@@ -242,7 +248,7 @@ public sealed class CanvasInteractionOverlay : IDrawable
         canvas.StrokeSize = (float)(1 / PixelsPerPoint);
         if (DropTargetLayout is { Tracks: { } tracks } layout)
         {
-            DrawGridTracks(canvas, transform, layout.Bounds, tracks);
+            DrawGridTracks(canvas, transform, layout, tracks);
         }
 
         if (DropIndicator?.Cell is RectD cell)

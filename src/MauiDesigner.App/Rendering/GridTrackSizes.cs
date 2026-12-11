@@ -1,4 +1,5 @@
 using System.Globalization;
+using MauiDesigner.Core.Geometry;
 
 namespace MauiDesigner.App.Rendering;
 
@@ -15,6 +16,20 @@ public static class GridTrackSizes
 
     public static double[] Columns(Grid grid) => Measure(grid, rows: false);
 
+    /// <summary>
+    /// Where the tracks lie, in the grid's own coordinates: inside its padding, which MAUI's
+    /// grid layout lays the tracks out within.
+    /// </summary>
+    public static RectD ContentBounds(Grid grid)
+    {
+        Thickness padding = grid.Padding;
+        return new RectD(
+            padding.Left,
+            padding.Top,
+            Math.Max(0, grid.Width - padding.HorizontalThickness),
+            Math.Max(0, grid.Height - padding.VerticalThickness));
+    }
+
     /// <summary>How a track's definition reads in the track guides: "Auto", "*", "2*" or "48".</summary>
     public static string Label(GridLength length) =>
         length.IsAuto ? "Auto"
@@ -24,7 +39,8 @@ public static class GridTrackSizes
     private static double[] Measure(Grid grid, bool rows)
     {
         int count = rows ? grid.RowDefinitions.Count : grid.ColumnDefinitions.Count;
-        double available = Math.Max(0, rows ? grid.Height : grid.Width);
+        RectD content = ContentBounds(grid);
+        double available = rows ? content.Height : content.Width;
         if (count == 0)
         {
             return [available];
