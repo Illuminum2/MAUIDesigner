@@ -27,7 +27,9 @@ Repository: `Illuminum2/MAUIDesigner` (public). Builds are not signed or notariz
   - Visual Studio extension: the `Identity Version` in `source.extension.vsixmanifest`
     (four parts, `<MAJOR>.<MINOR>.<PATCH>.<run number>`), written by the workflow
     (`tools/release.py stamp-vsix`, which also writes `AssemblyVersion`; `0.0.0.0` when
-    unstamped). The designer inside the VSIX gets `/p:MauiDesignerVersion=<version>
+    unstamped). `stamp-vsix` also appends the version to the manifest's `DisplayName`
+    (*MAUI Designer 0.2.0-beta.1*): the VSIX installer shows no version, so an update would
+    look like a first install. The designer inside the VSIX gets `/p:MauiDesignerVersion=<version>
     /p:MauiDesignerBuildNumber=<run number>`. The run number must stay below 65535.
 
 ## Release assets

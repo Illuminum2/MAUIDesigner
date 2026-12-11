@@ -85,7 +85,9 @@ project's `.xaml` file with *Open With… › MAUI Designer*.
 
 The checked-in version is `0.0.0.0` (manifest `Identity Version` and `AssemblyVersion`).
 `release.yml` (through `ci.yml`'s `vsix` job) writes `<MAJOR>.<MINOR>.<PATCH>.<run number>`
-into both with `tools/release.py stamp-vsix` and builds with
+into both with `tools/release.py stamp-vsix`, which also appends the release version to the
+manifest's `DisplayName` (*MAUI Designer 0.2.0-beta.1*, because the VSIX installer shows no
+version), and builds with
 `/p:MauiDesignerVersion=<version> /p:MauiDesignerBuildNumber=<run number>`, which stamp the
 designer published into `native/`. Releases attach the VSIX as
 `MauiDesigner.VisualStudio-<version>.vsix` and the gallery feed `vs-gallery.atom` that
