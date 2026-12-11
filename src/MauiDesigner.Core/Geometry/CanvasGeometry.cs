@@ -18,6 +18,21 @@ public enum PanTranslationSpace
 }
 
 /// <summary>
+/// The edges of an element that a resize handle moves: one for an edge handle, two for a
+/// corner, all four for a move.
+/// </summary>
+[Flags]
+public enum ResizeEdges
+{
+    None = 0,
+    Left = 1,
+    Top = 2,
+    Right = 4,
+    Bottom = 8,
+    All = Left | Top | Right | Bottom
+}
+
+/// <summary>
 /// The zoom and pan of the design canvas. Viewport points are the canvas view's own,
 /// unzoomed coordinates (window points relative to the canvas view); design points are
 /// the page's coordinates: <c>viewport = pan + design × zoom</c>.
@@ -34,6 +49,9 @@ public readonly record struct CanvasTransform(double Zoom, double PanX, double P
 
     public PointD DesignToViewport(PointD design) =>
         new(PanX + design.X * Zoom, PanY + design.Y * Zoom);
+
+    public RectD DesignToViewport(RectD design) =>
+        new(PanX + design.X * Zoom, PanY + design.Y * Zoom, design.Width * Zoom, design.Height * Zoom);
 
     public CanvasTransform PanBy(double deltaX, double deltaY) =>
         this with { PanX = PanX + deltaX, PanY = PanY + deltaY };
@@ -60,11 +78,43 @@ public static class CanvasGeometry
     /// <summary>The smallest width and height that resizing leaves an element.</summary>
     public const double MinimumElementSize = 24;
 
+    /// <summary>
+    /// The size a new element gets in an AbsoluteLayout, and its drag ghost from the toolbox
+    /// (the workspace's initial bounds): larger for a container.
+    /// </summary>
+    public static SizeD DefaultElementSize(bool container) =>
+        container ? new SizeD(280, 180) : new SizeD(160, 48);
+
     /// <summary>A marquee narrower or lower than this is a click.</summary>
     public const double MinimumMarqueeSize = 4;
 
-    /// <summary>Side of the resize handle, in viewport points at every zoom.</summary>
+    /// <summary>Side of a resize handle's hit area, in viewport points at every zoom.</summary>
     public const double ResizeHandleSize = 12;
+
+    /// <summary>Side of the square drawn for a resize handle, centred in its hit area.</summary>
+    public const double ResizeHandleVisualSize = 8;
+
+    /// <summary>
+    /// How close, in viewport points at every zoom, an edge or centre line of a dragged
+    /// element must come to one of its parent or siblings before it snaps to it.
+    /// </summary>
+    public const double AlignmentSnapDistance = 5;
+
+    /// <summary>
+    /// The resize handles around a selected element, as Scene Builder draws them: the corners
+    /// and the middle of each edge.
+    /// </summary>
+    public static IReadOnlyList<ResizeEdges> ResizeHandlePositions { get; } =
+    [
+        ResizeEdges.Left | ResizeEdges.Top,
+        ResizeEdges.Top,
+        ResizeEdges.Right | ResizeEdges.Top,
+        ResizeEdges.Right,
+        ResizeEdges.Right | ResizeEdges.Bottom,
+        ResizeEdges.Bottom,
+        ResizeEdges.Left | ResizeEdges.Bottom,
+        ResizeEdges.Left
+    ];
 
     /// <summary>Height of the move handle (the tab above the element), in viewport points.</summary>
     public const double MoveHandleHeight = 20;
@@ -128,13 +178,38 @@ public static class CanvasGeometry
         };
     }
 
-    /// <summary>The size after dragging the bottom-right resize handle by a design-space delta.</summary>
-    public static SizeD Resize(SizeD start, double designDeltaX, double designDeltaY, Func<double, double> snap)
+    /// <summary>
+    /// The bounds after dragging the resize handle that moves <paramref name="edges"/> by a
+    /// design-space delta: each moved edge is snapped (the size for the right and bottom
+    /// edges, the position for the left and top ones), and the opposite edge stays put. No
+    /// side gets shorter than <see cref="MinimumElementSize"/>.
+    /// </summary>
+    public static RectD Resize(RectD start, ResizeEdges edges, double designDeltaX, double designDeltaY, Func<double, double> snap)
     {
         ArgumentNullException.ThrowIfNull(snap);
-        return new SizeD(
-            Math.Max(MinimumElementSize, snap(start.Width + designDeltaX)),
-            Math.Max(MinimumElementSize, snap(start.Height + designDeltaY)));
+        (double x, double width) = ResizeSpan(
+            start.X, start.Width, designDeltaX, snap, (edges & ResizeEdges.Left) != 0, (edges & ResizeEdges.Right) != 0);
+        (double y, double height) = ResizeSpan(
+            start.Y, start.Height, designDeltaY, snap, (edges & ResizeEdges.Top) != 0, (edges & ResizeEdges.Bottom) != 0);
+        return new RectD(x, y, width, height);
+    }
+
+    private static (double Start, double Size) ResizeSpan(
+        double start, double size, double delta, Func<double, double> snap, bool movesStart, bool movesEnd)
+    {
+        if (movesEnd)
+        {
+            return (start, Math.Max(MinimumElementSize, snap(size + delta)));
+        }
+
+        if (!movesStart)
+        {
+            return (start, size);
+        }
+
+        double end = start + size;
+        double moved = Math.Min(snap(start + delta), end - MinimumElementSize);
+        return (moved, end - moved);
     }
 
     /// <summary>
@@ -156,15 +231,35 @@ public static class CanvasGeometry
         new((window.X - targetWindowBounds.X) / zoom, (window.Y - targetWindowBounds.Y) / zoom);
 
     /// <summary>
-    /// The resize handle's rectangle for an element at <paramref name="element"/> (viewport
-    /// points): a constant-size square centred on the bottom-right corner.
+    /// The hit area of the resize handle at <paramref name="position"/> (a corner or an edge,
+    /// see <see cref="ResizeHandlePositions"/>) of an element at <paramref name="element"/>
+    /// (viewport points): a constant-size square centred on that corner or edge middle.
     /// </summary>
-    public static RectD ResizeHandle(RectD element) =>
-        new(
-            element.Right - ResizeHandleSize / 2,
-            element.Bottom - ResizeHandleSize / 2,
-            ResizeHandleSize,
-            ResizeHandleSize);
+    public static RectD ResizeHandle(RectD element, ResizeEdges position)
+    {
+        double x = (position & ResizeEdges.Left) != 0 ? element.X
+            : (position & ResizeEdges.Right) != 0 ? element.Right
+            : element.CentreX;
+        double y = (position & ResizeEdges.Top) != 0 ? element.Y
+            : (position & ResizeEdges.Bottom) != 0 ? element.Bottom
+            : element.CentreY;
+        return new RectD(x - ResizeHandleSize / 2, y - ResizeHandleSize / 2, ResizeHandleSize, ResizeHandleSize);
+    }
+
+    /// <summary>
+    /// Whether an element at <paramref name="element"/> (viewport points) shows the resize
+    /// handle at <paramref name="position"/>: the corners always, an edge's middle only when
+    /// that edge is long enough to keep it clear of the corners, so a small element can still
+    /// be grabbed by its body.
+    /// </summary>
+    public static bool ShowsResizeHandle(RectD element, ResizeEdges position)
+    {
+        const double minimumEdge = 4 * ResizeHandleSize;
+        bool horizontalEdge = (position & (ResizeEdges.Left | ResizeEdges.Right)) == 0;
+        bool verticalEdge = (position & (ResizeEdges.Top | ResizeEdges.Bottom)) == 0;
+        return horizontalEdge ? element.Width >= minimumEdge
+            : !verticalEdge || element.Height >= minimumEdge;
+    }
 
     /// <summary>The move handle's top-left corner for an element at <paramref name="element"/> (viewport points).</summary>
     public static PointD MoveHandleOrigin(RectD element) =>
@@ -222,19 +317,50 @@ public static class CanvasGeometry
     }
 
     /// <summary>
-    /// The resize handle's rectangle (<see cref="ResizeHandle"/>) moved inside the chrome
-    /// <paramref name="area"/>, so that it can still be grabbed when the element's
-    /// bottom-right corner lies beyond the canvas edge or under a ruler.
+    /// A resize handle's rectangle (<see cref="ResizeHandle"/>) moved inside the chrome
+    /// <paramref name="area"/>, so that it can still be grabbed when the element's corner or
+    /// edge lies beyond the canvas edge or under a ruler.
     /// </summary>
-    public static RectD PlaceResizeHandle(RectD element, RectD area)
+    public static RectD PlaceResizeHandle(RectD element, ResizeEdges position, RectD area)
     {
-        RectD handle = ResizeHandle(element);
+        RectD handle = ResizeHandle(element, position);
         return handle with
         {
             X = KeepInside(handle.X, handle.Width, area.X, area.Right),
             Y = KeepInside(handle.Y, handle.Height, area.Y, area.Bottom)
         };
     }
+
+    /// <summary>
+    /// The rectangle to stroke with a one-device-pixel line so that the line is crisp and lies
+    /// just outside an element at <paramref name="element"/> (viewport points): its edges are
+    /// rounded to device pixels, and the line runs along the pixel centres outside them.
+    /// <paramref name="pixelsPerPoint"/> is the display's scale (2 on a Retina display).
+    /// </summary>
+    public static RectD OutlineRect(RectD element, double pixelsPerPoint)
+    {
+        double halfPixel = 0.5 / pixelsPerPoint;
+        double left = Math.Round(element.X * pixelsPerPoint) / pixelsPerPoint - halfPixel;
+        double top = Math.Round(element.Y * pixelsPerPoint) / pixelsPerPoint - halfPixel;
+        double right = Math.Round(element.Right * pixelsPerPoint) / pixelsPerPoint + halfPixel;
+        double bottom = Math.Round(element.Bottom * pixelsPerPoint) / pixelsPerPoint + halfPixel;
+        return new RectD(left, top, right - left, bottom - top);
+    }
+
+    /// <summary>
+    /// The centre of the device pixel that contains <paramref name="value"/> (viewport
+    /// points), where a one-pixel line is drawn crisp.
+    /// </summary>
+    public static double PixelCentre(double value, double pixelsPerPoint) =>
+        (Math.Floor(value * pixelsPerPoint) + 0.5) / pixelsPerPoint;
+
+    /// <summary>
+    /// Where the ghost of a dragged element of <paramref name="size"/> is drawn: under the
+    /// pointer, held at <paramref name="grabOffset"/> from its top-left corner (all in one
+    /// coordinate space).
+    /// </summary>
+    public static RectD DragGhost(PointD pointer, PointD grabOffset, SizeD size) =>
+        new(pointer.X - grabOffset.X, pointer.Y - grabOffset.Y, size.Width, size.Height);
 
     // Moves a span of `size` starting at `start` inside [min, max]; a span longer than the
     // range starts at min.
