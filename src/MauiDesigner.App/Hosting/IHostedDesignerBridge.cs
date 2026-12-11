@@ -53,6 +53,12 @@ public interface IHostedDesignerBridge : IDocumentSync, IDisposable
 
     void SendTextInputFocusChanged(bool textInputFocused);
 
+    /// <summary>
+    /// Hands a key the designer did not handle to the IDE's key bindings
+    /// (<c>designer.unhandledKey</c>), if the host has the <c>unhandledKeys</c> feature.
+    /// </summary>
+    void SendUnhandledKey(DesignerKeyStroke keyStroke);
+
     void SendToolboxSnapshot(IReadOnlyList<DesignerToolboxItem> items);
 
     void SendSelectionSnapshot(DesignerSelectionSnapshot selection);

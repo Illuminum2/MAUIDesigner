@@ -234,7 +234,7 @@ Scene Builder's shortcuts where the designer has an equivalent, with ⌘ on macO
 
 On macOS they are in the menu bar: Edit (the selection commands), Design (Duplicate, Move Up and Down, Delete Selection, Run Preview), Arrange and View. The Print and Format menus are removed: the designer prints nothing and edits no rich text, and their ⌘P, ⌘+, ⌘-, ⌘U and ⇧⌘[ / ⇧⌘] would collide. The Windows shortcuts are keyboard accelerators (`MainPage.Keyboard.cs`); the arrow keys are handled in `KeyDown`, and only when no list or scroll view used them.
 
-Embedded in an IDE tab on Windows, the hosts catch the shortcuts that would otherwise reach the IDE first and send them as `host.command`s. Visual Studio's key bindings turn Ctrl+Z, Ctrl+Y, Ctrl+X/C/V, Delete and Ctrl+A into its Edit commands, which the designer tab handles (`DesignerPane`'s `IOleCommandTarget`, `DesignerEditCommands`); the rest go through `NativeDesignerHost.ResolveShortcut`, as all of them do in Rider (`ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
+Embedded in an IDE tab on Windows, keys typed into the designer window go to the designer process, so its own shortcuts apply and the IDE's key bindings never see the keys. The designer hands the keys it does not handle that belong to the IDE back to the host (`designer.unhandledKey`, docs/PROTOCOL.md section 5): chords with Ctrl or Alt and the function keys, such as Ctrl+S (which saves the XAML document in Visual Studio), Ctrl+Shift+S, Ctrl+Shift+B, Ctrl+F4 or F5; not while a designer text box has the focus. While an IDE window inside the tab has the keyboard instead (after clicking the tab's toolbar, say), the hosts catch the designer's shortcuts first and send them as `host.command`s. Visual Studio's key bindings turn Ctrl+Z, Ctrl+Y, Ctrl+X/C/V, Delete and Ctrl+A into its Edit commands, which the designer tab handles (`DesignerPane`'s `IOleCommandTarget`, `DesignerEditCommands`); the rest go through `NativeDesignerHost.ResolveShortcut`. Rider catches all of them with a keyboard hook (`ShortcutMap`): Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down and Delete, unless a designer text box has the focus. Ctrl+Shift+A (Find Action in Rider, Add New Item in Visual Studio) and Ctrl+P (Print in Visual Studio) stay with the IDE, and the panel toggles do nothing there, since an embedded designer shows only the canvas. The arrow keys reach the designer directly, so holding them repeats the nudge.
 
 The inspector lists the properties in collapsible groups, most useful first: **Common**
 (`x:Name` and the content: Text, Source, ItemsSource...), **Layout** (size requests, Margin,
@@ -494,7 +494,10 @@ relaunched designer is started by `open`, so it has neither environment variable
 - **Undo history.** Loading the host's text (`document.load`) or opening a file starts a new
   history, so undo stops at the loaded text instead of going back to the empty start-up
   document; a standalone file changed on disk is reloaded as an undoable change. Undo and redo
-  are written by the formatting-preserving writer like any edit, and restore the selection.
+  are written by the formatting-preserving writer like any edit. Selecting is not an undo step,
+  but undo selects what the edit was made on (the selection it was made with, however the
+  selection moved since) and redo what was selected when it was undone, such as the inserted
+  element (`Core/Documents/UndoSelections`).
 - **The project's resources** (`Preview/ProjectResources`). The canvas and the preview render
   with the resources of the project's `App.xaml` (the project the Bindings inspector reads),
   including merged dictionaries such as `Resources/Styles/Colors.xaml` and `Styles.xaml`, and
@@ -615,6 +618,9 @@ re-verified with `fake_host.py` (see the top-level README).
   designer by PID (`NSRunningApplication`) when the user clicks "Show designer window".
 - **Windows target.** Its C# compiles here (see [Windows compile check](#windows-compile-check)),
   but it has never been built with the WinUI XAML compiler, packaged or run on Windows.
+- **Keys handed to the IDE** (`designer.unhandledKey`). Not tried on Windows: that WinUI's
+  `KeyDown` reaches the page root unhandled for Ctrl+S, F5 and the like, and for Alt chords,
+  which arrive as system keys.
 - **Standalone mode, not verified by hand:** the File menu items and their shortcuts, the
   open and save dialogs, the unsaved-changes and changed-on-disk questions, the macOS edited
   dot and title bar icon, and the whole Windows side (menu bar, close button). DevFlow can

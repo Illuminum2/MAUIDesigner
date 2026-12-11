@@ -6,6 +6,7 @@ import dev.mauidesigner.rider.protocol.HierarchyItem
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.Symbol
 import dev.mauidesigner.rider.protocol.ToolboxItem
+import dev.mauidesigner.rider.protocol.UnhandledKey
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -48,6 +49,8 @@ interface SessionListener {
     fun revealSymbol(symbol: Symbol) {}
     /** The document's binding problems changed; an empty list clears them. */
     fun diagnosticsChanged(items: List<BindingDiagnostic>) {}
+    /** A key the embedded designer did not handle, such as Ctrl+S: run the IDE's action for it. */
+    fun unhandledKey(key: UnhandledKey) {}
     fun processExited(exitCode: Int, stderrTail: List<String>) {}
 }
 

@@ -29,6 +29,7 @@ import dev.mauidesigner.rider.protocol.RevealSource
 import dev.mauidesigner.rider.protocol.RevealSymbol
 import dev.mauidesigner.rider.protocol.Symbol
 import dev.mauidesigner.rider.protocol.SymbolKinds
+import dev.mauidesigner.rider.protocol.UnhandledKey
 import dev.mauidesigner.rider.protocol.WrapContainer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -63,6 +64,7 @@ class DesignerSessionIntegrationTest {
     private val builds = LinkedBlockingQueue<String>()
     private val symbols = LinkedBlockingQueue<Symbol>()
     private val diagnostics = LinkedBlockingQueue<List<BindingDiagnostic>>()
+    private val keys = LinkedBlockingQueue<UnhandledKey>()
     private val session = DesignerSession(
         xamlPath = "/project/MainPage.xaml",
         document = document,
@@ -94,6 +96,10 @@ class DesignerSessionIntegrationTest {
 
             override fun diagnosticsChanged(items: List<BindingDiagnostic>) {
                 diagnostics += items
+            }
+
+            override fun unhandledKey(key: UnhandledKey) {
+                keys += key
             }
         },
         debounceMillis = 50,
@@ -194,7 +200,7 @@ class DesignerSessionIntegrationTest {
         FakeDesigner(socket).use { designer ->
             designer.send(DesignerReady)
             val ready = designer.receive() as HostReady
-            assertEquals(listOf("requestBuild", "revealSymbol", "diagnostics"), ready.features)
+            assertEquals(listOf("requestBuild", "revealSymbol", "diagnostics", "unhandledKeys"), ready.features)
             assertTrue(designer.receive() is DocumentLoad)
 
             designer.send(RequestBuild(""))
@@ -215,6 +221,10 @@ class DesignerSessionIntegrationTest {
             assertEquals("<ContentPage>\n</ContentPage>", onUi { session.lastDiagnosticsXaml })
             designer.send(Diagnostics(emptyList()))
             assertEquals(emptyList<BindingDiagnostic>(), diagnostics.poll(5, TimeUnit.SECONDS))
+
+            val save = UnhandledKey(0x53, control = true, shift = false, alt = false)
+            designer.send(save)
+            assertEquals(save, keys.poll(5, TimeUnit.SECONDS))
             assertTrue(builds.isEmpty() && symbols.isEmpty(), "requests without a project or type are ignored")
         }
     }

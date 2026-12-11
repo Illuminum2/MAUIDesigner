@@ -23,10 +23,13 @@ import javax.swing.JPanel
 
 /**
  * [onShortcut] receives a command name from [ShortcutMap] for keys pressed while the
- * embedded designer has the keyboard focus; the caller drops it while a designer text box
- * is focused (`designer.focusChanged`).
+ * embedded designer has the keyboard focus, unless [textInputFocused] says a designer text
+ * box has it (`designer.focusChanged`): the text box gets those keys.
  */
-class WindowsDesignerEmbedder(private val onShortcut: (String) -> Unit) : Disposable {
+class WindowsDesignerEmbedder(
+    private val textInputFocused: () -> Boolean,
+    private val onShortcut: (String) -> Unit,
+) : Disposable {
     private val canvas = Canvas()
     val component: JComponent = JPanel(BorderLayout()).apply { add(canvas, BorderLayout.CENTER) }
 
@@ -202,6 +205,8 @@ class WindowsDesignerEmbedder(private val onShortcut: (String) -> Unit) : Dispos
             val alt = (info.flags and LLKHF_ALTDOWN) != 0
             val shift = (User32.INSTANCE.GetAsyncKeyState(VK_SHIFT).toInt() and 0x8000) != 0
             val command = ShortcutMap.resolve(key, control, alt, shift) ?: return false
+            // Swallowing the key would take Ctrl+Z, Ctrl+C and Delete from a designer text box.
+            if (textInputFocused()) return false
             if (pressed.add(key)) onShortcut(command) // ignore auto-repeat
             return true
         }

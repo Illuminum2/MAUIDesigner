@@ -118,6 +118,14 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
             TextInputFocused = textInputFocused
         });
 
+    public void SendUnhandledKey(DesignerKeyStroke keyStroke)
+    {
+        if (HostFeatures.Contains(MauiDesigner.Host.Protocol.HostFeatures.UnhandledKeys))
+        {
+            Enqueue(new DesignerMessage { Type = MessageTypes.DesignerUnhandledKey, KeyStroke = keyStroke });
+        }
+    }
+
     public void SendToolboxSnapshot(IReadOnlyList<DesignerToolboxItem> items)
     {
         var message = new DesignerMessage

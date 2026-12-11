@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
 using MauiDesigner.App.Catalog;
 using MauiDesigner.Core.Documents;
 using MauiDesigner.Core.Geometry;
@@ -16,8 +15,7 @@ public sealed class DesignerWorkspace
     private ImmutableHashSet<ElementId> _selectedIds = [];
     private int _pasteCount;
 
-    // The last selection in each document of the undo history, restored by undo and redo.
-    private readonly ConditionalWeakTable<DesignerDocument, SelectionState> _selections = new();
+    private readonly UndoSelections _undoSelections = new();
 
     public DesignerWorkspace(IControlCatalog catalog)
     {
@@ -162,20 +160,15 @@ public sealed class DesignerWorkspace
 
         _selectedIds = selection;
         SelectedId = primary;
-        _selections.AddOrUpdate(Session.Current, new SelectionState(selection, primary));
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    // Undo selects what the edit was made on, redo what was selected before the undo.
     private void OnSessionChanged(object? sender, DocumentChangedEventArgs e)
     {
-        if (e.Description is DocumentSession.UndoDescription or DocumentSession.RedoDescription &&
-            _selections.TryGetValue(e.Document, out SelectionState? remembered))
+        if (_undoSelections.Record(e, new DocumentSelection(_selectedIds, SelectedId)) is DocumentSelection restored)
         {
-            SetSelection(remembered.Ids.Remove(remembered.Primary).Append(remembered.Primary), additive: false);
-        }
-        else
-        {
-            _selections.AddOrUpdate(e.Document, new SelectionState(_selectedIds, SelectedId));
+            SetSelection(restored.Ids.Remove(restored.Primary).Append(restored.Primary), additive: false);
         }
     }
 
@@ -885,6 +878,4 @@ public sealed class DesignerWorkspace
 
         return null;
     }
-
-    private sealed record SelectionState(ImmutableHashSet<ElementId> Ids, ElementId Primary);
 }

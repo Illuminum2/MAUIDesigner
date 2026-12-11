@@ -69,7 +69,7 @@ ignored.
 
 | type | fields | meaning |
 |---|---|---|
-| `host.ready` | `host`, `fileName`, `features?` | Hello. `features`: the optional designer requests the host handles (`requestBuild`, `revealSymbol`, `diagnostics`; section 8); missing means none. |
+| `host.ready` | `host`, `fileName`, `features?` | Hello. `features`: the optional designer requests the host handles (`requestBuild`, `revealSymbol`, `diagnostics`, section 8; `unhandledKeys`, section 5); missing means none. |
 | `document.load` | `xaml`, `fileName?` | Replace the designer document. Sent on connect and whenever the user edits the XAML text in the IDE (debounced ~250 ms, skipped while the text equals the last XAML the designer sent). Clears the designer's unacknowledged change. Starts a new designer undo history: designer undo covers the designer's own edits since the IDE's text, and never goes back past it (the IDE's undo owns text edits). Text equal to the designer's current text (a reconnect's replay) changes nothing and keeps the history. The text may rely on MAUI's implicit XAML namespaces (no `xmlns`/`xmlns:x`, as in .NET 11's `dotnet new maui`); the designer's writes keep it so. |
 | `document.applied` | `revision` | Ack: the host applied the designer's `document.changed` with this revision (or newer). |
 | `manifests.push` | `target`, `manifests`, `assemblies`, `startupMethods`, `diagnostics` | Project controls (section 4). |
@@ -96,6 +96,7 @@ ignored.
 | `designer.requestBuild` | `projectFile` | Build this project (feature `requestBuild`, section 8). |
 | `designer.revealSymbol` | `projectFile?`, `symbol: {typeName, assemblyName?, memberName?, sourceMemberName?, sourceMemberKind?}` | Show a ViewModel type or member in the source (feature `revealSymbol`, section 8). |
 | `designer.diagnostics` | `bindingDiagnostics: [{code, severity, message, sourceRange: {start, end}}]` | The document's binding problems, all of them; `[]` clears them (feature `diagnostics`, section 8). |
+| `designer.unhandledKey` | `keyStroke: {virtualKey, control, shift, alt}` | A key the designer embedded in a Windows IDE tab did not handle, for the IDE's key bindings (feature `unhandledKeys`, section 5). `virtualKey` is the Windows virtual-key code. |
 
 ### `host.command` names
 
@@ -264,7 +265,15 @@ drag, the designer also accepts a bare type name as text.
 
 - **Windows:** the host embeds the designer's main window into the editor tab with
   `SetParent` (`hosts/visualstudio/Editor/NativeDesignerHost.cs`; the Rider plugin does
-  the same via JNA).
+  the same via JNA). Keys typed into the embedded window go to the designer process, never
+  through the IDE's key bindings. To hosts that list the `unhandledKeys` feature in
+  `host.ready`, the designer sends `designer.unhandledKey` for each key it did not handle that
+  belongs to the IDE: a chord with Ctrl or Alt, or a function key, other than the designer's
+  own shortcuts and Alt+F4, and not while a designer text box has the focus or the key
+  repeats (`DesignerKeyStroke.BelongsToIde`). The host runs the command its key bindings give
+  the key (Visual Studio: `IVsFilterKeys2.TranslateAcceleratorEx`, Save saving this document;
+  Rider: the first enabled action of the active keymap), so Ctrl+S, Ctrl+Shift+B or F5 work
+  while the designer has the keyboard.
 - **macOS:** cross-process window embedding is not possible. The designer runs as a
   companion window titled `MAUI Designer — <file name>`; the IDE tab shows the session
   status, toolbar commands and a "Show designer window" button that sends `host.activate`.

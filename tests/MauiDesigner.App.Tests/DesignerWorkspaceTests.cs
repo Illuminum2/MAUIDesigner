@@ -152,6 +152,24 @@ public sealed class DesignerWorkspaceTests
     }
 
     [Fact]
+    public void Undo_selects_what_each_edit_was_made_on_and_redo_what_was_selected_before_the_undo()
+    {
+        ReflectionControlCatalog catalog = CreateCatalog();
+        var workspace = new DesignerWorkspace(catalog);
+        ElementId rootId = workspace.Session.Current.Root.Id;
+        ElementId buttonId = workspace.Add(Find(catalog, typeof(Button)));
+        workspace.Session.Execute(new SetPropertyCommand(buttonId, nameof(Button.Text), DesignerValue.Literal("Save")));
+        workspace.Select(rootId);
+
+        Assert.True(workspace.Session.Undo());
+        Assert.Equal(buttonId, workspace.SelectedId);
+        Assert.True(workspace.Session.Undo());
+        Assert.Equal(rootId, workspace.SelectedId);
+        Assert.True(workspace.Session.Redo());
+        Assert.Equal(buttonId, workspace.SelectedId);
+    }
+
+    [Fact]
     public void Deleting_the_root_resets_the_document_and_undo_restores_it()
     {
         ReflectionControlCatalog catalog = CreateCatalog();

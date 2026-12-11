@@ -37,7 +37,8 @@ open, but their third-party control packages cannot be loaded.
 In the designer tab: drag items from the **MAUI Designer – Layouts / Input / Display / …**
 toolbox groups onto the canvas, or double-click one to insert it into the selected container
 (Visual Studio's own .NET MAUI toolbox group does not work with the designer); Ctrl+Z, Ctrl+Y,
-Ctrl+X/C/V, Delete and Ctrl+A act on the designer; the **MAUI Designer Hierarchy** window
+Ctrl+X/C/V, Delete and Ctrl+A act on the designer, and Visual Studio's other keys, such as
+Ctrl+S, Ctrl+Shift+B or F5, work in it too; the **MAUI Designer Hierarchy** window
 (*View › Other Windows*) docks beside Solution Explorer; designer errors appear in the status
 bar and in *Output › General*.
 
@@ -48,7 +49,7 @@ bar and in *Output › General*.
 | `MauiDesignerPackage.cs` | Registers the editor factory for `.xaml` (below the built-in XAML editor, so it is offered through *Open With*), the menu commands, the hierarchy tool window (docked as a tab beside Solution Explorer) and the options page. A UI context rule (one `.xaml` item selected) loads the package in the background. |
 | `MauiDesignerPackage.vsct`, `Commands/MauiDesignerCommands.cs` | *Open in MAUI Designer* in Solution Explorer's context menu of `.xaml` files of MAUI projects (`MauiProjectDetector` in `MauiDesigner.Host`: `UseMaui`, or the MAUI namespace on the root element), and *View › Other Windows › MAUI Designer Hierarchy*. |
 | `Options/GeneralOptionsPage.cs` | *Tools › Options › MAUI Designer › General*: *Show binding problems in the Error List* (default off; Visual Studio checks MAUI XAML bindings itself). |
-| `Editor/DesignerEditorFactory.cs`, `Editor/DesignerPane.cs` | The document tab: buffer sync, Visual Studio toolbox and Properties window. The pane handles Edit.Undo, Redo, Cut, Copy, Paste, Delete and Select All (`IOleCommandTarget`; Visual Studio's key bindings turn Ctrl+Z and the others into these before the designer window sees the keys) as `host.command`s, unless a designer text box has the focus. Designer errors go to the status bar and the General output pane. |
+| `Editor/DesignerEditorFactory.cs`, `Editor/DesignerPane.cs` | The document tab: buffer sync, Visual Studio toolbox and Properties window. The pane handles Edit.Undo, Redo, Cut, Copy, Paste, Delete and Select All (`IOleCommandTarget`; Visual Studio's key bindings turn Ctrl+Z and the others into these while a Visual Studio window has the keyboard) as `host.command`s, unless a designer text box has the focus. Keys typed into the designer window go to the designer process instead; those it does not handle come back as `designer.unhandledKey`, and the pane runs the command Visual Studio binds them to (`IdeKeyBindings`), Save saving this document. Designer errors go to the status bar and the General output pane. |
 | `Editor/DesignerToolboxPayload.cs` | Toolbox items carry the control type in the `MauiDesigner.ControlType` format and as `MauiDesigner.ControlType:<type>` Unicode text, which WinUI can read from Visual Studio's OLE drag when it cannot read the custom format (`ToolboxDragPayload` in `MauiDesigner.Host`). Double-clicking an item sends `insertControl`. The toolbox groups exist only while a designer tab is active, so the XAML text editor never offers their text. |
 | `Editor/DesignerControl.cs` | Starts the designer (or its project-specific host, showing the steps of its first build), named-pipe transport, toolbar, close handshake. Its status covers the tab with the native window hidden, which would otherwise be drawn over it. |
 | `Editor/NativeDesignerHost.cs` | Embeds the designer's window (`SetParent`) and forwards the shortcuts Visual Studio does not bind. |
@@ -115,6 +116,11 @@ in Visual Studio:
 - Edit.Undo and the other Edit commands reaching the pane's `IOleCommandTarget` (and nothing
   running twice through `NativeDesignerHost`'s shortcuts). If the designer process has the
   keyboard focus, keys go to it directly and its own accelerators apply;
+- `designer.unhandledKey`: that `IVsFilterKeys2.TranslateAcceleratorEx` finds the command of a
+  key the designer passes on (it reads the modifiers from the keyboard state, which
+  `IdeKeyBindings` sets for the call), that Ctrl+S saves the XAML document and that
+  `PostExecCommand` runs the others (Ctrl+Shift+S, Ctrl+Shift+B, F5, Ctrl+F4) in the right
+  context;
 - the first-open progress overlay (that hiding the `HwndHost` keeps its window, and the
   designer appears once attached);
 - the `.vsct` (it is compiled only on Windows), *Open in MAUI Designer*, its UI context and the

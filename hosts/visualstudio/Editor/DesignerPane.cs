@@ -106,7 +106,11 @@ namespace MauiDesigner.VisualStudio
             _session = new DesignerSession(
                 _control.PostMessage,
                 "visual-studio",
-                new[] { HostFeatures.RequestBuild, HostFeatures.RevealSymbol, HostFeatures.Diagnostics });
+                new[]
+                {
+                    HostFeatures.RequestBuild, HostFeatures.RevealSymbol, HostFeatures.Diagnostics,
+                    HostFeatures.UnhandledKeys
+                });
 
             _control.MessageReceived += (_, json) => _session.HandleMessage(json);
             _session.DocumentChanged += OnDesignerEdited;
@@ -118,6 +122,7 @@ namespace MauiDesigner.VisualStudio
             _session.BuildRequested += OnBuildRequested;
             _session.SymbolRevealRequested += OnSymbolRevealRequested;
             _session.DiagnosticsChanged += OnDiagnosticsChanged;
+            _session.UnhandledKey += OnUnhandledKey;
             // Every designer.error, a failed command or XAML the designer cannot load: the
             // output pane keeps it, the status bar shows it where the user is looking.
             _session.ErrorReported += (_, message) => ReportError(message);
@@ -684,6 +689,39 @@ namespace MauiDesigner.VisualStudio
                     ShowInStatusBar($"{SymbolNavigation.Describe(symbol)} was not found in the solution's C# source.");
                 }
             }).FileAndForget("vs/mauidesigner/revealsymbol");
+        }
+
+        /// <summary>
+        /// A key typed into the designer that it did not handle, such as Ctrl+S or F5: runs the
+        /// command Visual Studio binds it to, as if the key had reached Visual Studio.
+        /// </summary>
+        private void OnUnhandledKey(object sender, DesignerKeyStroke keyStroke)
+        {
+            _joinableTaskFactory.RunAsync(async () =>
+            {
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+                if (Volatile.Read(ref _disposed) != 0 ||
+                    GetService(typeof(SVsFilterKeys)) is not IVsFilterKeys2 filterKeys ||
+                    !IdeKeyBindings.TryFindCommand(filterKeys, _control.HostWindow, keyStroke, out Guid group, out uint id))
+                {
+                    return;
+                }
+
+                // Save (Ctrl+S) saves "the selected items", which follow the window Visual Studio
+                // activated last; while the designer has the keyboard that need not be this tab.
+                if (group == VSConstants.GUID_VSStandardCommandSet97 &&
+                    id == (uint)VSConstants.VSStd97CmdID.SaveProjectItem)
+                {
+                    new RunningDocumentTable(this).SaveFileIfDirty(_documentMoniker);
+                    return;
+                }
+
+                if (GetService(typeof(SVsUIShell)) is IVsUIShell shell)
+                {
+                    object? input = null;
+                    ErrorHandler.ThrowOnFailure(shell.PostExecCommand(ref group, id, 0, ref input));
+                }
+            }).FileAndForget("vs/mauidesigner/unhandledkey");
         }
 
         /// <summary>The user changed Tools &gt; Options &gt; MAUI Designer, on the main thread.</summary>
