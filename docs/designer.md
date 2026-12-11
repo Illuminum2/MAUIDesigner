@@ -537,6 +537,12 @@ relaunched designer is started by `open`, so it has neither environment variable
     does not need this: its build copies the dylibs to `Contents/MonoBundle` and links them.
     The Windows project host loads the packages from the NuGet cache, so it uses the load
     context as well.
+  - **Toolbox contents.** The Library and an IDE's toolbox list MAUI's controls and those of
+    the project's packages; the designer's own controls are not in the catalog.
+    CommunityToolkit.Maui, which the designer is built with, is always in the catalog so that
+    pages using it render, but its controls are listed only when the project references it
+    (the manifest's `bundledPackages`, `MauiDesigner.Host/Manifests/BundledPackages`) or when
+    there is no project.
 - **DevFlow agent (Debug only).** Standalone it listens on port 9223. A hosted designer
   starts it only when `MAUI_DESIGNER_DEVFLOW_PORT` is set, so several designers (one per
   IDE tab) no longer clash on the port.

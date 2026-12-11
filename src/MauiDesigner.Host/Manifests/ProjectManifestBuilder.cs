@@ -55,6 +55,11 @@ namespace MauiDesigner.Host.Manifests
                 return result;
             }
 
+            result.BundledPackages = snapshot.Packages
+                .Where(package => BundledPackages.Contains(package.Id))
+                .Select(package => new RuntimePackageDefinition { Id = package.Id, Version = package.Version })
+                .ToList();
+
             var framework = MetadataReferenceLocator.ForTarget(snapshot.Target);
             var references = snapshot.Packages
                 .SelectMany(package =>
@@ -208,6 +213,6 @@ namespace MauiDesigner.Host.Manifests
         internal static bool IsDesignerFrameworkPackage(string packageId) =>
             packageId.StartsWith("Microsoft.Maui.", StringComparison.OrdinalIgnoreCase) ||
             packageId.Equals("Microsoft.Maui.Controls", StringComparison.OrdinalIgnoreCase) ||
-            packageId.Equals("CommunityToolkit.Maui", StringComparison.OrdinalIgnoreCase);
+            BundledPackages.Contains(packageId);
     }
 }

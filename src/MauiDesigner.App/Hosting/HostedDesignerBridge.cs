@@ -379,6 +379,7 @@ public sealed class HostedDesignerBridge : IHostedDesignerBridge
                         Manifests = message.Manifests ?? [],
                         Assemblies = message.Assemblies ?? [],
                         Packages = message.Packages ?? [],
+                        BundledPackages = message.BundledPackages ?? [],
                         NativeLibraries = message.NativeLibraries ?? [],
                         StartupMethods = message.StartupMethods ?? [],
                         Diagnostics = message.Diagnostics ?? []

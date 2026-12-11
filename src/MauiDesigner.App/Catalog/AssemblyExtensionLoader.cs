@@ -23,6 +23,16 @@ public sealed class DesignerPackageRuntime
 
     public IReadOnlyList<string> Diagnostics => _diagnostics;
 
+    /// <summary>The project whose controls were loaded last; <c>null</c> without a project.</summary>
+    public ProjectControlManifest? Project { get; private set; }
+
+    /// <summary>Raised when <see cref="Project"/> changes, which can change <see cref="OffersInToolbox"/>.</summary>
+    public event EventHandler? ProjectChanged;
+
+    /// <summary>Whether the toolbox offers <paramref name="control"/> (<see cref="BundledPackages"/>).</summary>
+    public bool OffersInToolbox(ControlDescriptor control) =>
+        BundledPackages.OffersControlsOf(control.Id.AssemblyName, Project);
+
     public static void RunAssemblyProbeIfRequested()
     {
         string[] arguments = Environment.GetCommandLineArgs();
@@ -104,6 +114,8 @@ public sealed class DesignerPackageRuntime
 
     public IReadOnlyList<Assembly> Load(ProjectControlManifest projectControls)
     {
+        Project = projectControls;
+        ProjectChanged?.Invoke(this, EventArgs.Empty);
 #if MACCATALYST
         // Package assets are platform specific: Windows (win-x64) assemblies reference
         // WinUI and cannot load here.

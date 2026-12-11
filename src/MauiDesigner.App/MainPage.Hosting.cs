@@ -356,6 +356,7 @@ public partial class MainPage
         }
 
         DesignerToolboxItem[] items = _catalog.Controls
+            .Where(_packageRuntime.OffersInToolbox)
             .OrderBy(descriptor => ControlToolboxCategory.Order(descriptor.Category))
             .ThenBy(descriptor => descriptor.Category, StringComparer.Ordinal)
             .ThenBy(descriptor => descriptor.DisplayName, StringComparer.Ordinal)
