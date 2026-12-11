@@ -17,11 +17,20 @@
             -->
             <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
                 <HorizontalStackLayout VerticalOptions="Center" Spacing="4">
+                    <!-- A Picker opens a wheel on Mac Catalyst, so there the button opens a native menu. -->
                     <Picker
                         x:Name="DevicePicker"
                         AutomationId="canvas-device"
+                        IsVisible="{OnPlatform Default=True, MacCatalyst=False}"
                         WidthRequest="140"
                         SelectedIndexChanged="OnDeviceChanged" />
+                    <Button
+                        x:Name="DeviceMenuButton"
+                        AutomationId="canvas-device-menu"
+                        IsVisible="{OnPlatform Default=False, MacCatalyst=True}"
+                        SemanticProperties.Description="Choose the canvas size"
+                        ToolTipProperties.Text="Canvas size"
+                        Style="{StaticResource CanvasToolbarButton}" />
                     <BoxView Style="{StaticResource ToolbarSeparator}" />
                     <Button
                         AutomationId="canvas-zoom-out"

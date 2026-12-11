@@ -46,6 +46,10 @@ public partial class CanvasPane : ContentView
         DevicePicker.ItemDisplayBinding = new Binding(nameof(DevicePreset.Name));
         DevicePicker.ItemsSource = _viewport.Devices.ToList();
         DevicePicker.SelectedItem = _viewport.SelectedDevice;
+#if MACCATALYST
+        DeviceMenuButton.HandlerChanged += (_, _) => UpdateDeviceMenu();
+        UpdateDeviceMenu();
+#endif
         GridSizeStepper.Value = _viewport.GridSize;
         _materializer.AttachCanvas(TransformHost, InteractionOverlay, SelectionHandleLayer);
         UpdateViewportVisuals();
@@ -291,9 +295,25 @@ public partial class CanvasPane : ContentView
         if (DevicePicker.SelectedItem is DevicePreset device)
         {
             _viewport.SelectDevice(device);
+#if MACCATALYST
+            UpdateDeviceMenu();
+#endif
             ZoomToFit();
         }
     }
+
+#if MACCATALYST
+    private void UpdateDeviceMenu()
+    {
+        IReadOnlyList<DevicePreset> devices = _viewport.Devices;
+        DeviceMenuButton.Text = $"{_viewport.SelectedDevice.Name}  ▾";
+        MacPopUpMenu.Attach(
+            DeviceMenuButton,
+            devices.Select(device => device.Name).ToList(),
+            devices.ToList().IndexOf(_viewport.SelectedDevice),
+            index => DevicePicker.SelectedItem = devices[index]);
+    }
+#endif
 
     private void OnGridSizeChanged(object? sender, ValueChangedEventArgs e)
     {
