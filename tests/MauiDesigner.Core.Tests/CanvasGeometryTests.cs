@@ -242,19 +242,22 @@ public sealed class CanvasGeometryTests
         static double Snap(double value) => CanvasGeometry.Snap(value, 8, snapToGrid: true);
         double DesignDelta(double window) => CanvasGeometry.PanToDesignDelta(window, PanTranslationSpace.Window, 1, zoom);
 
-        Assert.Equal(new SizeD(208, 72), CanvasGeometry.Resize(new SizeD(160, 48), DesignDelta(51 * zoom), DesignDelta(21 * zoom), Snap));
+        var start = new RectD(96, 96, 160, 48);
+        const ResizeEdges corner = ResizeEdges.Right | ResizeEdges.Bottom;
+
+        Assert.Equal(new RectD(96, 96, 208, 72), CanvasGeometry.Resize(start, corner, DesignDelta(51 * zoom), DesignDelta(21 * zoom), Snap));
         Assert.Equal(
-            new SizeD(CanvasGeometry.MinimumElementSize, CanvasGeometry.MinimumElementSize),
-            CanvasGeometry.Resize(new SizeD(160, 48), DesignDelta(-500 * zoom), DesignDelta(-500 * zoom), Snap));
+            new RectD(96, 96, CanvasGeometry.MinimumElementSize, CanvasGeometry.MinimumElementSize),
+            CanvasGeometry.Resize(start, corner, DesignDelta(-500 * zoom), DesignDelta(-500 * zoom), Snap));
     }
 
     [Fact]
     public void Resizing_a_layout_sized_element_writes_only_the_dimensions_it_changed()
     {
         static double Snap(double value) => CanvasGeometry.Snap(value, 8, snapToGrid: true);
-        var start = new SizeD(383.6, 32.88);
+        var start = new RectD(0, 0, 383.6, 32.88);
 
-        SizeD horizontal = CanvasGeometry.Resize(start, 40, 2.5, Snap);
+        RectD horizontal = CanvasGeometry.Resize(start, ResizeEdges.Right | ResizeEdges.Bottom, 40, 2.5, Snap);
 
         Assert.Equal(424, CanvasGeometry.ResizedRequest(start.Width, horizontal.Width, Snap));
         Assert.Null(CanvasGeometry.ResizedRequest(start.Height, horizontal.Height, Snap));
@@ -303,7 +306,7 @@ public sealed class CanvasGeometryTests
         PointD topLeft = transform.DesignToViewport(new PointD(96, 96));
         var element = new RectD(topLeft.X, topLeft.Y, 160 * zoom, 48 * zoom);
 
-        RectD resize = CanvasGeometry.ResizeHandle(element);
+        RectD resize = CanvasGeometry.ResizeHandle(element, ResizeEdges.Right | ResizeEdges.Bottom);
         PointD move = CanvasGeometry.MoveHandleOrigin(element);
 
         Assert.Equal(CanvasGeometry.ResizeHandleSize, resize.Width);

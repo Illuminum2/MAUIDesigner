@@ -26,13 +26,35 @@ public sealed partial class CanvasViewportView : Grid
 
     public event EventHandler<CanvasToolboxDropFailedEventArgs>? ToolboxDropFailed;
 
+    /// <summary>Raised when the pointer moves onto another element, or off all of them.</summary>
+    public event EventHandler<CanvasHoverEventArgs>? HoverChanged;
+
+    private const string ChromeIdPrefix = "chrome-";
+    private string? _hoveredElementId;
+
     // Element chrome ("chrome-<id>") and the selection handles ("move-<id>", "resize-<id>")
     // handle their own pointer input; the canvas's marquee and pan leave them alone.
     private static bool IsDesignerChromeId(string? automationId) =>
         automationId is not null &&
-        (automationId.StartsWith("chrome-", StringComparison.Ordinal) ||
+        (automationId.StartsWith(ChromeIdPrefix, StringComparison.Ordinal) ||
          automationId.StartsWith("move-", StringComparison.Ordinal) ||
          automationId.StartsWith("resize-", StringComparison.Ordinal));
+
+    private static bool IsElementChromeId(string? automationId) =>
+        automationId?.StartsWith(ChromeIdPrefix, StringComparison.Ordinal) == true;
+
+    // chromeId: the automation id of the element chrome under the pointer, if any.
+    private void RaiseHover(string? chromeId)
+    {
+        string? elementId = chromeId?[ChromeIdPrefix.Length..];
+        if (elementId == _hoveredElementId)
+        {
+            return;
+        }
+
+        _hoveredElementId = elementId;
+        HoverChanged?.Invoke(this, new CanvasHoverEventArgs(elementId));
+    }
 
     protected override void OnHandlerChanged()
     {
@@ -54,6 +76,7 @@ public sealed partial class CanvasViewportView : Grid
             AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerReleased));
             AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerCaptureLostEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerCaptureLost));
             AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerWheelChanged));
+            AddRoutedHandler(Microsoft.UI.Xaml.UIElement.PointerExitedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerExited));
             platformView.AllowDrop = true;
             platformView.DragOver += OnDragOver;
             platformView.Drop += OnDrop;
@@ -112,6 +135,10 @@ public sealed partial class CanvasViewportView : Grid
                     this,
                     CreateMarqueeEventArgs(GestureStatus.Running, e));
                 e.Handled = true;
+            }
+            else
+            {
+                RaiseHover(FindElementChromeId(e.OriginalSource));
             }
 
             return;
@@ -174,6 +201,11 @@ public sealed partial class CanvasViewportView : Grid
                     _marqueeAdditive));
         }
     }
+
+    private void OnPointerExited(
+        object sender,
+        Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+        RaiseHover(null);
 
     private void OnPointerWheelChanged(
         object sender,
@@ -307,6 +339,24 @@ public sealed partial class CanvasViewportView : Grid
         return false;
     }
 
+    private string? FindElementChromeId(object? source)
+    {
+        for (Microsoft.UI.Xaml.DependencyObject? current =
+                 source as Microsoft.UI.Xaml.DependencyObject;
+             current is not null && current != _platformView;
+             current = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(current))
+        {
+            if (current is Microsoft.UI.Xaml.FrameworkElement element &&
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(element) is var id &&
+                IsElementChromeId(id))
+            {
+                return id;
+            }
+        }
+
+        return null;
+    }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern short GetKeyState(int virtualKey);
 #endif
@@ -330,6 +380,9 @@ public sealed record CanvasToolboxDropEventArgs(
     double Y);
 
 public sealed record CanvasToolboxDropFailedEventArgs(string Message);
+
+/// <param name="ElementId">The element under the pointer, or null.</param>
+public sealed record CanvasHoverEventArgs(string? ElementId);
 
 public sealed record CanvasMarqueeEventArgs(
     GestureStatus StatusType,

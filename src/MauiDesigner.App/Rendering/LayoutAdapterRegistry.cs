@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using MauiDesigner.App.Catalog;
-using MauiDesigner.App.Common;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.Core.Documents;
 using MauiDesigner.Core.Geometry;
@@ -39,26 +38,16 @@ public sealed class LayoutAdapterRegistry
             layout.Children.Add(child);
         }
 
-        public LayoutPlacement ResolveDrop(View parent, DesignerNode parentNode, PointD position) =>
-            new(Bounds: new RectD(
-                Math.Max(0, position.X),
-                Math.Max(0, position.Y),
-                160,
-                48),
-                PropertyUpdates: ClearGridPlacement());
-
-        public View? AddDropPreview(View parent, LayoutPlacement placement)
+        public LayoutPlacement ResolveDrop(View parent, DesignerNode parentNode, PointD position)
         {
-            if (parent is not AbsoluteLayout layout || placement.Bounds is not RectD bounds)
-            {
-                return null;
-            }
-
-            var preview = CreatePreview();
-            AbsoluteLayout.SetLayoutBounds(preview, new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height));
-            layout.Children.Add(preview);
-            return preview;
+            SizeD size = CanvasGeometry.DefaultElementSize(container: false);
+            return new(
+                Bounds: new RectD(Math.Max(0, position.X), Math.Max(0, position.Y), size.Width, size.Height),
+                PropertyUpdates: ClearedGridPlacement);
         }
+
+        // The canvas draws the element's landing rectangle itself.
+        public DropIndicator? DescribeDrop(View parent, LayoutPlacement placement) => null;
     }
 
     private sealed class GridLayoutAdapter : ILayoutAdapter
@@ -76,28 +65,20 @@ public sealed class LayoutAdapterRegistry
         public LayoutPlacement ResolveDrop(View parent, DesignerNode parentNode, PointD position)
         {
             var grid = (Grid)parent;
-            IReadOnlyList<double> rowHeights = ResolveTrackSizes(
-                grid.RowDefinitions.Select(definition => definition.Height).ToArray(),
-                grid.Height,
-                GetAutoTrackSizes(grid, rows: true),
-                grid.RowSpacing);
-            IReadOnlyList<double> columnWidths = ResolveTrackSizes(
-                grid.ColumnDefinitions.Select(definition => definition.Width).ToArray(),
-                grid.Width,
-                GetAutoTrackSizes(grid, rows: false),
-                grid.ColumnSpacing);
             GridCell cell = GridGeometry.LocateCell(
                 position,
                 new RectD(0, 0, Math.Max(0, grid.Width), Math.Max(0, grid.Height)),
-                rowHeights,
-                columnWidths);
+                GridTrackSizes.Rows(grid),
+                GridTrackSizes.Columns(grid),
+                grid.RowSpacing,
+                grid.ColumnSpacing);
             return new LayoutPlacement(
-                PropertyUpdates: ClearGridPlacement()
+                PropertyUpdates: ClearedGridPlacement
                     .SetItem("Grid.Row", DesignerValue.Literal(cell.Row.ToString(CultureInfo.InvariantCulture)))
                     .SetItem("Grid.Column", DesignerValue.Literal(cell.Column.ToString(CultureInfo.InvariantCulture))));
         }
 
-        public View? AddDropPreview(View parent, LayoutPlacement placement)
+        public DropIndicator? DescribeDrop(View parent, LayoutPlacement placement)
         {
             if (parent is not Grid grid ||
                 !TryReadPlacement(placement, "Grid.Row", out int row) ||
@@ -106,70 +87,15 @@ public sealed class LayoutAdapterRegistry
                 return null;
             }
 
-            Border preview = CreatePreview();
-            Grid.SetRow(preview, row);
-            Grid.SetColumn(preview, column);
-            grid.Add(preview);
-            return preview;
-        }
-
-        private static IReadOnlyList<double> ResolveTrackSizes(
-            IReadOnlyList<GridLength> definitions,
-            double available,
-            IReadOnlyDictionary<int, double> measuredAutoSizes,
-            double spacing)
-        {
-            if (definitions.Count == 0)
-            {
-                return [Math.Max(0, available)];
-            }
-
-            double fixedSize = definitions
-                .Where(length => length.IsAbsolute)
-                .Sum(length => length.Value);
-            double autoSize = definitions
-                .Select((length, index) => length.IsAuto
-                    ? measuredAutoSizes.GetValueOrDefault(index)
-                    : 0)
-                .Sum();
-            double starWeight = definitions
-                .Where(length => length.IsStar)
-                .Sum(length => Math.Max(0, length.Value));
-            double totalSpacing = Math.Max(0, definitions.Count - 1) * Math.Max(0, spacing);
-            double remaining = Math.Max(0, available - fixedSize - autoSize - totalSpacing);
-            double starUnit = starWeight <= 0
-                ? 0
-                : remaining / starWeight;
-            return definitions.Select((length, index) =>
-            {
-                double trackSize = length.IsAbsolute
-                    ? Math.Max(0, length.Value)
-                    : length.IsAuto
-                        ? measuredAutoSizes.GetValueOrDefault(index)
-                        : Math.Max(0, length.Value) * starUnit;
-                return index < definitions.Count - 1
-                    ? trackSize + Math.Max(0, spacing)
-                    : trackSize;
-            }).ToArray();
-        }
-
-        private static IReadOnlyDictionary<int, double> GetAutoTrackSizes(Grid grid, bool rows)
-        {
-            var sizes = new Dictionary<int, double>();
-            foreach (IView child in grid.Children)
-            {
-                int span = rows ? Grid.GetRowSpan((BindableObject)child) : Grid.GetColumnSpan((BindableObject)child);
-                if (span != 1)
-                {
-                    continue;
-                }
-
-                int index = rows ? Grid.GetRow((BindableObject)child) : Grid.GetColumn((BindableObject)child);
-                double size = rows ? child.Frame.Height : child.Frame.Width;
-                sizes[index] = Math.Max(sizes.GetValueOrDefault(index), Math.Max(0, size));
-            }
-
-            return sizes;
+            return new DropIndicator(
+                GridGeometry.CellBounds(
+                    new RectD(0, 0, grid.Width, grid.Height),
+                    GridTrackSizes.Rows(grid),
+                    GridTrackSizes.Columns(grid),
+                    grid.RowSpacing,
+                    grid.ColumnSpacing,
+                    new GridCell(row, column)),
+                InsertionLine: null);
         }
     }
 
@@ -200,27 +126,24 @@ public sealed class LayoutAdapterRegistry
                 }
             }
 
-            return new LayoutPlacement(index, PropertyUpdates: ClearGridPlacement());
+            return new LayoutPlacement(index, PropertyUpdates: ClearedGridPlacement);
         }
 
-        public View? AddDropPreview(View parent, LayoutPlacement placement)
+        public DropIndicator? DescribeDrop(View parent, LayoutPlacement placement)
         {
-            if (parent is not Layout layout)
-            {
-                return null;
-            }
-
-            var indicator = new BoxView
-            {
-                InputTransparent = true,
-                Color = DesignerPalette.Get("DropTarget"),
-                HeightRequest = parent is HorizontalStackLayout ? -1 : 3,
-                WidthRequest = parent is HorizontalStackLayout ? 3 : -1
-            };
+            var layout = (Layout)parent;
             int index = Math.Clamp(placement.DestinationIndex, 0, layout.Children.Count);
-            layout.Children.Insert(index, indicator);
-            return indicator;
+            return new DropIndicator(
+                Cell: null,
+                StackGeometry.InsertionLine(
+                    new RectD(0, 0, parent.Width, parent.Height),
+                    index > 0 ? FrameOf(layout.Children[index - 1]) : null,
+                    index < layout.Children.Count ? FrameOf(layout.Children[index]) : null,
+                    horizontal: parent is HorizontalStackLayout));
         }
+
+        private static RectD FrameOf(IView child) =>
+            new(child.Frame.X, child.Frame.Y, child.Frame.Width, child.Frame.Height);
     }
 
     private sealed class GenericLayoutAdapter : ILayoutAdapter
@@ -232,12 +155,9 @@ public sealed class LayoutAdapterRegistry
             ((Layout)parent).Children.Add(child);
 
         public LayoutPlacement ResolveDrop(View parent, DesignerNode parentNode, PointD position) =>
-            new(PropertyUpdates: ClearGridPlacement());
+            new(PropertyUpdates: ClearedGridPlacement);
 
-        public View? AddDropPreview(View parent, LayoutPlacement placement)
-        {
-            return null;
-        }
+        public DropIndicator? DescribeDrop(View parent, LayoutPlacement placement) => null;
     }
 
     private sealed class ContentLayoutAdapter : ILayoutAdapter
@@ -254,25 +174,13 @@ public sealed class LayoutAdapterRegistry
         }
 
         public LayoutPlacement ResolveDrop(View parent, DesignerNode parentNode, PointD position) =>
-            new(PropertyUpdates: ClearGridPlacement());
+            new(PropertyUpdates: ClearedGridPlacement);
 
-        public View? AddDropPreview(View parent, LayoutPlacement placement)
-        {
-            return null;
-        }
+        public DropIndicator? DescribeDrop(View parent, LayoutPlacement placement) => null;
     }
 
-    private static Border CreatePreview() =>
-        new()
-        {
-            InputTransparent = true,
-            BackgroundColor = DesignerPalette.Get("DropTargetFill"),
-            Stroke = DesignerPalette.Get("DropTarget"),
-            StrokeThickness = 2,
-            ZIndex = int.MaxValue
-        };
-
-    private static ImmutableDictionary<string, DesignerValue?> ClearGridPlacement() =>
+    // Immutable, so one instance serves every drop.
+    private static readonly ImmutableDictionary<string, DesignerValue?> ClearedGridPlacement =
         ImmutableDictionary<string, DesignerValue?>.Empty
             .Add("Grid.Row", null)
             .Add("Grid.Column", null)

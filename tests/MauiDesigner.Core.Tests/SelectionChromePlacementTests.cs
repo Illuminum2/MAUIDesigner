@@ -11,6 +11,7 @@ public sealed class SelectionChromePlacementTests
     // An 800 × 600 canvas with the page's top-left corner at (40, 30), where the rulers end.
     private static readonly RectD Area = CanvasGeometry.SelectionChromeArea(800, 600, new PointD(40, 30), rulers: true);
     private static readonly SizeD Handle = new(90, CanvasGeometry.MoveHandleHeight);
+    private const ResizeEdges Corner = ResizeEdges.Right | ResizeEdges.Bottom;
 
     [Fact]
     public void The_chrome_area_starts_where_the_rulers_end()
@@ -106,7 +107,7 @@ public sealed class SelectionChromePlacementTests
     {
         var element = new RectD(200, 200, 160, 48);
 
-        Assert.Equal(CanvasGeometry.ResizeHandle(element), CanvasGeometry.PlaceResizeHandle(element, Area));
+        Assert.Equal(CanvasGeometry.ResizeHandle(element, Corner), CanvasGeometry.PlaceResizeHandle(element, Corner, Area));
     }
 
     [Fact]
@@ -114,7 +115,7 @@ public sealed class SelectionChromePlacementTests
     {
         var element = new RectD(600, 500, 400, 300);
 
-        RectD handle = CanvasGeometry.PlaceResizeHandle(element, Area);
+        RectD handle = CanvasGeometry.PlaceResizeHandle(element, Corner, Area);
 
         Assert.Equal(Area.Right - CanvasGeometry.ResizeHandleSize, handle.X);
         Assert.Equal(Area.Bottom - CanvasGeometry.ResizeHandleSize, handle.Y);
