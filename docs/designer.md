@@ -200,7 +200,7 @@ Right-clicking an element, on the canvas or in the hierarchy, opens one shared m
 
 On macOS the same commands are in the menu bar under **Arrange** (Bring to Front, Bring Forward, Send Backward, Send to Back, Wrap In, Unwrap, and the row and column commands), between Design and View. A command is greyed out when it doesn't apply to the selection.
 
-The hierarchy rows and the selection path name each element by its type and `x:Name`. They are redrawn after every document change, including edits applied to the live controls in place (which do not re-render the canvas), so a renamed element shows its new name at once.
+The hierarchy rows and the selection path name each element by its type and `x:Name`. They follow every document change, including edits applied to the live controls in place (which do not re-render the canvas), so a renamed element shows its new name at once. While the same elements are listed in the same order, the hierarchy redraws only the rows that look different and restyles the selected ones; it rebuilds the list when elements are added, removed, moved or collapsed.
 
 Wrapping hands the element's place in its parent to the new container: its Grid cell, its AbsoluteLayout bounds, or the content slot it filled. Unwrapping a single child hands that place back. Deleting a row or column also deletes the elements that lie only in it, as Scene Builder does, and any of these can be undone.
 
@@ -261,9 +261,19 @@ and an edit that picks the default still writes it. Clearing a text field also r
 attribute. The IDE hosts get the same information (`isSet`, `defaultValue`, `category` is the
 group, [`PROTOCOL.md`](PROTOCOL.md)).
 
+Selecting is immediate: the canvas draws the selection outline in the same pass as the click,
+and the panes follow before the next frame. The inspector keeps the rows of the last 16
+property lists it showed (a list is the control type, the properties it shows for that element
+and the filter), so selecting another element with the same list only updates the values that
+differ; text fields take the new value in place. A list shown for the first time builds the
+rows of the first screen at once and the rest in the following turns. A colour's picker is
+built when its swatch first opens it, and the Bindings section only while it is open. The busy
+overlay appears only for long operations, such as loading project controls or a preview, and
+only once they have run for 250 ms.
+
 | Code | Role |
 |---|---|
-| `MainPage.xaml(.cs)` | The shell: places the panes and keeps them in step with the document and selection (render batching, busy overlay). It also runs the toolbar commands and resizes the sidebars. |
+| `MainPage.xaml(.cs)` | The shell: places the panes and keeps them in step with the document and selection (render batching, the busy overlay for long operations, snapshots to the IDE host coalesced per main-thread turn). It also runs the toolbar commands and resizes the sidebars. |
 | `MainPage.Hosting.cs` | The IDE side ([`PROTOCOL.md`](PROTOCOL.md)): document load and close, host commands, the toolbox, hierarchy and selection snapshots, and source navigation |
 | `MainPage.Keyboard.cs` | Shortcuts: WinUI accelerators on Windows, the menu responder on macOS |
 | `MainPage.File.cs` | Standalone mode: open, save, the edited marker, changes on disk, the file's project ([Standalone mode](#standalone-mode)) |
