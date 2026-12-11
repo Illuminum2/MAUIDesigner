@@ -214,6 +214,7 @@ namespace MauiDesigner.VisualStudio
 
             s_toolboxOwner = new WeakReference<DesignerPane>(this);
             var iconHandles = new Dictionary<string, IntPtr>(StringComparer.Ordinal);
+            var addedTabNames = new List<string>();
             try
             {
                 foreach (IGrouping<string, DesignerToolboxItem> category in items
@@ -224,6 +225,7 @@ namespace MauiDesigner.VisualStudio
                     string tabName = DesignerToolboxCategories.TabName(category.Key);
                     ErrorHandler.ThrowOnFailure(toolbox.AddTab(tabName));
                     ToolboxTabNames.Add(tabName);
+                    addedTabNames.Add(tabName);
                     IntPtr icon = CreateToolboxIcon(category.Key);
                     iconHandles.Add(category.Key, icon);
 
@@ -258,6 +260,8 @@ namespace MauiDesigner.VisualStudio
                 }
             }
 
+            MoveToolboxTabsToTop(toolbox, addedTabNames);
+
             if (!_toolWindowsShown)
             {
                 ShowToolWindow(
@@ -285,6 +289,46 @@ namespace MauiDesigner.VisualStudio
             _toolboxDataObjects.Clear();
             _populatedToolboxItems = null;
             s_toolboxOwner = null;
+        }
+
+        /// <summary>
+        /// Moves the designer's tabs, in their order, above the toolbox's other tabs. New tabs are
+        /// added last, below Visual Studio's .NET MAUI tabs, which offer nothing usable in a designer
+        /// tab and push the designer's tabs out of view. Only the designer's own tabs move; they
+        /// are removed with the designer tab. A failure leaves them last and is only reported.
+        /// </summary>
+        private void MoveToolboxTabsToTop(IVsToolbox toolbox, IReadOnlyList<string> tabNames)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (tabNames.Count == 0 ||
+                toolbox is not IVsToolbox3 tabIds ||
+                toolbox is not IVsToolbox6 tabOrder)
+            {
+                return;
+            }
+
+            try
+            {
+                var firstTabId = new string[1];
+                if (tabOrder.EnumTabIDs().Next(1, firstTabId, out uint fetched) != VSConstants.S_OK ||
+                    fetched != 1)
+                {
+                    return;
+                }
+
+                foreach (string tabName in tabNames)
+                {
+                    ErrorHandler.ThrowOnFailure(tabIds.GetIDOfTab(tabName, out string tabId));
+                    if (!string.Equals(tabId, firstTabId[0], StringComparison.Ordinal))
+                    {
+                        tabOrder.MoveTab(tabId, firstTabId[0]);
+                    }
+                }
+            }
+            catch (COMException exception)
+            {
+                WriteToOutput($"The MAUI Designer toolbox groups could not be moved to the top: {exception.Message}");
+            }
         }
 
         private bool OwnsToolbox =>
