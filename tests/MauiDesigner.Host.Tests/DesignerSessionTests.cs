@@ -73,6 +73,20 @@ namespace MauiDesigner.Host.Tests
         }
 
         [Fact]
+        public void Keys_the_designer_left_are_raised_for_the_ide()
+        {
+            var session = CreateSession();
+            var keys = new List<DesignerKeyStroke>();
+            session.UnhandledKey += (_, key) => keys.Add(key);
+
+            session.HandleMessage("""{"type":"designer.unhandledKey","keyStroke":{"virtualKey":83,"control":true,"shift":true,"alt":false}}""");
+            session.HandleMessage(FromDesigner(MessageTypes.DesignerUnhandledKey));
+
+            DesignerKeyStroke key = Assert.Single(keys);
+            Assert.Equal((0x53, true, true, false), (key.VirtualKey, key.Control, key.Shift, key.Alt));
+        }
+
+        [Fact]
         public void Opening_a_document_before_the_designer_is_ready_replays_it()
         {
             var session = CreateSession();

@@ -34,6 +34,7 @@ object MessageTypes {
     const val REQUEST_BUILD = "designer.requestBuild"
     const val REVEAL_SYMBOL = "designer.revealSymbol"
     const val DIAGNOSTICS = "designer.diagnostics"
+    const val UNHANDLED_KEY = "designer.unhandledKey"
 }
 
 /** The optional designer requests a host lists in `host.ready`'s `features` (PROTOCOL.md section 8). */
@@ -46,6 +47,9 @@ object HostFeatures {
 
     /** The host wants the document's binding problems as `designer.diagnostics`. */
     const val DIAGNOSTICS = "diagnostics"
+
+    /** The host runs its own action for the keys the designer leaves (`designer.unhandledKey`). */
+    const val UNHANDLED_KEYS = "unhandledKeys"
 }
 
 sealed interface Message {
@@ -167,6 +171,14 @@ data class RevealSymbol(val projectFile: String?, val symbol: Symbol) : Message 
 /** Every binding problem of the document; an empty list clears them. */
 data class Diagnostics(val items: List<BindingDiagnostic>) : Message {
     override val type get() = MessageTypes.DIAGNOSTICS
+}
+
+/**
+ * A key typed into the embedded designer that it did not handle, such as Ctrl+S: keys typed there
+ * go to the designer process, never through the IDE's keymap. [virtualKey] is a Windows virtual-key code.
+ */
+data class UnhandledKey(val virtualKey: Int, val control: Boolean, val shift: Boolean, val alt: Boolean) : Message {
+    override val type get() = MessageTypes.UNHANDLED_KEY
 }
 
 /** A well-formed message whose `type` this host does not know; callers ignore it. */
@@ -292,6 +304,12 @@ object Protocol {
             is Diagnostics -> o.add("bindingDiagnostics", JsonArray().apply {
                 message.items.forEach { add(encodeBindingDiagnostic(it)) }
             })
+            is UnhandledKey -> o.add("keyStroke", JsonObject().apply {
+                addProperty("virtualKey", message.virtualKey)
+                addProperty("control", message.control)
+                addProperty("shift", message.shift)
+                addProperty("alt", message.alt)
+            })
             is UnknownMessage -> Unit
         }
         return gson.toJson(o)
@@ -366,6 +384,14 @@ object Protocol {
             if (symbol == null) UnknownMessage(type) else RevealSymbol(o.str("projectFile"), decodeSymbol(symbol))
         }
         MessageTypes.DIAGNOSTICS -> Diagnostics(o.objects("bindingDiagnostics").map(::decodeBindingDiagnostic))
+        MessageTypes.UNHANDLED_KEY -> {
+            val key = o.get("keyStroke") as? JsonObject
+            if (key == null) {
+                UnknownMessage(type)
+            } else {
+                UnhandledKey(key.int("virtualKey"), key.bool("control"), key.bool("shift"), key.bool("alt"))
+            }
+        }
         else -> UnknownMessage(type)
     }
 

@@ -62,8 +62,9 @@ public static class MauiProgram
 		{
 			var catalog = new ReflectionControlCatalog(services);
 			catalog.RegisterAssembly(typeof(View).Assembly);
+			// Resolves Toolkit pages of any project; the toolbox offers the Toolkit's controls
+			// only to projects that reference it (DesignerPackageRuntime.OffersInToolbox).
 			catalog.RegisterAssembly(typeof(CommunityToolkit.Maui.Views.DrawingView).Assembly);
-			catalog.RegisterAssembly(typeof(App).Assembly);
 			foreach (System.Reflection.Assembly assembly in packageRuntime.Assemblies)
 			{
 				catalog.RegisterAssembly(assembly);

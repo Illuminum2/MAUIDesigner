@@ -14,6 +14,7 @@ namespace MauiDesigner.App.Panes;
 public partial class LibraryPane : ContentView
 {
     private readonly IControlCatalog _catalog;
+    private readonly DesignerPackageRuntime _packageRuntime;
     private readonly DesignerWorkspace _workspace;
     private readonly ControlMaterializer _materializer;
     private readonly DesignerStatus _status;
@@ -21,16 +22,19 @@ public partial class LibraryPane : ContentView
 
     public LibraryPane(
         IControlCatalog catalog,
+        DesignerPackageRuntime packageRuntime,
         DesignerWorkspace workspace,
         ControlMaterializer materializer,
         DesignerStatus status)
     {
         InitializeComponent();
         _catalog = catalog;
+        _packageRuntime = packageRuntime;
         _workspace = workspace;
         _materializer = materializer;
         _status = status;
         _catalog.Changed += (_, _) => MainThread.BeginInvokeOnMainThread(Rebuild);
+        _packageRuntime.ProjectChanged += (_, _) => MainThread.BeginInvokeOnMainThread(Rebuild);
         Rebuild();
     }
 
@@ -40,7 +44,7 @@ public partial class LibraryPane : ContentView
     {
         string search = Search.Text?.Trim() ?? string.Empty;
         bool searching = search.Length > 0;
-        IEnumerable<ControlDescriptor> matches = _catalog.Controls;
+        IEnumerable<ControlDescriptor> matches = _catalog.Controls.Where(_packageRuntime.OffersInToolbox);
         if (searching)
         {
             matches = matches.Where(descriptor =>

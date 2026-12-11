@@ -45,6 +45,8 @@ namespace MauiDesigner.VisualStudio
         private static readonly HashSet<string> ToolboxTabNames =
             new HashSet<string>(StringComparer.Ordinal);
         private static WeakReference<DesignerPane>? s_toolboxOwner;
+        // The open designer tabs, whose captions depend on each other (UI thread only).
+        private static readonly List<DesignerPane> s_openPanes = new List<DesignerPane>();
         private readonly IVsTextLines _textLines;
         private readonly string _documentMoniker;
         private readonly IVsHierarchy _hierarchy;
@@ -106,7 +108,11 @@ namespace MauiDesigner.VisualStudio
             _session = new DesignerSession(
                 _control.PostMessage,
                 "visual-studio",
-                new[] { HostFeatures.RequestBuild, HostFeatures.RevealSymbol, HostFeatures.Diagnostics });
+                new[]
+                {
+                    HostFeatures.RequestBuild, HostFeatures.RevealSymbol, HostFeatures.Diagnostics,
+                    HostFeatures.UnhandledKeys
+                });
 
             _control.MessageReceived += (_, json) => _session.HandleMessage(json);
             _session.DocumentChanged += OnDesignerEdited;
@@ -118,6 +124,7 @@ namespace MauiDesigner.VisualStudio
             _session.BuildRequested += OnBuildRequested;
             _session.SymbolRevealRequested += OnSymbolRevealRequested;
             _session.DiagnosticsChanged += OnDiagnosticsChanged;
+            _session.UnhandledKey += OnUnhandledKey;
             // Every designer.error, a failed command or XAML the designer cannot load: the
             // output pane keeps it, the status bar shows it where the user is looking.
             _session.ErrorReported += (_, message) => ReportError(message);
@@ -142,6 +149,8 @@ namespace MauiDesigner.VisualStudio
                     _hierarchy,
                     _documentMoniker);
                 _projectFile = projectFile;
+                s_openPanes.Add(this);
+                UpdateEditorCaptions();
                 var projectInfo = ProjectManifestProvider.ProjectInfo(_hierarchy, projectFile);
                 await TaskScheduler.Default;
                 _projectControls = ProjectManifestProvider.ForProject(projectFile);
@@ -214,6 +223,7 @@ namespace MauiDesigner.VisualStudio
 
             s_toolboxOwner = new WeakReference<DesignerPane>(this);
             var iconHandles = new Dictionary<string, IntPtr>(StringComparer.Ordinal);
+            var addedTabNames = new List<string>();
             try
             {
                 foreach (IGrouping<string, DesignerToolboxItem> category in items
@@ -224,6 +234,7 @@ namespace MauiDesigner.VisualStudio
                     string tabName = DesignerToolboxCategories.TabName(category.Key);
                     ErrorHandler.ThrowOnFailure(toolbox.AddTab(tabName));
                     ToolboxTabNames.Add(tabName);
+                    addedTabNames.Add(tabName);
                     IntPtr icon = CreateToolboxIcon(category.Key);
                     iconHandles.Add(category.Key, icon);
 
@@ -258,6 +269,8 @@ namespace MauiDesigner.VisualStudio
                 }
             }
 
+            MoveToolboxTabsToTop(toolbox, addedTabNames);
+
             if (!_toolWindowsShown)
             {
                 ShowToolWindow(
@@ -285,6 +298,46 @@ namespace MauiDesigner.VisualStudio
             _toolboxDataObjects.Clear();
             _populatedToolboxItems = null;
             s_toolboxOwner = null;
+        }
+
+        /// <summary>
+        /// Moves the designer's tabs, in their order, above the toolbox's other tabs. New tabs are
+        /// added last, below Visual Studio's .NET MAUI tabs, which offer nothing usable in a designer
+        /// tab and push the designer's tabs out of view. Only the designer's own tabs move; they
+        /// are removed with the designer tab. A failure leaves them last and is only reported.
+        /// </summary>
+        private void MoveToolboxTabsToTop(IVsToolbox toolbox, IReadOnlyList<string> tabNames)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (tabNames.Count == 0 ||
+                toolbox is not IVsToolbox3 tabIds ||
+                toolbox is not IVsToolbox6 tabOrder)
+            {
+                return;
+            }
+
+            try
+            {
+                var firstTabId = new string[1];
+                if (tabOrder.EnumTabIDs().Next(1, firstTabId, out uint fetched) != VSConstants.S_OK ||
+                    fetched != 1)
+                {
+                    return;
+                }
+
+                foreach (string tabName in tabNames)
+                {
+                    ErrorHandler.ThrowOnFailure(tabIds.GetIDOfTab(tabName, out string tabId));
+                    if (!string.Equals(tabId, firstTabId[0], StringComparison.Ordinal))
+                    {
+                        tabOrder.MoveTab(tabId, firstTabId[0]);
+                    }
+                }
+            }
+            catch (COMException exception)
+            {
+                WriteToOutput($"The MAUI Designer toolbox groups could not be moved to the top: {exception.Message}");
+            }
         }
 
         private bool OwnsToolbox =>
@@ -382,6 +435,10 @@ namespace MauiDesigner.VisualStudio
         internal void PostWrapIn(string controlType) =>
             _control.PostMessage(DesignerProtocol.HostWrapIn(controlType));
 
+        /// <summary>Inserts a toolbox control into the selected container, or the nearest one around it.</summary>
+        internal void PostInsertControl(string controlType) =>
+            _control.PostMessage(DesignerProtocol.HostInsertControl(controlType));
+
         internal void PostHierarchyCommand(
             string command,
             string elementId,
@@ -442,7 +499,7 @@ namespace MauiDesigner.VisualStudio
                 return VSConstants.S_FALSE;
             }
 
-            _control.PostMessage(DesignerProtocol.HostInsertControl(controlType));
+            PostInsertControl(controlType);
             return VSConstants.S_OK;
         }
 
@@ -581,6 +638,27 @@ namespace MauiDesigner.VisualStudio
             ErrorHandler.ThrowOnFailure(
                 frame.SetProperty((int)__VSFPROPID.VSFPROPID_ViewHelper, this));
             _registeredFrame = frame;
+            UpdateEditorCaptions();
+        }
+
+        private (string DocumentPath, string? ProjectName) CaptionTab =>
+            (_documentMoniker, _projectFile is null ? null : Path.GetFileNameWithoutExtension(_projectFile));
+
+        /// <summary>Sets the caption of every open designer tab, see <see cref="DesignerTabCaptions"/>.</summary>
+        private static void UpdateEditorCaptions()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var tabs = s_openPanes.Select(pane => pane.CaptionTab).ToList();
+            foreach (DesignerPane pane in s_openPanes)
+            {
+                if (pane._registeredFrame is IVsWindowFrame frame &&
+                    ErrorHandler.Failed(frame.SetProperty(
+                        (int)__VSFPROPID.VSFPROPID_EditorCaption,
+                        DesignerTabCaptions.For(pane.CaptionTab, tabs))))
+                {
+                    pane.WriteToOutput($"The tab caption of {pane._documentMoniker} could not be updated.");
+                }
+            }
         }
 
         private void SubscribeToBufferChanges()
@@ -684,6 +762,39 @@ namespace MauiDesigner.VisualStudio
                     ShowInStatusBar($"{SymbolNavigation.Describe(symbol)} was not found in the solution's C# source.");
                 }
             }).FileAndForget("vs/mauidesigner/revealsymbol");
+        }
+
+        /// <summary>
+        /// A key typed into the designer that it did not handle, such as Ctrl+S or F5: runs the
+        /// command Visual Studio binds it to, as if the key had reached Visual Studio.
+        /// </summary>
+        private void OnUnhandledKey(object sender, DesignerKeyStroke keyStroke)
+        {
+            _joinableTaskFactory.RunAsync(async () =>
+            {
+                await _joinableTaskFactory.SwitchToMainThreadAsync();
+                if (Volatile.Read(ref _disposed) != 0 ||
+                    GetService(typeof(SVsFilterKeys)) is not IVsFilterKeys2 filterKeys ||
+                    !IdeKeyBindings.TryFindCommand(filterKeys, _control.HostWindow, keyStroke, out Guid group, out uint id))
+                {
+                    return;
+                }
+
+                // Save (Ctrl+S) saves "the selected items", which follow the window Visual Studio
+                // activated last; while the designer has the keyboard that need not be this tab.
+                if (group == VSConstants.GUID_VSStandardCommandSet97 &&
+                    id == (uint)VSConstants.VSStd97CmdID.SaveProjectItem)
+                {
+                    new RunningDocumentTable(this).SaveFileIfDirty(_documentMoniker);
+                    return;
+                }
+
+                if (GetService(typeof(SVsUIShell)) is IVsUIShell shell)
+                {
+                    object? input = null;
+                    ErrorHandler.ThrowOnFailure(shell.PostExecCommand(ref group, id, 0, ref input));
+                }
+            }).FileAndForget("vs/mauidesigner/unhandledkey");
         }
 
         /// <summary>The user changed Tools &gt; Options &gt; MAUI Designer, on the main thread.</summary>
@@ -1049,6 +1160,8 @@ namespace MauiDesigner.VisualStudio
 
             Interlocked.Exchange(ref _closeAttemptActive, 1);
             Interlocked.Increment(ref _designerEditGeneration);
+            s_openPanes.Remove(this);
+            UpdateEditorCaptions();
 
             var cancellation = Interlocked.Exchange(ref _bufferReloadCancellation, null);
             cancellation?.Cancel();

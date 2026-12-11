@@ -36,6 +36,7 @@ public partial class MainPage : ContentPage
     private readonly IControlCatalog _catalog;
     private readonly DesignerWorkspace _workspace;
     private readonly AssemblyExtensionLoader _extensionLoader;
+    private readonly DesignerPackageRuntime _packageRuntime;
     private readonly XamlWorkspace _xamlWorkspace;
     private readonly DesignerViewportState _viewport;
     private readonly IRuntimePreviewService _runtimePreview;
@@ -63,6 +64,7 @@ public partial class MainPage : ContentPage
         IControlCatalog catalog,
         DesignerWorkspace workspace,
         AssemblyExtensionLoader extensionLoader,
+        DesignerPackageRuntime packageRuntime,
         XamlWorkspace xamlWorkspace,
         DesignerViewportState viewport,
         IRuntimePreviewService runtimePreview,
@@ -83,6 +85,7 @@ public partial class MainPage : ContentPage
         _catalog = catalog;
         _workspace = workspace;
         _extensionLoader = extensionLoader;
+        _packageRuntime = packageRuntime;
         _xamlWorkspace = xamlWorkspace;
         _viewport = viewport;
         _runtimePreview = runtimePreview;

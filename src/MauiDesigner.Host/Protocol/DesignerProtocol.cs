@@ -37,6 +37,7 @@ namespace MauiDesigner.Host.Protocol
         public const string DesignerRequestBuild = "designer.requestBuild";
         public const string DesignerRevealSymbol = "designer.revealSymbol";
         public const string DesignerDiagnostics = "designer.diagnostics";
+        public const string DesignerUnhandledKey = "designer.unhandledKey";
     }
 
     /// <summary>
@@ -54,6 +55,9 @@ namespace MauiDesigner.Host.Protocol
 
         /// <summary>The host wants the document's binding problems as <c>designer.diagnostics</c>.</summary>
         public const string Diagnostics = "diagnostics";
+
+        /// <summary>The host runs its own command for the keys the designer leaves (<c>designer.unhandledKey</c>).</summary>
+        public const string UnhandledKeys = "unhandledKeys";
     }
 
     /// <summary>The <c>host.command</c> names a designer understands (docs/PROTOCOL.md section 3).</summary>
@@ -147,6 +151,10 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("packages")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<RuntimePackageDefinition>? Packages { get; set; }
+
+        [JsonPropertyName("bundledPackages")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<RuntimePackageDefinition>? BundledPackages { get; set; }
 
         [JsonPropertyName("nativeLibraries")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -243,6 +251,59 @@ namespace MauiDesigner.Host.Protocol
         [JsonPropertyName("bindingDiagnostics")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<DesignerBindingDiagnostic>? BindingDiagnostics { get; set; }
+
+        /// <summary>In <c>designer.unhandledKey</c>: the key the designer left to the host.</summary>
+        [JsonPropertyName("keyStroke")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public DesignerKeyStroke? KeyStroke { get; set; }
+    }
+
+    /// <summary>
+    /// A key pressed in the designer while it is embedded in a Windows IDE tab. Keys typed
+    /// there go to the designer process and never through the IDE's key bindings, so the
+    /// designer hands the IDE's keys back (<c>designer.unhandledKey</c>).
+    /// </summary>
+    public sealed class DesignerKeyStroke
+    {
+        /// <summary>The Windows virtual-key code, such as 0x53 for S or 0x74 for F5.</summary>
+        [JsonPropertyName("virtualKey")]
+        public int VirtualKey { get; set; }
+
+        [JsonPropertyName("control")]
+        public bool Control { get; set; }
+
+        [JsonPropertyName("shift")]
+        public bool Shift { get; set; }
+
+        [JsonPropertyName("alt")]
+        public bool Alt { get; set; }
+
+        /// <summary>
+        /// Whether the IDE gets this key when the designer does not handle it: a chord with Ctrl
+        /// or Alt (Ctrl+S, Ctrl+Shift+B) or a function key (F5). Plain keys, which the canvas
+        /// uses or which type text, and modifier keys alone stay with the designer; so does
+        /// Alt+F4, which Windows itself turns into closing the IDE.
+        /// </summary>
+        [JsonIgnore]
+        public bool BelongsToIde
+        {
+            get
+            {
+                const int F1 = 0x70, F4 = 0x73, F24 = 0x87;
+                if (IsModifierKey(VirtualKey) || (Alt && VirtualKey == F4))
+                {
+                    return false;
+                }
+
+                return Control || Alt || (VirtualKey >= F1 && VirtualKey <= F24);
+            }
+        }
+
+        // Shift, Ctrl and Alt, their left and right keys, and the Windows keys.
+        private static bool IsModifierKey(int virtualKey) =>
+            (virtualKey >= 0x10 && virtualKey <= 0x12) ||
+            (virtualKey >= 0xA0 && virtualKey <= 0xA5) ||
+            virtualKey == 0x5B || virtualKey == 0x5C;
     }
 
     /// <summary>
@@ -417,6 +478,7 @@ namespace MauiDesigner.Host.Protocol
                 Manifests = projectControls.Manifests,
                 Assemblies = projectControls.Assemblies,
                 Packages = projectControls.Packages,
+                BundledPackages = projectControls.BundledPackages,
                 NativeLibraries = projectControls.NativeLibraries,
                 StartupMethods = projectControls.StartupMethods,
                 Diagnostics = projectControls.Diagnostics

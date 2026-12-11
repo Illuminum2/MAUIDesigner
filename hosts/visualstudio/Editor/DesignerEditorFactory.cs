@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
 
+using MauiDesigner.Host.Protocol;
+
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.ComponentModelHost;
 using Microsoft.VisualStudio.Editor;
@@ -70,7 +72,7 @@ namespace MauiDesigner.VisualStudio
         {
             documentView = IntPtr.Zero;
             documentData = IntPtr.Zero;
-            editorCaption = " [Designer]";
+            editorCaption = DesignerTabCaptions.Plain;
             commandUiGuid = Guid.Empty;
             createDocumentWindowFlags = 0;
 

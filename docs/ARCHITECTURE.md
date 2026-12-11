@@ -75,7 +75,8 @@ offsets by selecting the innermost element there.
   the tab. Visual Studio does this with an `HwndHost`; Rider with a heavyweight AWT
   `Canvas` through JNA. Keys typed into the embedded window go to the designer process, so
   the hosts map the designer's shortcuts themselves (unless a designer text box has focus,
-  reported by `designer.focusChanged`).
+  reported by `designer.focusChanged`), and the designer hands the IDE's keys it does not
+  handle, such as Ctrl+S, back to the host (`designer.unhandledKey`).
 - **macOS.** One process cannot put its window inside another process's window, so the
   designer is a **companion window** titled `MAUI Designer — <file>` with its own
   toolbars and panels. The Rider tab shows the session status, a toolbar and *Show

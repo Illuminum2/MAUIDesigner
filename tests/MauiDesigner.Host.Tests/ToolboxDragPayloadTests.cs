@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 
 using MauiDesigner.Host.Protocol;
 
@@ -74,5 +77,84 @@ namespace MauiDesigner.Host.Tests
             Assert.Throws<ArgumentException>(() => ToolboxDragPayload.EncodeText(" "));
             Assert.Throws<ArgumentException>(() => ToolboxDragPayload.EncodeUtf8(string.Empty));
         }
+
+        [Fact]
+        public async Task A_drop_is_read_from_the_first_format_that_holds_a_control_type()
+        {
+            var read = new List<string>();
+
+            string controlType = await ToolboxDragPayload.ReadFirstAsync(
+                new[]
+                {
+                    Reader("Text", () => { read.Add("Text"); return null; }),
+                    Reader("Custom", () => { read.Add("Custom"); return Button; }),
+                    Reader("Other", () => { read.Add("Other"); return "Microsoft.Maui.Controls.Label"; })
+                },
+                new[] { "Text", "Custom", "Other" });
+
+            Assert.Equal(Button, controlType);
+            Assert.Equal(new[] { "Text", "Custom" }, read);
+        }
+
+        // WinRT reports an unreadable format with whatever exception its HRESULT maps to,
+        // not only COMException.
+        [Theory]
+        [InlineData(typeof(Exception))]
+        [InlineData(typeof(COMException))]
+        [InlineData(typeof(ArgumentException))]
+        [InlineData(typeof(InvalidDataException))]
+        public async Task A_format_that_cannot_be_read_falls_through_to_the_next(Type exceptionType)
+        {
+            string controlType = await ToolboxDragPayload.ReadFirstAsync(
+                new[]
+                {
+                    Reader("Custom", () => throw (Exception)Activator.CreateInstance(exceptionType, "not rendered")!),
+                    Reader("Text", () => Button)
+                },
+                new[] { "Custom", "Text" });
+
+            Assert.Equal(Button, controlType);
+        }
+
+        [Fact]
+        public async Task A_drop_nothing_can_be_read_from_names_each_failure_and_the_formats_offered()
+        {
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(() => ToolboxDragPayload.ReadFirstAsync(
+                new[]
+                {
+                    Reader("Text", () => null),
+                    Reader("Custom", () => throw new COMException("Das angegebene Format ist nicht enthalten\r\n", unchecked((int)0x8004006A)))
+                },
+                new[] { "Text", "Custom" }));
+
+            Assert.Equal(
+                "The dropped item could not be read (Custom: Das angegebene Format ist nicht enthalten (COMException 0x8004006A)). Formats offered: Text, Custom.",
+                exception.Message);
+        }
+
+        [Fact]
+        public async Task Other_dragged_content_is_not_a_toolbox_control()
+        {
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(() => ToolboxDragPayload.ReadFirstAsync(
+                new[] { Reader("Text", () => null) },
+                new[] { "Text" }));
+
+            Assert.Equal("The dropped item is not a Toolbox control. Formats offered: Text.", exception.Message);
+        }
+
+        [Fact]
+        public async Task Cancellation_is_not_a_read_failure()
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => ToolboxDragPayload.ReadFirstAsync(
+                new[]
+                {
+                    Reader("Text", () => throw new OperationCanceledException()),
+                    Reader("Custom", () => Button)
+                },
+                new[] { "Text", "Custom" }));
+        }
+
+        private static (string Format, Func<Task<string?>> ReadAsync) Reader(string format, Func<string?> read) =>
+            (format, () => Task.FromResult(read()));
     }
 }

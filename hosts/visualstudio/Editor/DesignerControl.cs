@@ -119,6 +119,9 @@ namespace MauiDesigner.VisualStudio
         /// <summary>A designer text box has the focus, so the designer handles edit keys itself.</summary>
         public bool TextInputFocused => _nativeHost.TextInputFocused;
 
+        /// <summary>The Visual Studio window the designer's window is embedded in.</summary>
+        public IntPtr HostWindow => _nativeHost.Handle;
+
         private void OnShortcutRequested(object? sender, string command) =>
             PostMessage(DesignerProtocol.HostCommand(command));
 

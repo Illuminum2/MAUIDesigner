@@ -118,6 +118,9 @@ class StampVsixTests(unittest.TestCase):
             identity = manifest.find(f"{{{release.VSIX_NS}}}Metadata/{{{release.VSIX_NS}}}Identity")
             self.assertEqual(identity.get("Version"), "1.4.2.99")
             self.assertEqual(identity.get("Id"), release.VSIX_ID)
+            self.assertEqual(
+                manifest.findtext(f"{{{release.VSIX_NS}}}Metadata/{{{release.VSIX_NS}}}DisplayName"),
+                "MAUI Designer 1.4.2-rc.1")
             with open(os.path.join(directory, "Properties", "AssemblyInfo.cs"), encoding="utf-8") as f:
                 assembly_info = f.read()
             self.assertIn('[assembly: AssemblyVersion("1.4.2.99")]', assembly_info)

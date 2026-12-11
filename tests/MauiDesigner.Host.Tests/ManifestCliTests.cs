@@ -49,6 +49,11 @@ namespace MauiDesigner.Host.Tests
                   "targets": {
                     "net10.0-android/maccatalyst-arm64": {},
                     "net10.0-maccatalyst/maccatalyst-arm64": {
+                      "CommunityToolkit.Maui/15.0.1": {
+                        "type": "package",
+                        "compile": { "lib/net10.0-maccatalyst26.0/CommunityToolkit.Maui.dll": {} },
+                        "runtime": { "lib/net10.0-maccatalyst26.0/CommunityToolkit.Maui.dll": {} }
+                      },
                       "Contoso.Maui.Controls/1.2.3": {
                         "type": "package",
                         "dependencies": { "Contoso.Maui.Helpers": "1.0.0", "Microsoft.Maui.Controls": "10.0.90" },
@@ -107,7 +112,7 @@ namespace MauiDesigner.Host.Tests
             Assert.Equal(0, exitCode);
             using var document = JsonDocument.Parse(output);
             Assert.Equal(
-                new[] { "target", "manifests", "assemblies", "packages", "nativeLibraries", "startupMethods", "diagnostics" },
+                new[] { "target", "manifests", "assemblies", "packages", "bundledPackages", "nativeLibraries", "startupMethods", "diagnostics" },
                 document.RootElement.EnumerateObject().Select(property => property.Name));
         }
 
@@ -126,6 +131,7 @@ namespace MauiDesigner.Host.Tests
                 Target = message.Target!,
                 Manifests = message.Manifests!,
                 Assemblies = message.Assemblies!,
+                BundledPackages = message.BundledPackages!,
                 NativeLibraries = message.NativeLibraries!,
                 StartupMethods = message.StartupMethods!,
                 Diagnostics = message.Diagnostics!
@@ -144,6 +150,8 @@ namespace MauiDesigner.Host.Tests
                 Assert.True(assembly.IsRoot);
                 Assert.Equal("Contoso.Maui.Controls", assembly.Package);
                 Assert.EndsWith(Path.Combine("net10.0-maccatalyst26.0", "Contoso.Maui.Controls.dll"), assembly.Path);
+                var bundled = Assert.Single(controls.BundledPackages);
+                Assert.Equal(("CommunityToolkit.Maui", "15.0.1"), (bundled.Id, bundled.Version));
                 var native = Assert.Single(controls.NativeLibraries);
                 Assert.Equal("Contoso.Maui.Helpers", native.Package);
                 Assert.EndsWith(Path.Combine("runtimes", "maccatalyst-arm64", "native", "libcontoso.dylib"), native.Path);

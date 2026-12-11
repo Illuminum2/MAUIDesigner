@@ -1,6 +1,7 @@
 using MauiDesigner.App.Common;
 using MauiDesigner.App.Workspace;
 using MauiDesigner.Core.Documents;
+using MauiDesigner.Host.Protocol;
 
 namespace MauiDesigner.App;
 
@@ -139,7 +140,41 @@ public partial class MainPage
         {
             ExecuteDesignerCommand(nudge);
             e.Handled = true;
+            return;
         }
+
+        ForwardUnhandledKey(e, alt);
+    }
+
+    // Embedded in an IDE tab, the designer process gets the keys typed into it, so the IDE's
+    // key bindings never see them. Keys the designer leaves, such as Ctrl+S or F5, go to the
+    // host to run (designer.unhandledKey); the designer's own shortcuts never do.
+    private void ForwardUnhandledKey(Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e, bool alt)
+    {
+        var keyStroke = new DesignerKeyStroke
+        {
+            VirtualKey = (int)e.Key,
+            Control = IsKeyDown(Windows.System.VirtualKey.Control),
+            Shift = IsKeyDown(Windows.System.VirtualKey.Shift),
+            Alt = alt
+        };
+        if (e.Handled || e.KeyStatus.WasKeyDown || !keyStroke.BelongsToIde || IsAccelerator(keyStroke))
+        {
+            return;
+        }
+
+        _hostBridge.SendUnhandledKey(keyStroke);
+        e.Handled = true;
+    }
+
+    private static bool IsAccelerator(DesignerKeyStroke keyStroke)
+    {
+        Windows.System.VirtualKeyModifiers modifiers =
+            (keyStroke.Control ? Windows.System.VirtualKeyModifiers.Control : default) |
+            (keyStroke.Shift ? Windows.System.VirtualKeyModifiers.Shift : default) |
+            (keyStroke.Alt ? Windows.System.VirtualKeyModifiers.Menu : default);
+        return Accelerators.Any(accelerator =>
+            (int)accelerator.Key == keyStroke.VirtualKey && accelerator.Modifiers == modifiers);
     }
 
     private static string? NudgeCommand(Windows.System.VirtualKey key, bool shift) =>

@@ -33,6 +33,7 @@ import dev.mauidesigner.rider.protocol.SelectionChanged
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.ToolboxChanged
 import dev.mauidesigner.rider.protocol.ToolboxItem
+import dev.mauidesigner.rider.protocol.UnhandledKey
 import dev.mauidesigner.rider.protocol.WrapContainer
 import java.nio.file.Path
 import java.util.UUID
@@ -307,6 +308,7 @@ class DesignerSession(
                 lastDiagnostics = message.items
                 listener.diagnosticsChanged(message.items)
             }
+            is UnhandledKey -> listener.unhandledKey(message)
             else -> Unit
         }
     }
@@ -374,6 +376,11 @@ class DesignerSession(
         const val HOST_KIND = "rider"
 
         /** Rider handles every optional request; whether it shows the binding problems is a setting. */
-        val HOST_FEATURES = listOf(HostFeatures.REQUEST_BUILD, HostFeatures.REVEAL_SYMBOL, HostFeatures.DIAGNOSTICS)
+        val HOST_FEATURES = listOf(
+            HostFeatures.REQUEST_BUILD,
+            HostFeatures.REVEAL_SYMBOL,
+            HostFeatures.DIAGNOSTICS,
+            HostFeatures.UNHANDLED_KEYS,
+        )
     }
 }

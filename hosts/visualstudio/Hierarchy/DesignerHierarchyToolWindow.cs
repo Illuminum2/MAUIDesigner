@@ -12,6 +12,8 @@ using MauiDesigner.Host.Protocol;
 
 using Microsoft.VisualStudio.Shell;
 
+using IComDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
+
 namespace MauiDesigner.VisualStudio
 {
     /// <summary>
@@ -44,6 +46,8 @@ namespace MauiDesigner.VisualStudio
     internal sealed class DesignerHierarchyControl : UserControl
     {
         private const string DragFormat = "MauiDesigner.HierarchyElement";
+        private const string NoDesignerText = "Open a XAML file with MAUI Designer to see its hierarchy.";
+        private const string LoadingText = "The hierarchy appears when the designer has loaded the page.";
         private readonly ListBox _items;
         private readonly DockPanel _content;
         private readonly TextBlock _placeholder;
@@ -87,7 +91,7 @@ namespace MauiDesigner.VisualStudio
             // Also what a window restored with the IDE's layout shows until a designer opens.
             _placeholder = new TextBlock
             {
-                Text = "Open a XAML file with MAUI Designer to see its hierarchy.",
+                Text = NoDesignerText,
                 Margin = new Thickness(12),
                 TextWrapping = TextWrapping.Wrap,
                 TextAlignment = TextAlignment.Center,
@@ -100,15 +104,21 @@ namespace MauiDesigner.VisualStudio
             Content = _placeholder;
         }
 
-        /// <summary>The designer tab whose tree is shown; <c>null</c> when none is open.</summary>
+        /// <summary>
+        /// The designer tab whose tree is shown; <c>null</c> when none is open. Another tab's tree
+        /// is cleared, so a tab whose designer is still starting shows that it is loading.
+        /// </summary>
         internal void SetOwner(DesignerPane? owner)
         {
-            _owner = owner;
-            if (owner is null)
+            if (ReferenceEquals(owner, _owner))
             {
-                _items.Items.Clear();
-                Content = _placeholder;
+                return;
             }
+
+            _owner = owner;
+            _items.Items.Clear();
+            _placeholder.Text = owner is null ? NoDesignerText : LoadingText;
+            Content = _placeholder;
         }
 
         internal void UpdateItems(
@@ -282,26 +292,42 @@ namespace MauiDesigner.VisualStudio
 
         private void OnDragOver(object sender, DragEventArgs e)
         {
-            e.Effects = e.Data.GetDataPresent(DragFormat) && DropTarget(e) is not null
-                ? DragDropEffects.Move
+            e.Effects = DropTarget(e) is null ? DragDropEffects.None
+                : e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move
+                : ToolboxControlType(e) is not null ? DragDropEffects.Copy
                 : DragDropEffects.None;
             e.Handled = true;
         }
 
+        /// <summary>
+        /// Moves a dragged row onto the target row, or inserts a dragged toolbox item into it
+        /// (into the nearest container around it, as a double-click inserts into the selection).
+        /// </summary>
         private void OnDrop(object sender, DragEventArgs e)
         {
-            if (e.Data.GetData(DragFormat) is string sourceId &&
-                DropTarget(e) is DesignerHierarchyItem target &&
-                sourceId != target.ElementId)
+            if (DropTarget(e) is DesignerHierarchyItem target)
             {
-                _owner?.PostHierarchyCommand(
-                    "reparentElement",
-                    sourceId,
-                    target.ElementId);
+                if (e.Data.GetData(DragFormat) is string sourceId)
+                {
+                    if (sourceId != target.ElementId)
+                    {
+                        _owner?.PostHierarchyCommand("reparentElement", sourceId, target.ElementId);
+                    }
+                }
+                else if (ToolboxControlType(e) is string controlType)
+                {
+                    _owner?.PostHierarchyCommand("selectElement", target.ElementId);
+                    _owner?.PostInsertControl(controlType);
+                }
             }
 
             e.Handled = true;
         }
+
+        private static string? ToolboxControlType(DragEventArgs e) =>
+            e.Data is IComDataObject data && DesignerToolboxPayload.TryRead(data, out string? controlType)
+                ? controlType
+                : null;
 
         private static DesignerHierarchyItem? DropTarget(DragEventArgs e) =>
             RowAt(e.OriginalSource as DependencyObject);

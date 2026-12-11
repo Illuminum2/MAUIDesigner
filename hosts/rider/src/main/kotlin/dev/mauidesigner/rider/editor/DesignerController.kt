@@ -6,12 +6,15 @@ package dev.mauidesigner.rider.editor
 import dev.mauidesigner.rider.embed.MacAppActivator
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.keymap.KeymapManager
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
@@ -20,6 +23,7 @@ import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindowManager
 import dev.mauidesigner.rider.MauiNotifications
+import dev.mauidesigner.rider.embed.IdeKeyStrokes
 import dev.mauidesigner.rider.embed.WindowsDesignerEmbedder
 import dev.mauidesigner.rider.project.MauiProjectDetector
 import dev.mauidesigner.rider.protocol.BindingDiagnostic
@@ -28,6 +32,7 @@ import dev.mauidesigner.rider.protocol.ProjectInfo
 import dev.mauidesigner.rider.protocol.SelectionSnapshot
 import dev.mauidesigner.rider.protocol.Symbol
 import dev.mauidesigner.rider.protocol.ToolboxItem
+import dev.mauidesigner.rider.protocol.UnhandledKey
 import dev.mauidesigner.rider.protocol.WrapContainer
 import dev.mauidesigner.rider.session.DesignerSession
 import dev.mauidesigner.rider.session.DesignerStderr
@@ -51,7 +56,11 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
 
     /** Windows only: the designer window reparented into the tab. */
     private val embedder: WindowsDesignerEmbedder? =
-        if (SystemInfo.isWindows) WindowsDesignerEmbedder(::onShortcut).also { Disposer.register(this, it) } else null
+        if (SystemInfo.isWindows) {
+            WindowsDesignerEmbedder(::textInputFocused, ::onShortcut).also { Disposer.register(this, it) }
+        } else {
+            null
+        }
 
     val view = DesignerView(this, embedder?.component)
 
@@ -412,6 +421,20 @@ class DesignerController(val project: Project, val file: VirtualFile) : Disposab
 
         override fun diagnosticsChanged(items: List<BindingDiagnostic>) {
             if (!disposed) refreshBindingProblems()
+        }
+
+        // Keys typed into the embedded designer go to the designer process, never through the
+        // keymap, so the designer hands back those it does not use (Ctrl+S, Shift+F10). The first
+        // action bound to the key that is enabled for this tab runs, as the keymap would pick it.
+        override fun unhandledKey(key: UnhandledKey) {
+            if (disposed) return
+            val stroke = IdeKeyStrokes.of(key) ?: return
+            val actions = ActionManager.getInstance()
+            for (id in KeymapManager.getInstance().activeKeymap.getActionIds(stroke)) {
+                val action = actions.getAction(id) ?: continue
+                val run = actions.tryToExecute(action, null, view.component, ActionPlaces.KEYBOARD_SHORTCUT, true)
+                if (!run.isRejected) return
+            }
         }
 
         override fun processExited(exitCode: Int, stderrTail: List<String>) {
