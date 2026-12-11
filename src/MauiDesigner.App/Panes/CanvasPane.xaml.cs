@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Controls;
@@ -18,6 +19,7 @@ namespace MauiDesigner.App.Panes;
 /// </summary>
 public partial class CanvasPane : ContentView
 {
+    private readonly List<SelectionCrumb> _crumbs = [];
     private readonly IControlCatalog _catalog;
     private readonly DesignerWorkspace _workspace;
     private readonly ControlMaterializer _materializer;
@@ -45,7 +47,7 @@ public partial class CanvasPane : ContentView
         DevicePicker.ItemsSource = _viewport.Devices.ToList();
         DevicePicker.SelectedItem = _viewport.SelectedDevice;
         GridSizeStepper.Value = _viewport.GridSize;
-        _materializer.AttachSelectionHandleLayer(SelectionHandleLayer);
+        _materializer.AttachCanvas(TransformHost, InteractionOverlay, SelectionHandleLayer);
         UpdateViewportVisuals();
     }
 
@@ -71,7 +73,10 @@ public partial class CanvasPane : ContentView
     /// <summary>Renders the current document.</summary>
     public void Render()
     {
+        var stopwatch = Stopwatch.StartNew();
         View content = _materializer.Materialize(_workspace.Session.Current);
+        DesignerPerformance.Report("canvas-materialize", stopwatch.Elapsed, 25);
+        stopwatch.Restart();
         try
         {
             DesignHost.Content = content;
@@ -79,14 +84,13 @@ public partial class CanvasPane : ContentView
         catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
         {
             // Attaching creates the platform views. A control whose handler fails here (and
-            // was not caught by DesignerHandlerProbe) must not end the process.
-            DesignHost.Content = new Label
-            {
-                Text = $"The canvas could not be rendered: {exception.Message}",
-                Margin = 16
-            };
+            // was not caught by DesignerHandlerProbe) must not end the process. The reason
+            // goes to the status bar: the canvas shows only XAML load errors.
+            DesignHost.Content = null;
             _status.Error($"The canvas could not be rendered: {exception.Message}");
         }
+
+        DesignerPerformance.Report("canvas-attach", stopwatch.Elapsed, 25);
     }
 
     /// <summary>
@@ -132,23 +136,43 @@ public partial class CanvasPane : ContentView
     }
 
     /// <summary>Shows the path from the document root to the selected element.</summary>
+    /// <summary>
+    /// Shows the path from the page to the selected element. Crumbs are reused: selecting
+    /// rebuilds only the part of the path that changed (often just its tail).
+    /// </summary>
     public void RefreshSelectionPath()
     {
-        Breadcrumbs.Clear();
+        var stopwatch = Stopwatch.StartNew();
+        var path = new List<(ElementId? Id, string Text)>();
         if (_workspace.SelectionCount != 1)
         {
-            Breadcrumbs.Add(Crumb($"{_workspace.SelectionCount} controls selected", null, current: true));
-            return;
+            path.Add((null, $"{_workspace.SelectionCount} controls selected"));
         }
-
-        DesignerDocument document = _workspace.Session.Current;
-        var path = new List<DesignerNode>();
-        for (DesignerNode? node = document.Find(_workspace.SelectedId); node is not null; node = document.FindParent(node.Id))
+        else
         {
-            path.Insert(0, node);
+            DesignerDocument document = _workspace.Session.Current;
+            for (DesignerNode? node = document.Find(_workspace.SelectedId); node is not null; node = document.FindParent(node.Id))
+            {
+                path.Insert(0, (node.Id, CrumbText(node)));
+            }
         }
 
-        for (int index = 0; index < path.Count; index++)
+        int kept = 0;
+        while (kept < path.Count && kept < _crumbs.Count &&
+               _crumbs[kept].ElementId == path[kept].Id && _crumbs[kept].Text == path[kept].Text)
+        {
+            kept++;
+        }
+
+        // Crumbs and separators alternate: crumb i is child 2i.
+        int keptChildren = Math.Max(0, kept * 2 - 1);
+        while (Breadcrumbs.Count > keptChildren)
+        {
+            Breadcrumbs.RemoveAt(Breadcrumbs.Count - 1);
+        }
+
+        _crumbs.RemoveRange(kept, _crumbs.Count - kept);
+        for (int index = kept; index < path.Count; index++)
         {
             if (index > 0)
             {
@@ -157,21 +181,36 @@ public partial class CanvasPane : ContentView
                     Text = "›",
                     FontSize = 12,
                     VerticalTextAlignment = TextAlignment.Center,
-                    TextColor = (Color)Application.Current!.Resources["TextMuted"]
+                    TextColor = DesignerPalette.Get("TextMuted")
                 });
             }
 
-            DesignerNode node = path[index];
-            string name = _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor) && descriptor is not null
-                ? descriptor.DisplayName
-                : node.ControlType.XamlName;
-            if (node.Properties.TryGetValue("x:Name", out DesignerValue? xName))
-            {
-                name = $"{name} {xName.Text}";
-            }
-
-            Breadcrumbs.Add(Crumb(name, node.Id, current: index == path.Count - 1));
+            var crumb = new SelectionCrumb(path[index].Id, path[index].Text, OnCrumbTapped);
+            _crumbs.Add(crumb);
+            Breadcrumbs.Add(crumb);
         }
+
+        for (int index = 0; index < _crumbs.Count; index++)
+        {
+            _crumbs[index].IsCurrent = index == _crumbs.Count - 1;
+        }
+
+        stopwatch.Stop();
+        DesignerPerformance.Report("selection-path", stopwatch.Elapsed, 2);
+    }
+
+    private string CrumbText(DesignerNode node)
+    {
+        string name = _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor) && descriptor is not null
+            ? descriptor.DisplayName
+            : node.ControlType.XamlName;
+        return node.Properties.TryGetValue("x:Name", out DesignerValue? xName) ? $"{name} {xName.Text}" : name;
+    }
+
+    private void OnCrumbTapped(ElementId id)
+    {
+        _workspace.Select(id);
+        FocusElement(id);
     }
 
     /// <summary>Redraws the selection, drop-target and drag chrome over the rendered controls.</summary>
@@ -222,6 +261,12 @@ public partial class CanvasPane : ContentView
         UpdateViewportVisuals();
     }
 
+    public void ToggleLayoutGuides()
+    {
+        _viewport.ToggleLayoutGuides();
+        UpdateViewportVisuals();
+    }
+
     private void OnZoomOutClicked(object? sender, EventArgs e) => ZoomOut();
 
     private void OnZoomInClicked(object? sender, EventArgs e) => ZoomIn();
@@ -235,6 +280,11 @@ public partial class CanvasPane : ContentView
     private void OnSnapClicked(object? sender, EventArgs e) => ToggleSnap();
 
     private void OnRulersClicked(object? sender, EventArgs e) => ToggleRulers();
+
+    private void OnGuidesClicked(object? sender, EventArgs e) => ToggleLayoutGuides();
+
+    private void OnHoverChanged(object? sender, CanvasHoverEventArgs e) =>
+        _materializer.SetHoveredElement(e.ElementId is string id ? new ElementId(id) : null);
 
     private void OnDeviceChanged(object? sender, EventArgs e)
     {
@@ -337,34 +387,11 @@ public partial class CanvasPane : ContentView
         UpdateToggleButton(GridButton, _viewport.ShowGrid);
         UpdateToggleButton(SnapButton, _viewport.SnapToGrid);
         UpdateToggleButton(RulersButton, _viewport.ShowRulers);
+        UpdateToggleButton(GuidesButton, _viewport.ShowLayoutGuides);
         GridSizeLabel.Text = _viewport.GridSize.ToString(System.Globalization.CultureInfo.InvariantCulture) + " px";
         GridOverlay.Invalidate();
         RulerOverlay.Invalidate();
         _materializer.RefreshViewport();
-    }
-
-    private Label Crumb(string text, ElementId? elementId, bool current)
-    {
-        var crumb = new Label
-        {
-            Text = text,
-            FontSize = 11,
-            FontAttributes = current ? FontAttributes.Bold : FontAttributes.None,
-            VerticalTextAlignment = TextAlignment.Center,
-            TextColor = (Color)Application.Current!.Resources[current ? "TextPrimary" : "Primary"]
-        };
-        if (elementId is ElementId id && !current)
-        {
-            var select = new TapGestureRecognizer();
-            select.Tapped += (_, _) =>
-            {
-                _workspace.Select(id);
-                FocusElement(id);
-            };
-            crumb.GestureRecognizers.Add(select);
-        }
-
-        return crumb;
     }
 
     // Active toggles are tinted with the accent; inactive ones stay flat like the other buttons.
@@ -373,5 +400,45 @@ public partial class CanvasPane : ContentView
         button.BackgroundColor = active ? DesignerPalette.Get("AccentSoft") : Colors.Transparent;
         button.TextColor = DesignerPalette.Get(active ? "PrimaryPressed" : "TextPrimary");
         button.BorderColor = active ? DesignerPalette.Get("AccentBorder") : Colors.Transparent;
+    }
+
+    /// <summary>One element of the selection path; all but the current one select their element when tapped.</summary>
+    private sealed class SelectionCrumb : Label
+    {
+        private bool? _isCurrent;
+
+        public SelectionCrumb(ElementId? elementId, string text, Action<ElementId> select)
+        {
+            ElementId = elementId;
+            Text = text;
+            FontSize = 11;
+            VerticalTextAlignment = TextAlignment.Center;
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) =>
+            {
+                if (ElementId is ElementId id && _isCurrent == false)
+                {
+                    select(id);
+                }
+            };
+            GestureRecognizers.Add(tap);
+        }
+
+        public ElementId? ElementId { get; }
+
+        public bool IsCurrent
+        {
+            set
+            {
+                if (_isCurrent == value)
+                {
+                    return;
+                }
+
+                _isCurrent = value;
+                FontAttributes = value ? FontAttributes.Bold : FontAttributes.None;
+                TextColor = DesignerPalette.Get(value ? "TextPrimary" : "Primary");
+            }
+        }
     }
 }

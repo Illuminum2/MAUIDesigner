@@ -36,6 +36,9 @@ public sealed class DesignerViewportState
 
     public bool SnapToGrid { get; private set; } = true;
 
+    /// <summary>Whether layout containers are outlined on the canvas (Scene Builder's layout guides).</summary>
+    public bool ShowLayoutGuides { get; private set; } = true;
+
     public DevicePreset SelectedDevice { get; private set; }
 
     public DesignerViewportState()
@@ -103,6 +106,8 @@ public sealed class DesignerViewportState
     public void ToggleRulers() => ShowRulers = !ShowRulers;
 
     public void ToggleSnap() => SnapToGrid = !SnapToGrid;
+
+    public void ToggleLayoutGuides() => ShowLayoutGuides = !ShowLayoutGuides;
 
     private void Center(double zoom, double viewportWidth, double viewportHeight) =>
         Transform = new CanvasTransform(

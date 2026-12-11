@@ -15,4 +15,19 @@ public static class DesignerModifierKeys
         return false;
 #endif
     }
+
+    /// <summary>
+    /// Whether the key that turns snapping off while dragging or resizing is held: ⌘ on macOS,
+    /// Ctrl on Windows (as in Figma). It turns off both grid and alignment snapping.
+    /// </summary>
+    public static bool IsSnapSuspended()
+    {
+#if WINDOWS
+        return IsSelectionModifierPressed();
+#elif MACCATALYST
+        return (MacDesignerInput.ModifierFlags & UIKit.UIKeyModifierFlags.Command) != 0;
+#else
+        return false;
+#endif
+    }
 }

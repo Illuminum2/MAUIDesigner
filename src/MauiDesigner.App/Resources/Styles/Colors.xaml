@@ -38,11 +38,23 @@
     <Color x:Key="ControlHover">#EBECEF</Color>
     <Color x:Key="ControlPressed">#DFE1E5</Color>
 
-    <!-- Canvas adornments. -->
+    <!-- Canvas adornments, drawn over the design in screen space (Rendering/CanvasInteractionOverlay). -->
     <Color x:Key="SelectionChrome">#2F6FE4</Color>
+    <!-- Outlines of the other selected elements when several are selected. -->
+    <Color x:Key="SelectionChromeSecondary">#8FB0EE</Color>
     <Color x:Key="SelectionFill">#1F2F6FE4</Color>
+    <Color x:Key="HoverChrome">#992F6FE4</Color>
     <Color x:Key="DropTarget">#0E9F6E</Color>
     <Color x:Key="DropTargetFill">#260E9F6E</Color>
+    <!-- Layout guides: the dashed outlines of layout containers, the selected container's padding. -->
+    <Color x:Key="LayoutGuide">#8C8A9BB5</Color>
+    <Color x:Key="LayoutPadding">#30F2A93B</Color>
+    <!-- Smart alignment guides while moving or resizing. -->
+    <Color x:Key="AlignmentGuide">#FF3B30</Color>
+    <!-- Design-time placeholders for controls that cannot be rendered. -->
+    <Color x:Key="PlaceholderFill">#F3F4F6</Color>
+    <Color x:Key="PlaceholderHatch">#E1E3E8</Color>
+    <Color x:Key="PlaceholderBorder">#A1A5AC</Color>
     <Color x:Key="CanvasGridLine">#D8DADF</Color>
     <Color x:Key="RulerBackground">#F7F8FA</Color>
     <Color x:Key="RulerCorner">#ECEDF0</Color>

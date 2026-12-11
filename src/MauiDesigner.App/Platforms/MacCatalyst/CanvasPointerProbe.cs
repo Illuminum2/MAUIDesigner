@@ -4,6 +4,7 @@ using CoreGraphics;
 using MauiDesigner.App.Controls;
 using MauiDesigner.App.Panes;
 using MauiDesigner.App.Viewport;
+using MauiDesigner.App.Workspace;
 using Microsoft.Maui.DevFlow.Agent.Core;
 using UIKit;
 
@@ -39,6 +40,7 @@ public static class CanvasPointerProbe
     {
         (CanvasViewportView canvas, UIWindow window) = FindCanvas();
         DesignerViewportState viewport = GetService<DesignerViewportState>();
+        string selected = GetService<DesignerWorkspace>().SelectedId.Value;
         var elements = new Dictionary<string, object?>();
         foreach (UIView view in Descendants(window))
         {
@@ -48,12 +50,13 @@ public static class CanvasPointerProbe
                 continue;
             }
 
+            // One set of handles serves the primary selection.
             string id = identifier["chrome-".Length..];
             elements[id] = new
             {
                 chrome = WindowRect(view),
-                move = ViewState(window, $"move-{id}"),
-                resize = ViewState(window, $"resize-{id}")
+                move = id == selected ? ViewState(window, "move-selection") : null,
+                resize = id == selected ? ViewState(window, "resize-selection-right-bottom") : null
             };
         }
 
