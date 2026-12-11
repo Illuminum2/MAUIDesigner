@@ -448,11 +448,14 @@ relaunched designer is started by `open`, so it has neither environment variable
     `MauiDesigner.ControlType:<full type name>` or a bare type name
     (`CanvasToolboxDropPayload.ParseText`). An IDE toolbox can use this because AWT cannot
     put a custom pasteboard type on a cross-process drag.
-- **Toolbox drops (Windows).** The canvas reads an IDE toolbox item from the
-  `MauiDesigner.ControlType` format if WinUI can read it, else from Unicode text with the
-  `MauiDesigner.ControlType:` prefix (other dragged text is not a toolbox item). Visual
-  Studio's toolbox drag lists the custom format, but WinUI cannot always read it from another
-  process. A drop nothing can be read from reports the formats it offered.
+- **Toolbox drops (Windows).** The canvas reads an IDE toolbox item from Unicode text with
+  the `MauiDesigner.ControlType:` prefix (other dragged text is not a toolbox item), else
+  from the `MauiDesigner.ControlType` format. Visual Studio's toolbox drag lists the custom
+  format, but WinUI cannot always read it from another process. WinRT reports such a format
+  with whatever exception its HRESULT maps to, not only `COMException`, so any failure moves
+  on to the next format (`ToolboxDragPayload.ReadFirstAsync`). A drop nothing can be read
+  from reports each failure and the formats it offered. The hierarchy pane accepts only its
+  own rows; in Visual Studio toolbox items are dropped on its docked hierarchy window.
 - **Sidebar resize (Mac).** A UIKit handler for `SidebarResizeHandle`: drag to resize,
   double-click to collapse or expand, and the AppKit resize cursor on hover.
 - **Keyboard shortcuts (Mac).** See [Keyboard shortcuts](#keyboard-shortcuts).

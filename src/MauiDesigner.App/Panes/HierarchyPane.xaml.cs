@@ -210,6 +210,8 @@ public partial class HierarchyPane : ContentView
             row.GestureRecognizers.Add(drag);
         }
 
+        // Only rows are moved here. MAUI would accept any other drag too (its default operation
+        // is Copy) and, for a drop left unhandled, apply the dropped text or image itself.
         var drop = new DropGestureRecognizer { AllowDrop = true };
         drop.DragOver += (_, args) =>
         {
@@ -219,6 +221,10 @@ public partial class HierarchyPane : ContentView
                 row.BackgroundColor = (Color)Application.Current!.Resources["AccentBorder"];
                 _workspace.SetDropTarget(node.Id);
             }
+            else
+            {
+                args.AcceptedOperation = DataPackageOperation.None;
+            }
         };
         drop.DragLeave += (_, _) =>
         {
@@ -227,6 +233,7 @@ public partial class HierarchyPane : ContentView
         };
         drop.Drop += (_, args) =>
         {
+            args.Handled = true;
             try
             {
                 if (TryGetDraggedElement(args.Data, out ElementId sourceId) && sourceId != node.Id)
