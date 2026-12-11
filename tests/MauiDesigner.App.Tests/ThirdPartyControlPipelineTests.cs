@@ -64,6 +64,32 @@ public sealed class ThirdPartyControlPipelineTests
             DesignerControlSafetyPolicy.HandlerFailureReason("Gauge", "boom."));
     }
 
+    [Theory]
+    [InlineData("CommunityToolkit.Maui", "CommunityToolkit.Maui.Views.Expander", false, true)]
+    [InlineData("CommunityToolkit.Maui", "CommunityToolkit.Maui.Views.AvatarView", false, true)]
+    [InlineData("Microsoft.Maui.Controls", "Microsoft.Maui.Controls.Button", false, false)]
+    [InlineData("Acme.Widgets", "Acme.Widgets.Gauge", true, false)]
+    // Another assembly that names its types after a bundled library's is not bundled.
+    [InlineData("Acme.Widgets", "CommunityToolkit.Maui.Views.Expander", true, false)]
+    public void Bundled_libraries_render_live_in_every_host(
+        string assemblyName,
+        string fullName,
+        bool placeholderWithoutProjectResources,
+        bool probed)
+    {
+        var controlType = new ControlTypeId(
+            assemblyName,
+            fullName,
+            "http://schemas.microsoft.com/dotnet/2021/maui",
+            fullName[(fullName.LastIndexOf('.') + 1)..]);
+
+        Assert.Equal(placeholderWithoutProjectResources, DesignerControlSafetyPolicy.IsThirdParty(controlType));
+        Assert.Equal(
+            placeholderWithoutProjectResources,
+            DesignerControlSafetyPolicy.TryGetPlaceholderReason(controlType, out _));
+        Assert.Equal(probed, DesignerControlSafetyPolicy.RequiresHandlerProbe(controlType, hasProjectResources: false));
+    }
+
     [Fact]
     public void Catalog_controls_sharing_the_framework_xaml_namespace_require_placeholders()
     {
