@@ -45,6 +45,8 @@ namespace MauiDesigner.VisualStudio
         private static readonly HashSet<string> ToolboxTabNames =
             new HashSet<string>(StringComparer.Ordinal);
         private static WeakReference<DesignerPane>? s_toolboxOwner;
+        // The open designer tabs, whose captions depend on each other (UI thread only).
+        private static readonly List<DesignerPane> s_openPanes = new List<DesignerPane>();
         private readonly IVsTextLines _textLines;
         private readonly string _documentMoniker;
         private readonly IVsHierarchy _hierarchy;
@@ -142,6 +144,8 @@ namespace MauiDesigner.VisualStudio
                     _hierarchy,
                     _documentMoniker);
                 _projectFile = projectFile;
+                s_openPanes.Add(this);
+                UpdateEditorCaptions();
                 var projectInfo = ProjectManifestProvider.ProjectInfo(_hierarchy, projectFile);
                 await TaskScheduler.Default;
                 _projectControls = ProjectManifestProvider.ForProject(projectFile);
@@ -625,6 +629,27 @@ namespace MauiDesigner.VisualStudio
             ErrorHandler.ThrowOnFailure(
                 frame.SetProperty((int)__VSFPROPID.VSFPROPID_ViewHelper, this));
             _registeredFrame = frame;
+            UpdateEditorCaptions();
+        }
+
+        private (string DocumentPath, string? ProjectName) CaptionTab =>
+            (_documentMoniker, _projectFile is null ? null : Path.GetFileNameWithoutExtension(_projectFile));
+
+        /// <summary>Sets the caption of every open designer tab, see <see cref="DesignerTabCaptions"/>.</summary>
+        private static void UpdateEditorCaptions()
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var tabs = s_openPanes.Select(pane => pane.CaptionTab).ToList();
+            foreach (DesignerPane pane in s_openPanes)
+            {
+                if (pane._registeredFrame is IVsWindowFrame frame &&
+                    ErrorHandler.Failed(frame.SetProperty(
+                        (int)__VSFPROPID.VSFPROPID_EditorCaption,
+                        DesignerTabCaptions.For(pane.CaptionTab, tabs))))
+                {
+                    pane.WriteToOutput($"The tab caption of {pane._documentMoniker} could not be updated.");
+                }
+            }
         }
 
         private void SubscribeToBufferChanges()
@@ -1093,6 +1118,8 @@ namespace MauiDesigner.VisualStudio
 
             Interlocked.Exchange(ref _closeAttemptActive, 1);
             Interlocked.Increment(ref _designerEditGeneration);
+            s_openPanes.Remove(this);
+            UpdateEditorCaptions();
 
             var cancellation = Interlocked.Exchange(ref _bufferReloadCancellation, null);
             cancellation?.Cancel();
