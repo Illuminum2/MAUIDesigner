@@ -376,6 +376,21 @@ def find_element(elements, automation_id):
     return None
 
 
+def find_shown(elements, automation_id):
+    """The element with the id that is shown: it and every ancestor visible. The inspector
+    keeps the hidden rows of other property lists, and creates Reset buttons only when needed."""
+    for element in elements or []:
+        # DevFlow reports the Window itself as not visible.
+        if element.get("isVisible") is False and element.get("type") != "Window":
+            continue
+        if element.get("automationId") == automation_id:
+            return element
+        found = find_shown(element.get("children"), automation_id)
+        if found:
+            return found
+    return None
+
+
 def texts(element):
     """The texts of the labels and buttons in an element, in tree order."""
     found = [element["text"]] if element.get("text") else []
@@ -792,11 +807,11 @@ def check_property_defaults(connection, text):
         tree = None
     if tree is not None:
         for name in ("IsVisible", "IsEnabled"):
-            switch = find_element(tree, f"property-{name}") or {}
+            switch = find_shown(tree, f"property-{name}") or {}
             check(switch.get("value") == "True" and switch.get("opacity", 1) < 1,
                   f"the inspector shows the unset {name} on, dimmed")
-        check((find_element(tree, "property-reset-Padding") or {}).get("isVisible") is True and
-              (find_element(tree, "property-reset-IsVisible") or {}).get("isVisible") is False,
+        check(find_shown(tree, "property-reset-Padding") is not None and
+              find_shown(tree, "property-reset-IsVisible") is None,
               "the inspector offers Reset for Padding only")
     if tree is not None and not devflow_tap("property-reset-Padding"):
         print("  info: another DevFlow session holds the mutation lease, skipping the Reset tap", flush=True)
