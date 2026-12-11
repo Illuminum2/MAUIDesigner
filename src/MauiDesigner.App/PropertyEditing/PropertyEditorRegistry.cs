@@ -103,7 +103,7 @@ public sealed class PropertyEditorRegistry
             (Nullable.GetUnderlyingType(property.ValueType) ?? property.ValueType) == typeof(GridLength);
 
         public View Create(PropertyEditorContext context) =>
-            CreateEntry(context, "Auto, *, 2*, or pixels", Keyboard.Default);
+            new TextValueEditor(context, "Auto, *, 2*, or pixels", Keyboard.Default);
     }
 
     private sealed class NumericPropertyEditor : IPropertyEditor
@@ -119,7 +119,7 @@ public sealed class PropertyEditorRegistry
             NumericTypes.Contains(Nullable.GetUnderlyingType(property.ValueType) ?? property.ValueType);
 
         public View Create(PropertyEditorContext context) =>
-            CreateEntry(context, context.Property.ValueType.Name, Keyboard.Numeric);
+            new TextValueEditor(context, context.Property.ValueType.Name, Keyboard.Numeric);
     }
 
     private sealed class TextPropertyEditor : IPropertyEditor
@@ -132,36 +132,45 @@ public sealed class PropertyEditorRegistry
         }
 
         public View Create(PropertyEditorContext context) =>
-            CreateEntry(context, context.Property.ValueType == typeof(string) ? string.Empty : context.Property.ValueType.Name, Keyboard.Default);
+            new TextValueEditor(context, context.Property.ValueType == typeof(string) ? string.Empty : context.Property.ValueType.Name, Keyboard.Default);
     }
 
     // An unset property shows its default as the (dimmed) placeholder, so typing replaces it.
     // Clearing a set value removes the attribute.
-    private static Entry CreateEntry(
-        PropertyEditorContext context,
-        string placeholder,
-        Keyboard keyboard)
+    private sealed class TextValueEditor : Entry, IPropertyValueView
     {
-        string shown = context.Value ?? string.Empty;
-        Entry editor = EditorStyle.Entry(
-            AutomationId(context),
-            shown,
-            context.IsSet ? placeholder : context.DefaultValue ?? placeholder,
-            keyboard);
-        void Commit()
+        private readonly PropertyEditorContext _context;
+        private readonly string _placeholder;
+
+        // The XAML text the field shows. The inspector keeps the field after a commit, so the
+        // committed text is what it shows from then on.
+        private string _shown = string.Empty;
+
+        public TextValueEditor(PropertyEditorContext context, string placeholder, Keyboard keyboard)
         {
-            // The inspector is not rebuilt after a commit applied to the live control, so the
-            // committed text is what the field shows from now on.
-            if ((editor.Text ?? string.Empty) != shown)
-            {
-                shown = editor.Text ?? string.Empty;
-                context.Commit(string.IsNullOrWhiteSpace(shown) ? null : shown);
-            }
+            _context = context;
+            _placeholder = placeholder;
+            EditorStyle.Compact(this, AutomationId(context), keyboard);
+            ShowValue(context.Value);
+            Completed += (_, _) => Commit();
+            Unfocused += (_, _) => Commit();
         }
 
-        editor.Completed += (_, _) => Commit();
-        editor.Unfocused += (_, _) => Commit();
-        return editor;
+        public void ShowValue(string? value)
+        {
+            _shown = value ?? string.Empty;
+            Text = _shown;
+            Placeholder = value is null ? _context.DefaultValue ?? _placeholder : _placeholder;
+        }
+
+        private void Commit()
+        {
+            if ((Text ?? string.Empty) != _shown)
+            {
+                _shown = Text ?? string.Empty;
+                _context.Commit(string.IsNullOrWhiteSpace(_shown) ? null : _shown);
+            }
+        }
     }
 
     private static string AutomationId(PropertyEditorContext context) => EditorStyle.AutomationId(context);

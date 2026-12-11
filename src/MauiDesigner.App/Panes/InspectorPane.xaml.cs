@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MauiDesigner.App.Catalog;
 using MauiDesigner.App.Mvvm;
 using MauiDesigner.App.PropertyEditing;
@@ -22,6 +23,12 @@ public partial class InspectorPane : ContentView
     private const double ResetColumnWidth = 18;
     private const double RowHeight = 26;
 
+    // How many property lists keep their rows for the next element that has one of them.
+    private const int RecentLayouts = 16;
+
+    // About the rows that fill the pane: built before the selection is drawn, the rest after.
+    private const int FirstScreenRows = 24;
+
     // Keeps the app's implicit Button style (large, accent-coloured hover) off the row buttons.
     private static readonly Style PlainButtonStyle = new(typeof(Button));
 
@@ -36,6 +43,12 @@ public partial class InspectorPane : ContentView
 
     // Groups the user opened or closed; the others use DefaultExpanded.
     private readonly Dictionary<string, bool> _groupExpanded = new(StringComparer.Ordinal);
+
+    // The rows of recently shown property lists, most recent first.
+    private readonly List<PropertyLayout> _layouts = [];
+
+    // Shown instead of properties, e.g. for a multiple selection.
+    private readonly Label _note = Note(string.Empty, "TextMuted");
 
     public InspectorPane(
         IControlCatalog catalog,
@@ -56,32 +69,48 @@ public partial class InspectorPane : ContentView
         _status = status;
         _bindings = bindings;
         _xamlWorkspace = xamlWorkspace;
+        PropertiesHost.Add(_note);
+        BindingsSection.ExpandedChanged += (_, _) =>
+        {
+            if (BindingsSection.IsExpanded)
+            {
+                RefreshBindings();
+            }
+        };
     }
 
+    /// <summary>
+    /// Shows the selection. Rows are reused: an element with the same property list as one shown
+    /// recently (<see cref="InspectorLayoutKey"/>) gets that list's rows, and only the rows whose
+    /// value differs are built again.
+    /// </summary>
     public void Refresh()
     {
-        PropertiesHost.Clear();
-        RenderBindings(_workspace.SelectionCount == 1 ? _workspace.Session.Current.Find(_workspace.SelectedId) : null);
+        var stopwatch = Stopwatch.StartNew();
+        DesignerNode? selected = _workspace.SelectionCount == 1 ? _workspace.Session.Current.Find(_workspace.SelectedId) : null;
+        RenderBindings(selected);
+        ShowProperties(selected);
+        stopwatch.Stop();
+        DesignerPerformance.Report("inspector-refresh", stopwatch.Elapsed, 16);
+    }
+
+    private void ShowProperties(DesignerNode? selected)
+    {
         if (_workspace.SelectionCount > 1)
         {
             SelectionTitle.Text = $"{_workspace.SelectionCount} controls selected";
             SelectionDetail.Text = string.Empty;
-            PropertiesHost.Add(Note(
-                "Use the toolbar, keyboard shortcuts, or context menu to copy, duplicate, move, or delete the selection.",
-                "TextMuted"));
+            ShowNote("Use the toolbar, keyboard shortcuts, or context menu to copy, duplicate, move, or delete the selection.");
             return;
         }
 
-        DesignerNode? selected = _workspace.Session.Current.Find(_workspace.SelectedId);
         if (selected is { IsTemplate: true })
         {
             SelectionTitle.Text = HierarchyProjection.TemplateDisplayName(selected);
             SelectionDetail.Text = selected.Properties.TryGetValue("x:DataType", out DesignerValue? dataType)
                 ? $"x:DataType {dataType.Text}"
                 : selected.Id.Value;
-            PropertiesHost.Add(Note(
-                "An item template. Select the elements inside it to edit them; the type its bindings use is in Bindings.",
-                "TextMuted"));
+            ShowNote("An item template. Select the elements inside it to edit them; the type its bindings use is in Bindings.");
             return;
         }
 
@@ -91,6 +120,7 @@ public partial class InspectorPane : ContentView
         {
             SelectionTitle.Text = "No selection";
             SelectionDetail.Text = string.Empty;
+            ShowContent(null);
             return;
         }
 
@@ -98,55 +128,135 @@ public partial class InspectorPane : ContentView
             ? $"{descriptor.DisplayName}  ·  {name.Text}"
             : descriptor.DisplayName;
         SelectionDetail.Text = descriptor.Id.FullName;
-        if (DesignerControlSafetyPolicy.TryGetPlaceholderReason(
-                descriptor.Id,
-                out string? placeholderReason,
-                DesignerPackageRuntime.IsProjectHost()))
-        {
-            PropertiesHost.Add(Note(placeholderReason!, "AccentBlue"));
-        }
-
         string filter = Search.Text?.Trim() ?? string.Empty;
         DesignerNode? parent = _workspace.Session.Current.FindParent(selected.Id);
         // A property the XAML sets is shown even without an editor for its type, e.g. a Style resource.
-        IEnumerable<PropertyDescriptor> properties = InspectorProperties
+        PropertyDescriptor[] properties = InspectorProperties
             .Ordered(
                 PropertyInspectorDescriptorSource.Compose(descriptor, selected, parent),
                 property => InspectorProperties.IsEditable(property) || selected.Properties.ContainsKey(property.Name))
-            .Where(property => filter.Length == 0 || property.Name.Contains(filter, StringComparison.OrdinalIgnoreCase));
-        bool any = false;
-        foreach (IGrouping<string, PropertyDescriptor> group in properties.GroupBy(InspectorProperties.Group))
+            .Where(property => filter.Length == 0 || property.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        var key = new InspectorLayoutKey(descriptor.Id, [.. properties.Select(property => property.Name)], filter);
+        PropertyLayout layout = LayoutFor(key, descriptor, properties, selected.Id);
+        // Rows are built now for the groups that fill the first screen, and in the next turns for
+        // the others, so that a property list shown for the first time appears at once.
+        int built = 0;
+        var later = new Queue<PropertyGroup>();
+        foreach (PropertyGroup group in layout.Groups)
         {
-            AddGroup(group.Key, group.ToList(), selected, descriptor, forceOpen: filter.Length > 0);
-            any = true;
+            bool open = filter.Length > 0 || _groupExpanded.GetValueOrDefault(group.Name, DefaultExpanded(group.Name));
+            ShowGroupOpen(group, open);
+            if (open && built < FirstScreenRows)
+            {
+                built += UpdateRows(layout, group, selected);
+            }
+            else if (open)
+            {
+                later.Enqueue(group);
+            }
+        }
+
+        ShowContent(layout.Root);
+        if (later.Count > 0)
+        {
+            UpdateRowsLater(layout, later);
         }
 
         if (filter.Length > 0)
         {
             PropertiesSection.IsExpanded = true;
-            if (!any)
+        }
+    }
+
+    private void ShowNote(string text)
+    {
+        _note.Text = text;
+        ShowContent(_note);
+    }
+
+    // The properties area holds the note and the recent layouts, all attached: showing another is
+    // a change of visibility, while attaching a layout again would recreate its platform views.
+    private void ShowContent(View? content)
+    {
+        if (content is not null && content.Parent != PropertiesHost)
+        {
+            PropertiesHost.Add(content);
+        }
+
+        foreach (View child in PropertiesHost.Cast<View>())
+        {
+            child.IsVisible = child == content;
+        }
+    }
+
+    // The rows for the key, recent or new, now showing the element.
+    private PropertyLayout LayoutFor(InspectorLayoutKey key, ControlDescriptor descriptor, IReadOnlyList<PropertyDescriptor> properties, ElementId element)
+    {
+        PropertyLayout? layout = _layouts.Find(candidate => candidate.Key == key);
+        if (layout is not null)
+        {
+            _layouts.Remove(layout);
+            // A field being edited belongs to the element it shows. With new rows it loses the
+            // focus as it leaves the inspector and commits to that element, not to this one.
+            if (layout.Element != element && ContainsFocus(layout.Root))
             {
-                PropertiesHost.Add(Note($"No property matches \"{filter}\".", "TextMuted"));
+                PropertiesHost.Remove(layout.Root);
+                layout = null;
             }
         }
+
+        layout ??= CreateLayout(key, descriptor, properties);
+        _layouts.Insert(0, layout);
+        if (_layouts.Count > RecentLayouts)
+        {
+            PropertiesHost.Remove(_layouts[RecentLayouts].Root);
+            _layouts.RemoveAt(RecentLayouts);
+        }
+
+        layout.Element = element;
+        return layout;
+    }
+
+    private static bool ContainsFocus(Element element) =>
+        element is VisualElement { IsFocused: true } ||
+        ((IVisualTreeElement)element).GetVisualChildren().OfType<Element>().Any(ContainsFocus);
+
+    private PropertyLayout CreateLayout(InspectorLayoutKey key, ControlDescriptor descriptor, IReadOnlyList<PropertyDescriptor> properties)
+    {
+        var layout = new PropertyLayout(key, descriptor);
+        if (DesignerControlSafetyPolicy.TryGetPlaceholderReason(
+                descriptor.Id,
+                out string? placeholderReason,
+                DesignerPackageRuntime.IsProjectHost()))
+        {
+            layout.Root.Add(Note(placeholderReason!, "AccentBlue"));
+        }
+
+        foreach (IGrouping<string, PropertyDescriptor> group in properties.GroupBy(InspectorProperties.Group))
+        {
+            AddGroup(layout, group.Key, group.ToList());
+        }
+
+        if (key.Filter.Length > 0 && properties.Count == 0)
+        {
+            layout.Root.Add(Note($"No property matches \"{key.Filter}\".", "TextMuted"));
+        }
+
+        return layout;
     }
 
     private static bool DefaultExpanded(string group) => group != InspectorProperties.OtherGroup;
 
     // A group header that collapses its rows; a closed group's rows are created when it opens.
-    private void AddGroup(
-        string group,
-        IReadOnlyList<PropertyDescriptor> properties,
-        DesignerNode selected,
-        ControlDescriptor descriptor,
-        bool forceOpen)
+    private void AddGroup(PropertyLayout layout, string name, IReadOnlyList<PropertyDescriptor> properties)
     {
         var body = new VerticalStackLayout { Spacing = 1, Padding = new Thickness(0, 0, 0, 4) };
         var chevron = new Label { FontSize = 10, WidthRequest = 12, VerticalTextAlignment = TextAlignment.Center };
         chevron.SetDynamicResource(Label.TextColorProperty, "TextMuted");
         var title = new Label
         {
-            Text = group.ToUpperInvariant(),
+            Text = name.ToUpperInvariant(),
             FontSize = 10,
             FontAttributes = FontAttributes.Bold,
             CharacterSpacing = 0.6,
@@ -162,7 +272,7 @@ public partial class InspectorPane : ContentView
         count.SetDynamicResource(Label.TextColorProperty, "TextMuted");
         var header = new Grid
         {
-            AutomationId = $"inspector-group-{group}",
+            AutomationId = $"inspector-group-{name}",
             HeightRequest = 24,
             ColumnSpacing = 2,
             ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }
@@ -172,48 +282,107 @@ public partial class InspectorPane : ContentView
         header.Add(count, 2);
         SemanticProperties.SetHeadingLevel(header, SemanticHeadingLevel.Level3);
 
-        void Show(bool open)
-        {
-            chevron.Text = open ? "▾" : "▸";
-            body.IsVisible = open;
-            SemanticProperties.SetDescription(header, $"{group}, {properties.Count} properties, {(open ? "expanded" : "collapsed")}");
-            if (open && body.Count == 0)
-            {
-                foreach (PropertyDescriptor property in properties)
-                {
-                    if (CreateRow(selected, descriptor, property) is View row)
-                    {
-                        body.Add(row);
-                    }
-                }
-            }
-        }
-
+        var group = new PropertyGroup(name, header, chevron, body, [.. properties.Select(property => new InspectorRow(property))]);
         var toggle = new TapGestureRecognizer();
         toggle.Tapped += (_, _) =>
         {
             bool open = !body.IsVisible;
-            _groupExpanded[group] = open;
-            Show(open);
+            _groupExpanded[name] = open;
+            ShowGroupOpen(group, open);
+            if (open && _workspace.Session.Current.Find(layout.Element) is DesignerNode element)
+            {
+                UpdateRows(layout, group, element);
+            }
         };
         header.GestureRecognizers.Add(toggle);
-        Show(forceOpen || _groupExpanded.GetValueOrDefault(group, DefaultExpanded(group)));
-        if (PropertiesHost.Count > 0)
+        if (layout.Root.Count > 0)
         {
-            PropertiesHost.Add(Divider());
+            layout.Root.Add(Divider());
         }
 
-        PropertiesHost.Add(header);
-        PropertiesHost.Add(body);
+        layout.Root.Add(header);
+        layout.Root.Add(body);
+        layout.Groups.Add(group);
+    }
+
+    private static void ShowGroupOpen(PropertyGroup group, bool open)
+    {
+        group.Chevron.Text = open ? "▾" : "▸";
+        group.Body.IsVisible = open;
+        SemanticProperties.SetDescription(group.Header, $"{group.Name}, {group.Rows.Count} properties, {(open ? "expanded" : "collapsed")}");
+    }
+
+    // Builds the rows of one queued group per main-thread turn, so the panes are drawn in between,
+    // for as long as the layout is shown with the same element.
+    private void UpdateRowsLater(PropertyLayout layout, Queue<PropertyGroup> groups)
+    {
+        ElementId element = layout.Element;
+        Dispatcher.Dispatch(() =>
+        {
+            if (layout.Element != element ||
+                !layout.Root.IsVisible ||
+                _workspace.Session.Current.Find(element) is not DesignerNode node)
+            {
+                return;
+            }
+
+            PropertyGroup group = groups.Dequeue();
+            if (group.Body.IsVisible)
+            {
+                UpdateRows(layout, group, node);
+            }
+
+            if (groups.Count > 0)
+            {
+                UpdateRowsLater(layout, groups);
+            }
+        });
+    }
+
+    // Brings the group's rows up to the element's values; returns how many it built.
+    private int UpdateRows(PropertyLayout layout, PropertyGroup group, DesignerNode element)
+    {
+        int built = 0;
+        // The body holds the views of the rows that have one, in row order.
+        int index = 0;
+        foreach (InspectorRow row in group.Rows)
+        {
+            DesignerValue? value = element.Properties.GetValueOrDefault(row.Property.Name);
+            if (!row.Shows(value) && !row.TryShowInPlace(value))
+            {
+                if (row.View is not null)
+                {
+                    group.Body.RemoveAt(index);
+                }
+
+                row.ShowInPlace = null;
+                row.View = CreateRow(layout, row, value);
+                row.Value = value;
+                row.IsCurrent = true;
+                built++;
+                if (row.View is not null)
+                {
+                    group.Body.Insert(index, row.View);
+                }
+            }
+
+            if (row.View is not null)
+            {
+                index++;
+            }
+        }
+
+        return built;
     }
 
     // A property the XAML sets has a bold name and a reset button that removes the attribute;
     // an unset one shows its default, dimmed (see PropertyEditorContext). A bound one is
     // read-only here and edited in the Bindings section; another markup value, such as a
-    // resource, is shown as written until the user overrides it.
-    private View? CreateRow(DesignerNode selected, ControlDescriptor descriptor, PropertyDescriptor property)
+    // resource, is shown as written until the user overrides it. The row edits the element its
+    // layout shows at the time.
+    private View? CreateRow(PropertyLayout layout, InspectorRow inspectorRow, DesignerValue? written)
     {
-        DesignerValue? written = selected.Properties.GetValueOrDefault(property.Name);
+        PropertyDescriptor property = inspectorRow.Property;
         if (written is { Kind: DesignerValueKind.MarkupExtension } &&
             BindingMarkup.TryParse(written.Text, out BindingMarkup? binding))
         {
@@ -222,11 +391,9 @@ public partial class InspectorPane : ContentView
 
         Label name = NameLabel(property.Name);
         ToolTipProperties.SetText(name, $"{property.Name} ({property.ValueType.Name})");
-        Button reset = EditorButton("↺", $"property-reset-{property.Name}", $"Reset {property.Name} to its default");
-        reset.FontSize = 12;
-        ToolTipProperties.SetText(reset, "Reset to default");
-        reset.Clicked += (_, _) => _committer.Commit(selected.Id, property, null);
-        Grid row = PropertyRow(name, reset);
+        Grid row = PropertyRow(name);
+        // Created once the property is set: most rows never need one.
+        Button? reset = null;
         View? editor = null;
         View? panel = null;
 
@@ -234,7 +401,14 @@ public partial class InspectorPane : ContentView
         {
             name.FontAttributes = isSet ? FontAttributes.Bold : FontAttributes.None;
             name.SetDynamicResource(Label.TextColorProperty, isSet ? "TextPrimary" : "TextSecondary");
-            reset.IsVisible = isSet;
+            if (isSet && reset is null)
+            {
+                reset = ResetButton(property.Name);
+                reset.Clicked += (_, _) => _committer.Commit(layout.Element, property, null);
+                row.Add(reset, 2, 0);
+            }
+
+            reset?.IsVisible = isSet;
             if (isSet)
             {
                 editor?.Opacity = 1;
@@ -250,12 +424,16 @@ public partial class InspectorPane : ContentView
                 value,
                 newValue =>
                 {
-                    _committer.Commit(selected.Id, property, newValue);
-                    // A commit applied to the live control does not rebuild the inspector.
-                    ShowSetState(_workspace.Session.Current.Find(selected.Id)?.Properties.ContainsKey(property.Name) == true);
+                    _committer.Commit(layout.Element, property, newValue);
+                    // The row stays: it shows what was typed. If the document did not take that as
+                    // typed (it normalized or rejected it), the next refresh shows what it has.
+                    DesignerValue? committed = _workspace.Session.Current.Find(layout.Element)?.Properties.GetValueOrDefault(property.Name);
+                    inspectorRow.Value = committed;
+                    inspectorRow.IsCurrent = committed?.Text == newValue;
+                    ShowSetState(committed is not null);
                 },
                 _status.Error,
-                _defaults.Get(descriptor, property.Name));
+                _defaults.Get(layout.Descriptor, property.Name));
             if (!_editors.TryCreate(context, out editor) || editor is null)
             {
                 return false;
@@ -289,6 +467,7 @@ public partial class InspectorPane : ContentView
             View markup = null!;
             markup = MarkupValue(property.Name, written.Text, !editable ? null : () =>
             {
+                inspectorRow.IsCurrent = false;
                 row.Remove(markup);
                 PlaceEditor(null);
             });
@@ -303,11 +482,22 @@ public partial class InspectorPane : ContentView
         }
 
         ShowSetState(written is not null);
+        inspectorRow.ShowInPlace = value =>
+        {
+            if (value is { Kind: not DesignerValueKind.Literal } || editor is not IPropertyValueView view)
+            {
+                return false;
+            }
+
+            view.ShowValue(value?.Text);
+            ShowSetState(value is not null);
+            return true;
+        };
         return row;
     }
 
     // Name, editor and reset columns; a second row holds a wide editor or an editor's panel.
-    private static Grid PropertyRow(Label name, Button reset)
+    private static Grid PropertyRow(Label name)
     {
         var row = new Grid
         {
@@ -321,8 +511,15 @@ public partial class InspectorPane : ContentView
             RowDefinitions = { new RowDefinition(new GridLength(RowHeight)), new RowDefinition(GridLength.Auto) }
         };
         row.Add(name, 0, 0);
-        row.Add(reset, 2, 0);
         return row;
+    }
+
+    private static Button ResetButton(string propertyName)
+    {
+        Button reset = EditorButton("↺", $"property-reset-{propertyName}", $"Reset {propertyName} to its default");
+        reset.FontSize = 12;
+        ToolTipProperties.SetText(reset, "Reset to default");
+        return reset;
     }
 
     private static Label NameLabel(string propertyName) =>
@@ -456,4 +653,56 @@ public partial class InspectorPane : ContentView
         };
 
     private void OnSearchChanged(object? sender, TextChangedEventArgs e) => Refresh();
+
+    /// <summary>The rows of one property list, and the element they show.</summary>
+    private sealed class PropertyLayout(InspectorLayoutKey key, ControlDescriptor descriptor)
+    {
+        public InspectorLayoutKey Key { get; } = key;
+
+        public ControlDescriptor Descriptor { get; } = descriptor;
+
+        public VerticalStackLayout Root { get; } = new() { Spacing = 0 };
+
+        public List<PropertyGroup> Groups { get; } = [];
+
+        public ElementId Element { get; set; }
+    }
+
+    private sealed record PropertyGroup(string Name, Grid Header, Label Chevron, VerticalStackLayout Body, IReadOnlyList<InspectorRow> Rows);
+
+    /// <summary>
+    /// One property's row: built when its group first opens, and when its value changes either
+    /// shown in place (<see cref="ShowInPlace"/>) or built again.
+    /// </summary>
+    private sealed class InspectorRow(PropertyDescriptor property)
+    {
+        public PropertyDescriptor Property { get; } = property;
+
+        /// <summary>The row's view; null before it is built and for a property no editor handles.</summary>
+        public View? View { get; set; }
+
+        /// <summary>The value the row shows.</summary>
+        public DesignerValue? Value { get; set; }
+
+        /// <summary>False until the row is built, and after an edit the document did not take as shown.</summary>
+        public bool IsCurrent { get; set; }
+
+        /// <summary>Shows another literal value with the view as it is, if its editor can; null when it cannot.</summary>
+        public Func<DesignerValue?, bool>? ShowInPlace { get; set; }
+
+        public bool Shows(DesignerValue? value) => IsCurrent && Value == value;
+
+        /// <summary>Whether the row now shows the value without being rebuilt.</summary>
+        public bool TryShowInPlace(DesignerValue? value)
+        {
+            if (View is null || ShowInPlace?.Invoke(value) != true)
+            {
+                return false;
+            }
+
+            Value = value;
+            IsCurrent = true;
+            return true;
+        }
+    }
 }
