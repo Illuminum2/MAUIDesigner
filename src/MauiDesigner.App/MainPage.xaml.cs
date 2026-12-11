@@ -24,6 +24,9 @@ namespace MauiDesigner.App;
 /// </summary>
 public partial class MainPage : ContentPage
 {
+    // How long an operation runs before the busy overlay covers the window.
+    private static readonly TimeSpan BusyOverlayDelay = TimeSpan.FromMilliseconds(250);
+
     private static readonly IReadOnlyDictionary<DesignerStatusKind, string> StatusColorKeys =
         new Dictionary<DesignerStatusKind, string>
         {
@@ -55,6 +58,7 @@ public partial class MainPage : ContentPage
     private readonly PendingXamlRenderBatch _pendingRender = new();
     private bool _renderScheduled;
     private int _busyOperations;
+    private IDispatcherTimer? _busyDelay;
     private double _leftSidebarStartWidth;
     private double _rightSidebarStartWidth;
     private double _lastOpenLeftSidebarWidth = 260;
@@ -186,7 +190,7 @@ public partial class MainPage : ContentPage
             });
         }
 
-        _hierarchy.Refresh();
+        _hierarchy.Rebuild();
         _inspector.RefreshBindings();
     }
 
@@ -433,8 +437,8 @@ public partial class MainPage : ContentPage
             _status.ReportCommandFailure(command, exception.Message);
         }
 
-        PublishSelectionSnapshot();
-        PublishHierarchySnapshot();
+        // Also for commands that change neither the document nor the selection, such as Copy (CanPaste).
+        ScheduleSnapshots();
     }
 
     private void OnDocumentChanged(object? sender, DocumentChangedEventArgs e)
@@ -442,13 +446,7 @@ public partial class MainPage : ContentPage
         bool incremental = _committer.ConsumeIncrementalChange();
         bool suppressXamlWriteback = _loadingHostDocument || _xaml.IsApplyingText;
         _pendingRender.RecordDocumentChange(incremental, suppressXamlWriteback);
-        if (_busyOperations == 0)
-        {
-            SetBusy(true, incremental ? "Applying property..." : "Rendering design...");
-        }
-
-        PublishSelectionSnapshot();
-        PublishHierarchySnapshot();
+        ScheduleSnapshots();
         ScheduleRender();
     }
 
@@ -457,8 +455,11 @@ public partial class MainPage : ContentPage
 #if MACCATALYST
         RestoreMacCommandFocus();
 #endif
-        PublishSelectionSnapshot();
-        PublishHierarchySnapshot();
+        // The outline and handles follow the click at once; the panes follow in the render pass.
+        var stopwatch = Stopwatch.StartNew();
+        _canvas.RefreshSelectionChrome();
+        DesignerPerformance.Report("selection-chrome", stopwatch.Elapsed, 5);
+        ScheduleSnapshots();
         _pendingRender.RecordSelectionChange();
         ScheduleRender();
         _revealPending = !_selectingFromSource && !_loadingHostDocument && !_xaml.IsApplyingText;
@@ -469,8 +470,7 @@ public partial class MainPage : ContentPage
         MainThread.BeginInvokeOnMainThread(() =>
         {
             PublishToolboxSnapshot();
-            PublishSelectionSnapshot();
-            PublishHierarchySnapshot();
+            ScheduleSnapshots();
         });
 
     private void RebuildDesigner(bool suppressXamlWriteback = false)
@@ -504,7 +504,10 @@ public partial class MainPage : ContentPage
         RedoButton.IsEnabled = _workspace.Session.CanRedo;
     }
 
-    // Document and selection changes are batched and applied once per main-thread turn.
+    // Document and selection changes are batched and applied once, after the event that made
+    // them: an edit that also selects, or an undo that restores the selection, renders once.
+    // Dispatcher.Dispatch always queues; MainThread.BeginInvokeOnMainThread would run the pass
+    // at once, inside the event, since it is raised on the main thread.
     private void ScheduleRender()
     {
         if (_renderScheduled)
@@ -513,64 +516,33 @@ public partial class MainPage : ContentPage
         }
 
         _renderScheduled = true;
-        MainThread.BeginInvokeOnMainThread(() =>
-        {
-            _renderScheduled = false;
-            PendingXamlRenderState pending = _pendingRender.Consume();
-            try
-            {
-                UpdateUndoRedo();
-                if (pending.FullRebuild)
-                {
-                    RebuildDesigner(pending.SuppressXamlWriteback);
-                    return;
-                }
-
-                if (pending.DocumentChanged && !_xaml.IsDirty && !pending.SuppressXamlWriteback)
-                {
-                    _xaml.Refresh();
-                }
-
-                if (pending.SelectionChanged)
-                {
-                    RefreshSelection();
-                }
-                else if (pending.DocumentChanged)
-                {
-                    // A change applied to the live controls in place needs no re-render, but the
-                    // labels name elements by their properties (x:Name), so they follow every edit.
-                    RefreshElementLabels();
-                }
-            }
-            finally
-            {
-                if (pending.DocumentChanged)
-                {
-                    SetBusy(false);
-                }
-            }
-        });
+        Dispatcher.Dispatch(RenderPending);
     }
 
-    private void RefreshSelection()
+    private void RenderPending()
     {
-        var stopwatch = Stopwatch.StartNew();
-        _canvas.RefreshSelectionChrome();
-        stopwatch.Stop();
-        DesignerPerformance.Report("selection-chrome", stopwatch.Elapsed, 5);
-        RefreshElementLabels();
-        SetBusy(true, "Loading properties...");
-        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(1), () =>
+        _renderScheduled = false;
+        PendingXamlRenderState pending = _pendingRender.Consume();
+        UpdateUndoRedo();
+        if (pending.FullRebuild)
         {
-            try
-            {
-                _inspector.Refresh();
-            }
-            finally
-            {
-                SetBusy(false);
-            }
-        });
+            RebuildDesigner(pending.SuppressXamlWriteback);
+            return;
+        }
+
+        var stopwatch = Stopwatch.StartNew();
+        if (pending.DocumentChanged && !_xaml.IsDirty && !pending.SuppressXamlWriteback)
+        {
+            _xaml.Refresh();
+        }
+
+        // A change applied to the live controls in place needs no re-render, but the labels name
+        // elements by their properties (x:Name), and the inspector shows the values, which an IDE
+        // host may have set. Both redraw only what changed.
+        RefreshElementLabels();
+        _inspector.Refresh();
+        stopwatch.Stop();
+        DesignerPerformance.Report(pending.SelectionChanged ? "selection-panes" : "in-place-edit-panes", stopwatch.Elapsed, 16);
     }
 
     /// <summary>Redraws what names elements: the hierarchy rows and the selection path.</summary>
@@ -580,16 +552,43 @@ public partial class MainPage : ContentPage
         _hierarchy.Refresh();
     }
 
+    /// <summary>
+    /// Counts a long operation in or out. The overlay appears only once one has run for
+    /// <see cref="BusyOverlayDelay"/>, so operations that finish sooner show none.
+    /// </summary>
     private void SetBusy(bool busy, string? message = null)
     {
         _busyOperations = Math.Max(0, _busyOperations + (busy ? 1 : -1));
-        bool visible = _busyOperations > 0;
-        BusyOverlay.IsVisible = visible;
-        BusyIndicator.IsRunning = visible;
         if (message is not null)
         {
             BusyLabel.Text = message;
         }
+
+        if (_busyOperations == 0)
+        {
+            _busyDelay?.Stop();
+            ShowBusyOverlay(false);
+        }
+        else if (busy && _busyOperations == 1)
+        {
+            _busyDelay ??= CreateBusyDelay();
+            _busyDelay.Start();
+        }
+    }
+
+    private IDispatcherTimer CreateBusyDelay()
+    {
+        IDispatcherTimer timer = Dispatcher.CreateTimer();
+        timer.Interval = BusyOverlayDelay;
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) => ShowBusyOverlay(_busyOperations > 0);
+        return timer;
+    }
+
+    private void ShowBusyOverlay(bool visible)
+    {
+        BusyOverlay.IsVisible = visible;
+        BusyIndicator.IsRunning = visible;
     }
 
     private void OnLeftSidebarResizeRequested(object? sender, SidebarResizeEventArgs e) =>

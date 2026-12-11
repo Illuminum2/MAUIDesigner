@@ -24,6 +24,7 @@ public partial class MainPage
     // contains it has been written; selections that follow the IDE caret are not.
     private bool _revealPending;
     private bool _selectingFromSource;
+    private bool _snapshotsScheduled;
 
     private void AttachHostBridge()
     {
@@ -368,6 +369,26 @@ public partial class MainPage
             })
             .ToArray();
         _hostBridge.SendToolboxSnapshot(items);
+    }
+
+    /// <summary>
+    /// Sends the selection and hierarchy snapshots once, after the current main-thread turn: a
+    /// command that edits, selects and restores focus sends one pair, not one per event.
+    /// </summary>
+    private void ScheduleSnapshots()
+    {
+        if (!_hostBridge.IsHosted || _snapshotsScheduled)
+        {
+            return;
+        }
+
+        _snapshotsScheduled = true;
+        Dispatcher.Dispatch(() =>
+        {
+            _snapshotsScheduled = false;
+            PublishSelectionSnapshot();
+            PublishHierarchySnapshot();
+        });
     }
 
     private void PublishSelectionSnapshot()
