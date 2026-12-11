@@ -79,6 +79,12 @@ namespace MauiDesigner.Host.Protocol
         /// <summary>The document's binding problems changed (<c>designer.diagnostics</c>); an empty list clears them.</summary>
         public event EventHandler<IReadOnlyList<DesignerBindingDiagnostic>>? DiagnosticsChanged;
 
+        /// <summary>
+        /// A key the embedded designer left to the IDE's key bindings (<c>designer.unhandledKey</c>);
+        /// sent only to hosts with <see cref="HostFeatures.UnhandledKeys"/>.
+        /// </summary>
+        public event EventHandler<DesignerKeyStroke>? UnhandledKey;
+
         /// <summary>The binding problems of the latest <c>designer.diagnostics</c>.</summary>
         public IReadOnlyList<DesignerBindingDiagnostic> Diagnostics { get; private set; } =
             new List<DesignerBindingDiagnostic>();
@@ -298,6 +304,14 @@ namespace MauiDesigner.Host.Protocol
                 case MessageTypes.DesignerDiagnostics:
                     Diagnostics = message.BindingDiagnostics ?? new List<DesignerBindingDiagnostic>();
                     DiagnosticsChanged?.Invoke(this, Diagnostics);
+                    break;
+
+                case MessageTypes.DesignerUnhandledKey:
+                    if (message.KeyStroke is not null)
+                    {
+                        UnhandledKey?.Invoke(this, message.KeyStroke);
+                    }
+
                     break;
 
                 case MessageTypes.DesignerError:

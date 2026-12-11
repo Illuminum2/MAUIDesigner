@@ -63,6 +63,7 @@ class ProtocolTest {
     fun `a reveal without a symbol is not understood, diagnostics without a list clear`() {
         assertEquals(UnknownMessage(MessageTypes.REVEAL_SYMBOL), Protocol.decode("""{"type":"designer.revealSymbol","projectFile":"/a.csproj"}"""))
         assertEquals(Diagnostics(emptyList()), Protocol.decode("""{"type":"designer.diagnostics"}"""))
+        assertEquals(UnknownMessage(MessageTypes.UNHANDLED_KEY), Protocol.decode("""{"type":"designer.unhandledKey"}"""))
     }
 
     @Test
@@ -292,6 +293,8 @@ class ProtocolTest {
                 BindingDiagnostic("MissingDataType", "info", "The page has no x:DataType.", 0, 96),
             )),
             Diagnostics(emptyList()),
+            UnhandledKey(0x53, control = true, shift = false, alt = false),
+            UnhandledKey(0x74, control = false, shift = true, alt = true),
         )
     }
 }

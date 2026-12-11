@@ -13,6 +13,9 @@ public sealed class DocumentSession
     /// <summary>The <see cref="DocumentChangedEventArgs.Description"/> of a redo.</summary>
     public const string RedoDescription = "Redo";
 
+    /// <summary>The <see cref="DocumentChangedEventArgs.Description"/> of a <see cref="Reset"/>.</summary>
+    public const string OpenDescription = "Open";
+
     private readonly int _historyCapacity;
     private readonly LinkedList<DesignerDocument> _undo = [];
     private readonly Stack<DesignerDocument> _redo = [];
@@ -44,10 +47,11 @@ public sealed class DocumentSession
             return;
         }
 
-        PushUndo(Current);
+        DesignerDocument previous = Current;
+        PushUndo(previous);
         _redo.Clear();
         Current = next;
-        Changed?.Invoke(this, new DocumentChangedEventArgs(next, command.Description));
+        Changed?.Invoke(this, new DocumentChangedEventArgs(next, command.Description, previous));
     }
 
     public bool Undo()
@@ -57,10 +61,11 @@ public sealed class DocumentSession
             return false;
         }
 
-        _redo.Push(Current);
+        DesignerDocument previous = Current;
+        _redo.Push(previous);
         Current = _undo.Last.Value;
         _undo.RemoveLast();
-        Changed?.Invoke(this, new DocumentChangedEventArgs(Current, UndoDescription));
+        Changed?.Invoke(this, new DocumentChangedEventArgs(Current, UndoDescription, previous));
         return true;
     }
 
@@ -69,10 +74,11 @@ public sealed class DocumentSession
     {
         ArgumentNullException.ThrowIfNull(document);
         document.Validate();
+        DesignerDocument previous = Current;
         _undo.Clear();
         _redo.Clear();
         Current = document;
-        Changed?.Invoke(this, new DocumentChangedEventArgs(document, "Open"));
+        Changed?.Invoke(this, new DocumentChangedEventArgs(document, OpenDescription, previous));
     }
 
     public bool Redo()
@@ -82,9 +88,10 @@ public sealed class DocumentSession
             return false;
         }
 
-        PushUndo(Current);
+        DesignerDocument previous = Current;
+        PushUndo(previous);
         Current = document;
-        Changed?.Invoke(this, new DocumentChangedEventArgs(Current, RedoDescription));
+        Changed?.Invoke(this, new DocumentChangedEventArgs(Current, RedoDescription, previous));
         return true;
     }
 
@@ -98,4 +105,5 @@ public sealed class DocumentSession
     }
 }
 
-public sealed record DocumentChangedEventArgs(DesignerDocument Document, string Description);
+/// <summary>The session's document changed from <paramref name="Previous"/> to <paramref name="Document"/>.</summary>
+public sealed record DocumentChangedEventArgs(DesignerDocument Document, string Description, DesignerDocument Previous);

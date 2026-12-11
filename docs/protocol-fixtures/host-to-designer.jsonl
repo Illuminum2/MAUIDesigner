@@ -1,6 +1,6 @@
 {"type":"host.ready","host":"rider","fileName":"/work/App/MainPage.xaml"}
 {"type":"host.ready","host":"visual-studio"}
-{"type":"host.ready","host":"rider","fileName":"/work/App/MainPage.xaml","features":["requestBuild","revealSymbol","diagnostics"]}
+{"type":"host.ready","host":"rider","fileName":"/work/App/MainPage.xaml","features":["requestBuild","revealSymbol","diagnostics","unhandledKeys"]}
 {"type":"document.load","xaml":"<ContentPage xmlns=\"http://schemas.microsoft.com/dotnet/2021/maui\">\n  <Label Text=\"Grüße &amp; more\" />\n</ContentPage>\n","fileName":"/work/App/MainPage.xaml"}
 {"type":"document.load","xaml":"<Grid />"}
 {"type":"document.applied","revision":42}

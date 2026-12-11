@@ -254,7 +254,7 @@ Text/Split/Design `TextEditorWithPreview`:
 |---|---|---|
 | Transport | AF_UNIX socket (Windows 10 1803+) | AF_UNIX socket |
 | Designer window | Embedded: the top-level window of the designer process (EnumWindows by PID, visible, unowned) loses its caption styles and is `SetParent`ed into a heavyweight AWT `Canvas` in the tab; resized with the tab; restored on close. | Companion window `MAUI Designer — <file>`. The tab shows status, toolbar and **Show Designer Window** (`host.activate`); selecting the tab brings the window to the front (setting). |
-| Shortcuts | A low-level keyboard hook maps the Visual Studio host's shortcuts (`ShortcutMap`: Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down, Delete) to commands while the embedded designer has focus, unless a designer text box is focused (`designer.focusChanged`). Auto-repeat is ignored. Other designer shortcuts, such as the arrow-key nudge, reach the designer window. | Handled by the designer window itself. |
+| Shortcuts | A low-level keyboard hook maps the Visual Studio host's shortcuts (`ShortcutMap`: Ctrl+A/C/D/U/V/X/Y/Z, Ctrl+arrows, Ctrl+[ and Ctrl+] with or without Shift, Alt+Up/Down, Delete) to commands while the embedded designer has focus, unless a designer text box is focused (`designer.focusChanged`). Auto-repeat is ignored. Other designer shortcuts, such as the arrow-key nudge, reach the designer window. Keys the designer does not handle that belong to the IDE (chords with Ctrl or Alt, function keys: Ctrl+S, Shift+F10) come back as `designer.unhandledKey` and run the first enabled action the active keymap binds them to (`IdeKeyStrokes`, `DesignerController`). | Handled by the designer window itself. |
 | Status | **Compiles only, untested** (no Windows machine). | Tested headlessly (unit and socket integration tests); live test pending. |
 
 ## Tests
@@ -283,4 +283,4 @@ Text/Split/Design `TextEditorWithPreview`:
   local `HttpServer` playing GitHub: `ETag`/`304`, redirects, full download, wrong size or
   SHA-256, rate limit; nothing reaches the network).
 - `ManifestCliTest`, `ToolLocatorTest`, `MauiProjectDetectorTest`, `SocketPathsTest`,
-  `ShortcutMapTest`, `ToolWindowModelTest`.
+  `ShortcutMapTest`, `IdeKeyStrokesTest`, `ToolWindowModelTest`.

@@ -39,8 +39,9 @@ toolbox groups (at the top of the toolbox) onto the canvas or onto a row of the 
 Hierarchy** window (the row's container, or the nearest one around it, receives the control),
 or double-click one to insert it into the selected container (Visual Studio's own .NET MAUI
 toolbox group does not work with the designer); Ctrl+Z, Ctrl+Y, Ctrl+X/C/V, Delete and Ctrl+A
-act on the designer; the hierarchy window (*View › Other Windows*) docks beside Solution
-Explorer; designer errors appear in the status bar and in *Output › General*.
+act on the designer, and Visual Studio's other keys, such as Ctrl+S, Ctrl+Shift+B or F5, work
+in it too; the hierarchy window (*View › Other Windows*) docks beside Solution Explorer;
+designer errors appear in the status bar and in *Output › General*.
 
 ## Files
 
@@ -49,7 +50,7 @@ Explorer; designer errors appear in the status bar and in *Output › General*.
 | `MauiDesignerPackage.cs` | Registers the editor factory for `.xaml` (below the built-in XAML editor, so it is offered through *Open With*), the menu commands, the hierarchy tool window (docked as a tab beside Solution Explorer) and the options page. A UI context rule (one `.xaml` item selected) loads the package in the background. |
 | `MauiDesignerPackage.vsct`, `Commands/MauiDesignerCommands.cs` | *Open in MAUI Designer* in Solution Explorer's context menu of `.xaml` files of MAUI projects (`MauiProjectDetector` in `MauiDesigner.Host`: `UseMaui`, or the MAUI namespace on the root element), and *View › Other Windows › MAUI Designer Hierarchy*. |
 | `Options/GeneralOptionsPage.cs` | *Tools › Options › MAUI Designer › General*: *Show binding problems in the Error List* (default off; Visual Studio checks MAUI XAML bindings itself). |
-| `Editor/DesignerEditorFactory.cs`, `Editor/DesignerPane.cs` | The document tab: buffer sync, Visual Studio toolbox and Properties window. The designer's toolbox groups are moved above Visual Studio's own (`IVsToolbox6.MoveTab`), whose .NET MAUI groups have nothing the designer can use. The tab reads `MainPage.xaml [Designer]`, or `MainPage.xaml (MyApp) [Designer]` while another designer tab shows a `MainPage.xaml` of another project (`DesignerTabCaptions` in `MauiDesigner.Host`). The pane handles Edit.Undo, Redo, Cut, Copy, Paste, Delete and Select All (`IOleCommandTarget`; Visual Studio's key bindings turn Ctrl+Z and the others into these before the designer window sees the keys) as `host.command`s, unless a designer text box has the focus. Designer errors go to the status bar and the General output pane. |
+| `Editor/DesignerEditorFactory.cs`, `Editor/DesignerPane.cs` | The document tab: buffer sync, Visual Studio toolbox and Properties window. The designer's toolbox groups are moved above Visual Studio's own (`IVsToolbox6.MoveTab`), whose .NET MAUI groups have nothing the designer can use. The tab reads `MainPage.xaml [Designer]`, or `MainPage.xaml (MyApp) [Designer]` while another designer tab shows a `MainPage.xaml` of another project (`DesignerTabCaptions` in `MauiDesigner.Host`). The pane handles Edit.Undo, Redo, Cut, Copy, Paste, Delete and Select All (`IOleCommandTarget`; Visual Studio's key bindings turn Ctrl+Z and the others into these while a Visual Studio window has the keyboard) as `host.command`s, unless a designer text box has the focus. Keys typed into the designer window go to the designer process instead; those it does not handle come back as `designer.unhandledKey`, and the pane runs the command Visual Studio binds them to (`IdeKeyBindings`), Save saving this document. Designer errors go to the status bar and the General output pane. |
 | `Editor/DesignerToolboxPayload.cs` | Toolbox items carry the control type in the `MauiDesigner.ControlType` format and as `MauiDesigner.ControlType:<type>` Unicode text, which WinUI can read from Visual Studio's OLE drag when it cannot read the custom format (`ToolboxDragPayload` in `MauiDesigner.Host`). Double-clicking an item sends `insertControl`. The toolbox groups exist only while a designer tab is active, so the XAML text editor never offers their text. |
 | `Editor/DesignerControl.cs` | Starts the designer (or its project-specific host, showing the steps of its first build), named-pipe transport, toolbar, close handshake. Its status covers the tab with the native window hidden, which would otherwise be drawn over it. |
 | `Editor/NativeDesignerHost.cs` | Embeds the designer's window (`SetParent`) and forwards the shortcuts Visual Studio does not bind. |
@@ -109,9 +110,26 @@ repository root cover them.
 ## Not verified
 
 Release v0.2.0-beta.1 was installed and tested in Visual Studio 2026 18.13 on Windows 11 on
-2026-12-10; its known issues are in the main README's Status. These changes since then
-compile and are tested on macOS, but have not run in Visual Studio:
+2026-12-10; its known issues are in the main README's Status. That test confirmed *Open in
+MAUI Designer* and *Open With*, the first-open progress screen, double-click insertion from
+the toolbox (`IVsToolboxUser.ItemPicked`), Edit.Undo and Edit.Redo through the pane's
+`IOleCommandTarget` and the toolbar, the hierarchy window docked beside Solution Explorer and
+under *View › Other Windows*, hard-linked project hosts (per-user install), and the designer
+process closing with Visual Studio.
 
+Changed since then; these compile and are tested on macOS, but have not run in Visual Studio:
+
+- toolbox drops on the canvas: the Unicode text is read first, and any read failure falls
+  through to the next format (in 0.2.0-beta.1 a failure other than `COMException` probably
+  skipped the text). If a drop still fails, the message in *Output › General* names each
+  format's error and the formats Visual Studio's drag offered;
+- toolbox drops on rows of the hierarchy window;
+- `designer.unhandledKey`: that `IVsFilterKeys2.TranslateAcceleratorEx` finds the command of a
+  key the designer passes on (it reads the modifiers from the keyboard state, which
+  `IdeKeyBindings` sets for the call), that Ctrl+S saves the XAML document, that
+  `PostExecCommand` runs the others (Ctrl+Shift+S, Ctrl+Shift+B, F5, Ctrl+F4) in the right
+  context, and that nothing runs twice (Alt+F4, menu mnemonics);
+- undo and redo selecting the element of the step;
 - the designer's toolbox groups above Visual Studio's (whether `IVsToolbox6.MoveTab` puts a
   tab before the insertion point, and keeps the designer's groups in order);
 - the toolbox without the designer's own controls, and with CommunityToolkit.Maui's only for
@@ -121,29 +139,13 @@ compile and are tested on macOS, but have not run in Visual Studio:
   open and close (`VSFPROPID_EditorCaption`);
 - the version in the VSIX installer (the manifest's `DisplayName`).
 
-The v0.2.0-beta.1 test covered these changes from v0.1.0; apart from its known issues, its
-results for them are not recorded here:
-
-- the toolbox drop through Unicode text (whether WinUI's `DataPackageView` reads the text of
-  Visual Studio's toolbox drag; in 0.2.0-beta.1 drops still failed, possibly because a read
-  failure other than `COMException` skipped the text), toolbox drops on the hierarchy window,
-  and double-click
-  insertion (`IVsToolboxUser.ItemPicked`); removing the toolbox groups while the designer tab
-  is inactive;
-- Edit.Undo and the other Edit commands reaching the pane's `IOleCommandTarget` (and nothing
-  running twice through `NativeDesignerHost`'s shortcuts). If the designer process has the
-  keyboard focus, keys go to it directly and its own accelerators apply;
-- the first-open progress overlay (that hiding the `HwndHost` keeps its window, and the
-  designer appears once attached);
-- the `.vsct` (it is compiled only on Windows), *Open in MAUI Designer*, its UI context and the
-  background load, *View › Other Windows*, and the hierarchy window docking beside Solution
-  Explorer (its GUID changed, so a floating position saved by 0.1.0 is not reused);
-- whether the hard links of the project host's runtime succeed for an extension installed for
-  all users.
-
-Also never tried: *Build* (that `UpdateSolution_Done` arrives for the build started, and for
-one already running), *Go to* (best effort: whether the code model finds generic and nested
+Never tried: designer errors on the canvas and in the status bar (no page failed to load in
+the test), removing the toolbox groups while the designer tab is inactive, hard links for an
+extension installed for all users, cut, copy and paste, the hierarchy window's context-menu
+commands, *Build* (that `UpdateSolution_Done` arrives for the build started, and for one
+already running), *Go to* (best effort: whether the code model finds generic and nested
 ViewModels by `DesignerSymbols.SourceTypeName`, partial parts in other files, types in
 referenced projects), the options page and the Error List entries (opening the XAML in code
 view next to the designer tab on double-click), source navigation between the designer and
-XAML text views, and updates through the extension gallery (`ExtensionGallery.pkgdef`).
+XAML text views, updates through the extension gallery (`ExtensionGallery.pkgdef`), Visual
+Studio 2022 and arm64.

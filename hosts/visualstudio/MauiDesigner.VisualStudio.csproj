@@ -69,6 +69,7 @@
     <Compile Include="Editor\DesignerControl.cs" />
     <Compile Include="Editor\DesignerEditorFactory.cs" />
     <Compile Include="Editor\GridDefinitionsEditor.cs" />
+    <Compile Include="Editor\IdeKeyBindings.cs" />
     <Compile Include="Editor\DesignerToolboxPayload.cs" />
     <Compile Include="Editor\NativeDesignerHost.cs" />
     <Compile Include="Editor\NativeDesignerLocator.cs" />

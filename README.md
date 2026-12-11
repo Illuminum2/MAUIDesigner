@@ -331,14 +331,14 @@ See [`hosts/visualstudio/README.md`](hosts/visualstudio/README.md).
   no progress on the first open, errors only in the output pane, no Solution Explorer
   command, the floating hierarchy window and the two MAUI toolboxes.
   Release v0.2.0-beta.1, with fixes for these, was tested on Windows 11 with Visual Studio
-  2026 18.13 on 2026-12-10. Known issues in v0.2.0-beta.1: dragging items from the Visual
-  Studio toolbox onto the canvas, and Ctrl+S while the canvas has the focus. Found by that
-  test and fixed since, but not run in Visual Studio yet: the designer's own controls and
-  CommunityToolkit.Maui in the toolbox of projects without it, Visual Studio's empty .NET MAUI
-  toolbox groups above the designer's, the previous tab's tree in the hierarchy window while
-  a designer prepares, identical captions of two projects' `MainPage.xaml` tabs, and no
-  version in the VSIX installer (see
-  [`hosts/visualstudio/README.md`](hosts/visualstudio/README.md#not-verified)).
+  2026 18.13 on 2026-12-10. Its known issues, dragging items from the Visual Studio toolbox
+  onto the canvas and Ctrl+S while the canvas has the focus, are fixed since, as are the
+  other findings of that test: the designer's own controls and CommunityToolkit.Maui in the
+  toolbox of projects without it, Visual Studio's empty .NET MAUI toolbox groups above the
+  designer's, the previous tab's tree in the hierarchy window while a designer prepares,
+  identical captions of two projects' `MainPage.xaml` tabs, undo not selecting the element
+  it changed, and no version in the VSIX installer. These fixes have not run in Visual
+  Studio yet (see [`hosts/visualstudio/README.md`](hosts/visualstudio/README.md#not-verified)).
   The Rider plugin has not been run on Windows.
 - Releases: `release.yml` and `ci.yml` have not run on GitHub yet. The release packaging
   (`tools/release.py`) is tested, and was run here on a real universal macOS designer,

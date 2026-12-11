@@ -463,6 +463,36 @@ public sealed class HostedDesignerBridgeTests
     }
 
     [Fact]
+    public async Task Unhandled_keys_go_only_to_hosts_that_run_them()
+    {
+        string pipeName = NewPipeName();
+        using var server = new NamedPipeServerStream(
+            pipeName,
+            PipeDirection.InOut,
+            1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous);
+        using var bridge = new HostedDesignerBridge(new NamedPipeDesignerTransport(pipeName));
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bridge.HostReady += (_, _) => ready.TrySetResult();
+        bridge.Start();
+        await server.WaitForConnectionAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        using var reader = new StreamReader(server);
+        using var writer = new StreamWriter(server) { AutoFlush = true };
+        await AssertHandshakeAsync(reader);
+
+        bridge.SendUnhandledKey(new DesignerKeyStroke { VirtualKey = 0x74 });
+        await writer.WriteLineAsync("""{"type":"host.ready","host":"test","features":["unhandledKeys"]}""");
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        bridge.SendUnhandledKey(new DesignerKeyStroke { VirtualKey = 0x53, Control = true });
+
+        // Only the key sent after host.ready listed the feature.
+        DesignerMessage key = DesignerProtocol.Parse(await ReadLineAsync(reader))!;
+        Assert.Equal(MessageTypes.DesignerUnhandledKey, key.Type);
+        Assert.Equal((0x53, true), (key.KeyStroke!.VirtualKey, key.KeyStroke.Control));
+    }
+
+    [Fact]
     public void A_host_without_features_gets_no_diagnostics()
     {
         using var bridge = new HostedDesignerBridge(null);
