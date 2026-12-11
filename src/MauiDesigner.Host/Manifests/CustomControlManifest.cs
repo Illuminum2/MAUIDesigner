@@ -132,6 +132,14 @@ namespace MauiDesigner.Host.Manifests
             new List<RuntimePackageDefinition>();
 
         /// <summary>
+        /// The <see cref="Manifests.BundledPackages"/> the project references, directly or not.
+        /// The designer offers their controls from its own copy.
+        /// </summary>
+        [JsonPropertyName("bundledPackages")]
+        public List<RuntimePackageDefinition> BundledPackages { get; set; } =
+            new List<RuntimePackageDefinition>();
+
+        /// <summary>
         /// The native libraries of the same packages for the target's RID
         /// (<c>runtimes/&lt;rid&gt;/native/</c>), which the designer resolves for their P/Invokes.
         /// </summary>

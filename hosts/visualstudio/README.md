@@ -35,12 +35,12 @@ build). Projects: .NET MAUI projects targeting .NET 10, restored for Windows; .N
 open, but their third-party control packages cannot be loaded.
 
 In the designer tab: drag items from the **MAUI Designer – Layouts / Input / Display / …**
-toolbox groups onto the canvas or onto a row of the **MAUI Designer Hierarchy** window (the
-row's container, or the nearest one around it, receives the control), or double-click one to
-insert it into the selected container (Visual Studio's own .NET MAUI toolbox group does not
-work with the designer); Ctrl+Z, Ctrl+Y, Ctrl+X/C/V, Delete and Ctrl+A act on the designer;
-the hierarchy window (*View › Other Windows*) docks beside Solution Explorer; designer errors
-appear in the status bar and in *Output › General*.
+toolbox groups (at the top of the toolbox) onto the canvas or onto a row of the **MAUI Designer
+Hierarchy** window (the row's container, or the nearest one around it, receives the control),
+or double-click one to insert it into the selected container (Visual Studio's own .NET MAUI
+toolbox group does not work with the designer); Ctrl+Z, Ctrl+Y, Ctrl+X/C/V, Delete and Ctrl+A
+act on the designer; the hierarchy window (*View › Other Windows*) docks beside Solution
+Explorer; designer errors appear in the status bar and in *Output › General*.
 
 ## Files
 
@@ -49,7 +49,7 @@ appear in the status bar and in *Output › General*.
 | `MauiDesignerPackage.cs` | Registers the editor factory for `.xaml` (below the built-in XAML editor, so it is offered through *Open With*), the menu commands, the hierarchy tool window (docked as a tab beside Solution Explorer) and the options page. A UI context rule (one `.xaml` item selected) loads the package in the background. |
 | `MauiDesignerPackage.vsct`, `Commands/MauiDesignerCommands.cs` | *Open in MAUI Designer* in Solution Explorer's context menu of `.xaml` files of MAUI projects (`MauiProjectDetector` in `MauiDesigner.Host`: `UseMaui`, or the MAUI namespace on the root element), and *View › Other Windows › MAUI Designer Hierarchy*. |
 | `Options/GeneralOptionsPage.cs` | *Tools › Options › MAUI Designer › General*: *Show binding problems in the Error List* (default off; Visual Studio checks MAUI XAML bindings itself). |
-| `Editor/DesignerEditorFactory.cs`, `Editor/DesignerPane.cs` | The document tab: buffer sync, Visual Studio toolbox and Properties window. The pane handles Edit.Undo, Redo, Cut, Copy, Paste, Delete and Select All (`IOleCommandTarget`; Visual Studio's key bindings turn Ctrl+Z and the others into these before the designer window sees the keys) as `host.command`s, unless a designer text box has the focus. Designer errors go to the status bar and the General output pane. |
+| `Editor/DesignerEditorFactory.cs`, `Editor/DesignerPane.cs` | The document tab: buffer sync, Visual Studio toolbox and Properties window. The designer's toolbox groups are moved above Visual Studio's own (`IVsToolbox6.MoveTab`), whose .NET MAUI groups have nothing the designer can use. The tab reads `MainPage.xaml [Designer]`, or `MainPage.xaml (MyApp) [Designer]` while another designer tab shows a `MainPage.xaml` of another project (`DesignerTabCaptions` in `MauiDesigner.Host`). The pane handles Edit.Undo, Redo, Cut, Copy, Paste, Delete and Select All (`IOleCommandTarget`; Visual Studio's key bindings turn Ctrl+Z and the others into these before the designer window sees the keys) as `host.command`s, unless a designer text box has the focus. Designer errors go to the status bar and the General output pane. |
 | `Editor/DesignerToolboxPayload.cs` | Toolbox items carry the control type in the `MauiDesigner.ControlType` format and as `MauiDesigner.ControlType:<type>` Unicode text, which WinUI can read from Visual Studio's OLE drag when it cannot read the custom format (`ToolboxDragPayload` in `MauiDesigner.Host`). Double-clicking an item sends `insertControl`. The toolbox groups exist only while a designer tab is active, so the XAML text editor never offers their text. |
 | `Editor/DesignerControl.cs` | Starts the designer (or its project-specific host, showing the steps of its first build), named-pipe transport, toolbar, close handshake. Its status covers the tab with the native window hidden, which would otherwise be drawn over it. |
 | `Editor/NativeDesignerHost.cs` | Embeds the designer's window (`SetParent`) and forwards the shortcuts Visual Studio does not bind. |
@@ -58,8 +58,8 @@ appear in the status bar and in *Output › General*.
 | `Editor/SymbolNavigation.cs` | The designer's *Go to* on a binding (`designer.revealSymbol`), through the DTE code model: the ViewModel type in the document's project, else in the solution's other projects; in it the Toolkit source member (`_title`, `SaveAsync`) or the member, in any partial part, else the type. Not found: status bar. |
 | `Editor/BindingProblemList.cs` | With the option on, the designer's binding problems (`designer.diagnostics`) in the Error List; double-click selects the range in the XAML text. Shown only while the buffer has the text the designer last saw (line endings aside, `DesignerTextLines`); cleared on edits until the designer catches up, and when the tab closes. |
 | `Projects/ProjectManifestProvider.cs` | Finds the document's project; manifests come from `MauiDesigner.Host`. `ProjectInfo` reads the project's `TargetPath` for `project.info`, which the session sends after every `document.load` so the designer can read the ViewModels from the build (`docs/mvvm.md`). |
-| `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree, with each element's `x:Name`; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands, enabled for the right-clicked row (`DesignerStructureCommands`). Rows can be dragged onto other rows, and toolbox items onto rows (select the row, then `insertControl`). Without a designer tab it says to open a XAML file with MAUI Designer. |
-| `ExtensionGallery.pkgdef` | Registers the release feed `https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/vs-gallery.atom` as a private extension gallery (`ExtensionManager\Repositories`), so *Extensions / Manage Extensions / Updates* offers new releases. Packed as a `VsPackage` asset. |
+| `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree, with each element's `x:Name`; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands, enabled for the right-clicked row (`DesignerStructureCommands`). Rows can be dragged onto other rows, and toolbox items onto rows (select the row, then `insertControl`). Without a designer tab it says to open a XAML file with MAUI Designer; for a designer tab that has not sent its tree yet (still preparing or starting), that the tree follows, instead of another tab's tree. |
+| `ExtensionGallery.pkgdef` | Registers the release feed `https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/vs-gallery.atom` as a private extension gallery (`ExtensionManager\Repositories`), so *Extensions / Manage Extensions / Updates* offers new releases. Not pre-releases (betas such as v0.2.0-beta.1): GitHub's latest release is never one, so they are installed by hand from the Releases page. Packed as a `VsPackage` asset. |
 
 Everything that is not Visual Studio specific (protocol, `project.assets.json`, manifest
 generation, the project-specific host build) is in `src/MauiDesigner.Host`, shared with
@@ -86,7 +86,9 @@ project's `.xaml` file with *Open With… › MAUI Designer*.
 
 The checked-in version is `0.0.0.0` (manifest `Identity Version` and `AssemblyVersion`).
 `release.yml` (through `ci.yml`'s `vsix` job) writes `<MAJOR>.<MINOR>.<PATCH>.<run number>`
-into both with `tools/release.py stamp-vsix` and builds with
+into both with `tools/release.py stamp-vsix`, which also appends the release version to the
+manifest's `DisplayName` (*MAUI Designer 0.2.0-beta.1*, because the VSIX installer shows no
+version), and builds with
 `/p:MauiDesignerVersion=<version> /p:MauiDesignerBuildNumber=<run number>`, which stamp the
 designer published into `native/`. Releases attach the VSIX as
 `MauiDesigner.VisualStudio-<version>.vsix` and the gallery feed `vs-gallery.atom` that
@@ -106,9 +108,21 @@ repository root cover them.
 
 ## Not verified
 
-Release v0.1.0 was installed and run in Visual Studio 2026 18.13 on Windows 11 (see the main
-README's Status). These changes since then compile and are tested on macOS, but have not run
-in Visual Studio:
+Release v0.2.0-beta.1 was installed and tested in Visual Studio 2026 18.13 on Windows 11 on
+2026-12-10; its known issues are in the main README's Status. These changes since then
+compile and are tested on macOS, but have not run in Visual Studio:
+
+- the designer's toolbox groups above Visual Studio's (whether `IVsToolbox6.MoveTab` puts a
+  tab before the insertion point, and keeps the designer's groups in order);
+- the toolbox without the designer's own controls, and with CommunityToolkit.Maui's only for
+  projects that reference it;
+- the hierarchy window clearing its tree for a designer tab that is still preparing;
+- the project name in the captions of designer tabs of equally named files, updated as tabs
+  open and close (`VSFPROPID_EditorCaption`);
+- the version in the VSIX installer (the manifest's `DisplayName`).
+
+The v0.2.0-beta.1 test covered these changes from v0.1.0; apart from its known issues, its
+results for them are not recorded here:
 
 - the toolbox drop through Unicode text (whether WinUI's `DataPackageView` reads the text of
   Visual Studio's toolbox drag; in 0.2.0-beta.1 drops still failed, possibly because a read

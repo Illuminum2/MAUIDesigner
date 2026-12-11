@@ -72,7 +72,7 @@ ignored.
 | `host.ready` | `host`, `fileName`, `features?` | Hello. `features`: the optional designer requests the host handles (`requestBuild`, `revealSymbol`, `diagnostics`; section 8); missing means none. |
 | `document.load` | `xaml`, `fileName?` | Replace the designer document. Sent on connect and whenever the user edits the XAML text in the IDE (debounced ~250 ms, skipped while the text equals the last XAML the designer sent). Clears the designer's unacknowledged change. Starts a new designer undo history: designer undo covers the designer's own edits since the IDE's text, and never goes back past it (the IDE's undo owns text edits). Text equal to the designer's current text (a reconnect's replay) changes nothing and keeps the history. The text may rely on MAUI's implicit XAML namespaces (no `xmlns`/`xmlns:x`, as in .NET 11's `dotnet new maui`); the designer's writes keep it so. |
 | `document.applied` | `revision` | Ack: the host applied the designer's `document.changed` with this revision (or newer). |
-| `manifests.push` | `target`, `manifests`, `assemblies`, `startupMethods`, `diagnostics` | Project controls (section 4). |
+| `manifests.push` | `target`, `manifests`, `assemblies`, `bundledPackages?`, `startupMethods`, `diagnostics` | Project controls (section 4). |
 | `host.command` | `command`, `controlType?`, `elementId?`, `propertyName?`, `value?` | See command list below. |
 | `host.close` | `requestId` | Editor tab is closing. Designer answers `designer.closed` then may exit. |
 | `host.activate` | — | Bring the designer window to the front (macOS companion-window mode). |
@@ -183,6 +183,7 @@ The startup-manifest file and the `manifests.push` body have the same shape:
   "assemblies": [{ "path": "/Users/me/.nuget/packages/designerfixture.controls/1.0.0/lib/net10.0-maccatalyst26.0/DesignerFixture.Controls.dll",
                    "package": "DesignerFixture.Controls", "isRoot": true }],
   "packages": [{ "id": "DesignerFixture.Controls", "version": "1.0.0" }],
+  "bundledPackages": [],
   "nativeLibraries": [{ "path": "/Users/me/.nuget/packages/designerfixture.native/1.0.0/runtimes/maccatalyst-arm64/native/libDesignerFixtureNative.dylib",
                         "package": "DesignerFixture.Native" }],
   "startupMethods": [{ "package": "DesignerFixture.Controls", "assembly": "DesignerFixture.Controls",
@@ -195,13 +196,18 @@ The startup-manifest file and the `manifests.push` body have the same shape:
   (`net10.0-maccatalyst/maccatalyst-arm64`, `net10.0-windows10.0.19041.0/win-x64`), or `""`
   when none was found.
 - The designer reads the same `ProjectControlManifest` type, but uses only `target`, `manifests[].package`, `manifests[].xmlns.uri`, `assemblies`,
-  `nativeLibraries`, `startupMethods` and `diagnostics`; it ignores the other manifest fields and `packages`.
+  `bundledPackages`, `nativeLibraries`, `startupMethods` and `diagnostics`; it ignores the other manifest fields and `packages`.
   `packages` (the control packages plus their non-framework dependency closure) is what
   `build-host` needs. Hosts should pass the JSON through unchanged.
 - `nativeLibraries` (added later; a missing field means none) are the loadable native
   libraries of the same packages for the target's RID (`runtimes/<rid>/native/`: `.dylib`,
   `.so`, `.dll` and framework binaries). The designer resolves the packages' P/Invokes
   against them.
+- `bundledPackages` (added after 0.2.0-beta.1; a missing field means none) are the packages the
+  designer is built with (`BundledPackages`: CommunityToolkit.Maui) that the project
+  references, directly or not. They are never in `manifests`, `assemblies` or `packages`: the
+  designer uses its own copy, and its toolbox offers their controls only when they are listed
+  here (or, standalone, when there is no project).
 - `startupMethods` are public static `Configure*(this MauiAppBuilder)` extension methods,
   not `Use*`.
 - Diagnostics that concern the whole project have `"package": ""`.

@@ -7,7 +7,8 @@
         version, tag, display_version, prerelease, vsix_version.
     release.py stamp-vsix --version V --build N [--project-dir DIR]
         Writes <MAJOR>.<MINOR>.<PATCH>.<N> into the VSIX manifest's Identity Version and
-        into AssemblyVersion/AssemblyFileVersion (they must agree, see the VS tests).
+        into AssemblyVersion/AssemblyFileVersion (they must agree, see the VS tests), and
+        appends V to the manifest's DisplayName, which the VSIX installer shows.
     release.py assets --dir DIR --version V --tag T [--repository OWNER/NAME]
         Checks that DIR holds exactly the release assets, looks inside each one, and writes
         release-manifest.json and SHA256SUMS next to them.
@@ -120,9 +121,12 @@ def _replace_once(path, pattern, replacement, what):
 
 
 def stamp_vsix(project_dir, version, build):
-    four_part = vsix_version(parse_version(version)[0], build)
-    _replace_once(os.path.join(project_dir, "source.extension.vsixmanifest"),
-                  r'(<Identity\b[^>]*?\bVersion=")[^"]*(")', rf"\g<1>{four_part}\g<2>", "Identity Version")
+    version = parse_version(version)[0]
+    four_part = vsix_version(version, build)
+    manifest = os.path.join(project_dir, "source.extension.vsixmanifest")
+    _replace_once(manifest, r'(<Identity\b[^>]*?\bVersion=")[^"]*(")', rf"\g<1>{four_part}\g<2>", "Identity Version")
+    # The installer shows no version, so an update would look like a first install.
+    _replace_once(manifest, r"(<DisplayName>[^<]*)(</DisplayName>)", rf"\g<1> {version}\g<2>", "DisplayName")
     assembly_info = os.path.join(project_dir, "Properties", "AssemblyInfo.cs")
     for attribute in ("AssemblyVersion", "AssemblyFileVersion"):
         _replace_once(assembly_info, rf'(\[assembly:\s*{attribute}\(")[^"]*("\)\])', rf"\g<1>{four_part}\g<2>",
