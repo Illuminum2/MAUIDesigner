@@ -58,7 +58,7 @@ bar and in *Output › General*.
 | `Editor/BindingProblemList.cs` | With the option on, the designer's binding problems (`designer.diagnostics`) in the Error List; double-click selects the range in the XAML text. Shown only while the buffer has the text the designer last saw (line endings aside, `DesignerTextLines`); cleared on edits until the designer catches up, and when the tab closes. |
 | `Projects/ProjectManifestProvider.cs` | Finds the document's project; manifests come from `MauiDesigner.Host`. `ProjectInfo` reads the project's `TargetPath` for `project.info`, which the session sends after every `document.load` so the designer can read the ViewModels from the build (`docs/mvvm.md`). |
 | `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree, with each element's `x:Name`; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands, enabled for the right-clicked row (`DesignerStructureCommands`). Without a designer tab it says to open a XAML file with MAUI Designer; for a designer tab that has not sent its tree yet (still preparing or starting), that the tree follows, instead of another tab's tree. |
-| `ExtensionGallery.pkgdef` | Registers the release feed `https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/vs-gallery.atom` as a private extension gallery (`ExtensionManager\Repositories`), so *Extensions / Manage Extensions / Updates* offers new releases. Packed as a `VsPackage` asset. |
+| `ExtensionGallery.pkgdef` | Registers the release feed `https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/vs-gallery.atom` as a private extension gallery (`ExtensionManager\Repositories`), so *Extensions / Manage Extensions / Updates* offers new releases. Not pre-releases (betas such as v0.2.0-beta.1): GitHub's latest release is never one, so they are installed by hand from the Releases page. Packed as a `VsPackage` asset. |
 
 Everything that is not Visual Studio specific (protocol, `project.assets.json`, manifest
 generation, the project-specific host build) is in `src/MauiDesigner.Host`, shared with
@@ -107,9 +107,21 @@ repository root cover them.
 
 ## Not verified
 
-Release v0.1.0 was installed and run in Visual Studio 2026 18.13 on Windows 11 (see the main
-README's Status). These changes since then compile and are tested on macOS, but have not run
-in Visual Studio:
+Release v0.2.0-beta.1 was installed and tested in Visual Studio 2026 18.13 on Windows 11 on
+2026-12-10; its known issues are in the main README's Status. These changes since then
+compile and are tested on macOS, but have not run in Visual Studio:
+
+- the designer's toolbox groups above Visual Studio's (whether `IVsToolbox6.MoveTab` puts a
+  tab before the insertion point, and keeps the designer's groups in order);
+- the toolbox without the designer's own controls, and with CommunityToolkit.Maui's only for
+  projects that reference it;
+- the hierarchy window clearing its tree for a designer tab that is still preparing;
+- the project name in the captions of designer tabs of equally named files, updated as tabs
+  open and close (`VSFPROPID_EditorCaption`);
+- the version in the VSIX installer (the manifest's `DisplayName`).
+
+The v0.2.0-beta.1 test covered these changes from v0.1.0; apart from its known issues, its
+results for them are not recorded here:
 
 - the toolbox drop through Unicode text (whether WinUI's `DataPackageView` reads the text of
   Visual Studio's toolbox drag) and double-click insertion (`IVsToolboxUser.ItemPicked`);

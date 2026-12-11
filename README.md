@@ -18,7 +18,7 @@ Everything is on the [Releases](https://github.com/Illuminum2/MAUIDesigner/relea
 | You use | Download and install | First use | Updates |
 |---|---|---|---|
 | Rider (Windows, macOS) | `maui-designer-rider-<version>.zip`, then *Settings / Plugins / ⚙ / Install Plugin from Disk…*. The designer is inside. | Open a XAML file of a MAUI project and select the **MAUI Designer** tab at the bottom of the editor. | Add `https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/updatePlugins.xml` under *Settings / Plugins / ⚙ / Manage Plugin Repositories…*; Rider then offers new versions like Marketplace ones. |
-| Visual Studio 2022/2026 (Windows) | `MauiDesigner.VisualStudio-<version>.vsix` (176 MB). **Close Visual Studio first**, then double-click the file. The designer is inside (about 470 MB installed). | In Solution Explorer, right-click a `.xaml` file of a MAUI project › **Open in MAUI Designer**, or › *Open With…* › **MAUI Designer**. The first open of each project prepares a designer for it, which takes about half a minute and shows its progress in the tab. | Automatic: the extension registers its own gallery, so *Extensions / Manage Extensions / Updates* offers new versions. |
+| Visual Studio 2022/2026 (Windows) | `MauiDesigner.VisualStudio-<version>.vsix` (176 MB). **Close Visual Studio first**, then double-click the file. The designer is inside (about 470 MB installed). | In Solution Explorer, right-click a `.xaml` file of a MAUI project › **Open in MAUI Designer**, or › *Open With…* › **MAUI Designer**. The first open of each project prepares a designer for it, which takes about half a minute and shows its progress in the tab. | Automatic: the extension registers its own gallery, so *Extensions / Manage Extensions / Updates* offers new versions. Not pre-releases (betas such as `0.2.0-beta.1`): install those by hand as above. |
 | The designer on its own | macOS: `MAUIDesigner-<version>-macos-universal.zip`; Windows: `MAUIDesigner-<version>-win-x64.zip` (run `MauiDesigner.exe`, no install needed). | Start it, optionally with a `.xaml` file to open. | Not yet automatic; download the new zip. |
 | The manifest CLI | `MAUIDesigner-Cli-<version>.zip`, run `dotnet MauiDesigner.Cli.dll` (needs a .NET 10 runtime). | [`docs/cli.md`](docs/cli.md) | Download the new zip. |
 
@@ -172,11 +172,18 @@ See [`hosts/visualstudio/README.md`](hosts/visualstudio/README.md).
   Designer* opens the designer embedded in the document tab; the project-specific designer
   is built on the first open of a project (about 30 s); the designer's toolbox groups appear,
   the hierarchy window opens, the designer toolbar's Undo works, and designer errors reach
-  *Output › General*. That test found the problems fixed since:
-  dropping toolbox items, Ctrl+Z/Ctrl+Y, no progress on the first open, errors only in the
-  output pane, no Solution Explorer command, the floating hierarchy window and the two MAUI
-  toolboxes. These fixes compile and are tested on macOS but have not been run in Visual
-  Studio yet (see [`hosts/visualstudio/README.md`](hosts/visualstudio/README.md#not-verified)).
+  *Output › General*. That test found problems with dropping toolbox items, Ctrl+Z/Ctrl+Y,
+  no progress on the first open, errors only in the output pane, no Solution Explorer
+  command, the floating hierarchy window and the two MAUI toolboxes.
+  Release v0.2.0-beta.1, with fixes for these, was tested on Windows 11 with Visual Studio
+  2026 18.13 on 2026-12-10. Known issues in v0.2.0-beta.1: dragging items from the Visual
+  Studio toolbox onto the canvas, and Ctrl+S while the canvas has the focus. Found by that
+  test and fixed since, but not run in Visual Studio yet: the designer's own controls and
+  CommunityToolkit.Maui in the toolbox of projects without it, Visual Studio's empty .NET MAUI
+  toolbox groups above the designer's, the previous tab's tree in the hierarchy window while
+  a designer prepares, identical captions of two projects' `MainPage.xaml` tabs, and no
+  version in the VSIX installer (see
+  [`hosts/visualstudio/README.md`](hosts/visualstudio/README.md#not-verified)).
   The Rider plugin has not been run on Windows.
 - Releases: `release.yml` and `ci.yml` have not run on GitHub yet. The release packaging
   (`tools/release.py`) is tested, and was run here on a real universal macOS designer,
