@@ -17,11 +17,20 @@
             -->
             <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
                 <HorizontalStackLayout VerticalOptions="Center" Spacing="4">
+                    <!-- A Picker opens a wheel on Mac Catalyst, so there the button opens a native menu. -->
                     <Picker
                         x:Name="DevicePicker"
                         AutomationId="canvas-device"
+                        IsVisible="{OnPlatform Default=True, MacCatalyst=False}"
                         WidthRequest="140"
                         SelectedIndexChanged="OnDeviceChanged" />
+                    <Button
+                        x:Name="DeviceMenuButton"
+                        AutomationId="canvas-device-menu"
+                        IsVisible="{OnPlatform Default=False, MacCatalyst=True}"
+                        SemanticProperties.Description="Choose the canvas size"
+                        ToolTipProperties.Text="Canvas size"
+                        Style="{StaticResource CanvasToolbarButton}" />
                     <BoxView Style="{StaticResource ToolbarSeparator}" />
                     <Button
                         AutomationId="canvas-zoom-out"
@@ -89,6 +98,16 @@
                         SemanticProperties.Description="Toggle canvas rulers"
                         Style="{StaticResource CanvasToolbarButton}"
                         Text="Rulers" />
+                    <Button
+                        x:Name="GuidesButton"
+                        AutomationId="canvas-guides"
+                        ContentLayout="Left,6"
+                        ImageSource="canvas_guides.png"
+                        Clicked="OnGuidesClicked"
+                        SemanticProperties.Description="Toggle the layout guides"
+                        ToolTipProperties.Text="Outline layout containers"
+                        Style="{StaticResource CanvasToolbarButton}"
+                        Text="Guides" />
                     <Stepper
                         x:Name="GridSizeStepper"
                         AutomationId="canvas-grid-size"
@@ -120,6 +139,7 @@
             SizeChanged="OnViewportSizeChanged"
             ToolboxDropFailed="OnToolboxDropFailed"
             ToolboxDropRequested="OnToolboxDropRequested"
+            HoverChanged="OnHoverChanged"
             ZoomRequested="OnZoomRequested">
             <Grid
                 x:Name="TransformHost"
@@ -166,20 +186,29 @@
                 <Label FontSize="9" Text="{OnPlatform Default='Middle-drag or Space+drag to pan  •  Ctrl+wheel to zoom', MacCatalyst='Scroll, Space+drag or Option+drag to pan  •  Pinch or ⌘+scroll to zoom'}" TextColor="{StaticResource TextSecondary}" />
             </Border>
             <!--
-                Selection handles, unzoomed and above the rulers and the hint
-                (ControlMaterializer.AttachSelectionHandleLayer); they are kept clear of the rulers.
+                The interaction chrome (selection, hover, layout guides, drag ghost, drop
+                feedback, alignment guides), drawn unzoomed over the design and clear of the
+                rulers (Rendering/CanvasInteractionOverlay).
+            -->
+            <GraphicsView x:Name="InteractionOverlay" AutomationId="canvas-overlay" InputTransparent="True" />
+            <!--
+                The hit areas of the selection handles, unzoomed and above the rulers and the hint
+                (ControlMaterializer.AttachCanvas); they are kept clear of the rulers.
             -->
             <AbsoluteLayout
                 x:Name="SelectionHandleLayer"
                 AutomationId="selection-handles"
                 CascadeInputTransparent="False"
                 InputTransparent="True" />
-            <!-- Covers the canvas while the document's XAML cannot be loaded (ShowLoadError). -->
+            <!--
+                Over the canvas while the document's XAML cannot be loaded (ShowLoadError): the
+                only message the canvas shows. The last design that loaded stays visible, dimmed.
+            -->
             <Grid
                 x:Name="LoadErrorPanel"
                 Padding="24"
                 AutomationId="canvas-load-error"
-                BackgroundColor="{StaticResource CanvasBackdrop}"
+                BackgroundColor="{StaticResource Scrim}"
                 InputTransparent="False"
                 IsVisible="False">
                 <Border

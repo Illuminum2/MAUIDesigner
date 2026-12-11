@@ -52,12 +52,19 @@ public partial class InspectorPane
 
     private void RenderBindings(DesignerNode? selected)
     {
-        BindingsHost.Clear();
         _editorShown = false;
         if (_editing is { } editing && editing.Element != selected?.Id)
         {
             _editing = null;
         }
+
+        // A closed section is rendered when it opens, not on every selection.
+        if (!BindingsSection.IsExpanded)
+        {
+            return;
+        }
+
+        BindingsHost.Clear();
 
         // An item template has no properties to bind, but shows its item type and its problems.
         ControlDescriptor? descriptor = null;

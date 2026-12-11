@@ -56,7 +56,7 @@ starts, so it shows no window or Dock icon.
 ### Tests
 
 ```sh
-dotnet test tests/MauiDesigner.Core.Tests         # 226 tests
+dotnet test tests/MauiDesigner.Core.Tests         # 478 tests
 dotnet test tests/MauiDesigner.App.Hosting.Tests  # 9 tests: named pipe + Unix socket
 dotnet test tests/MauiDesigner.App.PropertyEditing.Tests
 ```
@@ -161,9 +161,11 @@ FAKE_HOST_DEVFLOW_PORT=9405 python3 tools/fake_host.py \
 `--pointer-checks` drives the canvas with pointer drags at 50 %, 100 % and 200 % zoom, before
 the usual steps, and checks each result in the `document.changed` XAML or the selection
 snapshot: zooming about the pointer, the handles' size and hit test, moving and resizing
-with the handles (snapped), the marquee, moving an element by its body, ⌥+drag panning,
+with the handles (snapped to the grid), an alignment guide winning over the grid, ⌘+drag
+moving without snapping, the marquee, moving an element by its body, ⌥+drag panning,
 resizing a stack child (`WidthRequest` only), dragging an element into a stack, and a
-toolbox drag. It reloads the page for each zoom.
+toolbox drag. It reloads the page for each zoom. The drags that check grid snapping keep
+clear of the alignment guides at every zoom (5 screen points are 10 design points at 50 %).
 
 The drags go through `Platforms/MacCatalyst/CanvasPointerProbe.cs`, Debug-only DevFlow
 actions (`POST /api/v1/invoke/actions/canvas-state`, `canvas-reset`, `canvas-pinch`,
@@ -200,7 +202,7 @@ Right-clicking an element, on the canvas or in the hierarchy, opens one shared m
 
 On macOS the same commands are in the menu bar under **Arrange** (Bring to Front, Bring Forward, Send Backward, Send to Back, Wrap In, Unwrap, and the row and column commands), between Design and View. A command is greyed out when it doesn't apply to the selection.
 
-The hierarchy rows and the selection path name each element by its type and `x:Name`. They are redrawn after every document change, including edits applied to the live controls in place (which do not re-render the canvas), so a renamed element shows its new name at once.
+The hierarchy rows and the selection path name each element by its type and `x:Name`. They follow every document change, including edits applied to the live controls in place (which do not re-render the canvas), so a renamed element shows its new name at once. While the same elements are listed in the same order, the hierarchy redraws only the rows that look different and restyles the selected ones; it rebuilds the list when elements are added, removed, moved or collapsed.
 
 Wrapping hands the element's place in its parent to the new container: its Grid cell, its AbsoluteLayout bounds, or the content slot it filled. Unwrapping a single child hands that place back. Deleting a row or column also deletes the elements that lie only in it, as Scene Builder does, and any of these can be undone.
 
@@ -261,9 +263,19 @@ and an edit that picks the default still writes it. Clearing a text field also r
 attribute. The IDE hosts get the same information (`isSet`, `defaultValue`, `category` is the
 group, [`PROTOCOL.md`](PROTOCOL.md)).
 
+Selecting is immediate: the canvas draws the selection outline in the same pass as the click,
+and the panes follow before the next frame. The inspector keeps the rows of the last 16
+property lists it showed (a list is the control type, the properties it shows for that element
+and the filter), so selecting another element with the same list only updates the values that
+differ; text fields take the new value in place. A list shown for the first time builds the
+rows of the first screen at once and the rest in the following turns. A colour's picker is
+built when its swatch first opens it, and the Bindings section only while it is open. The busy
+overlay appears only for long operations, such as loading project controls or a preview, and
+only once they have run for 250 ms.
+
 | Code | Role |
 |---|---|
-| `MainPage.xaml(.cs)` | The shell: places the panes and keeps them in step with the document and selection (render batching, busy overlay). It also runs the toolbar commands and resizes the sidebars. |
+| `MainPage.xaml(.cs)` | The shell: places the panes and keeps them in step with the document and selection (render batching, the busy overlay for long operations, snapshots to the IDE host coalesced per main-thread turn). It also runs the toolbar commands and resizes the sidebars. |
 | `MainPage.Hosting.cs` | The IDE side ([`PROTOCOL.md`](PROTOCOL.md)): document load and close, host commands, the toolbox, hierarchy and selection snapshots, and source navigation |
 | `MainPage.Keyboard.cs` | Shortcuts: WinUI accelerators on Windows, the menu responder on macOS |
 | `MainPage.File.cs` | Standalone mode: open, save, the edited marker, changes on disk, the file's project ([Standalone mode](#standalone-mode)) |
@@ -431,19 +443,65 @@ relaunched designer is started by `open`, so it has neither environment variable
     in window points; `Core/Geometry/CanvasGeometry` (`PanTranslationSpace`) converts both,
     tested at several zooms in `CanvasGeometryTests`. Window bounds come from
     `UIView.ConvertRectToView`.
-  - The move and resize handles live in an unzoomed layer over the canvas
+  - The move and resize handles' hit areas live in an unzoomed layer over the canvas
     (`SelectionHandleLayer`), not in the zoomed element chrome: UIKit only hit-tests
     subviews inside their parent, so handles outside the element (the move tab above it) could
-    not be clicked, and they shrank with the zoom. They now keep their size (resize 12×12)
-    and can be hit above the page too.
+    not be clicked, and they shrank with the zoom. They now keep their size (12×12 hit
+    areas, 8×8 drawn) and can be hit above the page too. One set serves the primary
+    selection (`move-selection`, `resize-selection-<edges>`); it only moves (translations),
+    so selecting creates and lays out no views.
   - In an AbsoluteLayout the handles edit `AbsoluteLayout.LayoutBounds`. Elsewhere the move
     handle drags the element to another place (as dragging its body does) and the resize
     handle sets `WidthRequest`/`HeightRequest`, only those the drag changed.
   - A global `DesignerApplication.SendEvent` hook tracks modifier keys and Space for this
     (`MacDesignerInput`).
+- **Canvas chrome** (`Rendering/CanvasInteractionOverlay`, `ControlMaterializer.Chrome.cs`,
+  geometry in `Core/Geometry`, all tested in Core). Everything the canvas draws for
+  interaction is drawn in one unzoomed `GraphicsView` over the design; nothing is added to
+  the rendered page's layout tree. The element bounds it draws from are measured once per
+  layout pass (in the coordinates of the zoomed design surface, so zooming and panning only
+  redraw) and cached; a drag reads them, never the views.
+  - **Selection.** A square 1-device-pixel outline just outside each selected element, as
+    thick at every zoom; the primary selection in the accent colour (`SelectionChrome`),
+    others lighter (`SelectionChromeSecondary`). Eight white handles with an accent border
+    (edge handles only on sides of at least 48 points) and the move tab with the element's
+    name.
+  - **Hover.** A thin outline (`HoverChrome`) around the element a click would select
+    (`CanvasViewportView.HoverChanged`: a UIKit hover recognizer on Mac, `PointerMoved` on
+    Windows).
+  - **Layout guides** (the *Guides* toggle in the canvas toolbar, on by default). Every
+    layout container but the page has a faint dashed outline (`LayoutGuide`); an empty one
+    says *Empty <Type>*. The selected container also shows its padding (`LayoutPadding`) and
+    its children's slots. A selected Grid, and a Grid a drag is over, shows its row and
+    column lines with each track's size (`Auto`, `*`, `2*`, `48`), with or without guides.
+  - **Drag ghost.** Moving an element drags a ghost of its real size (bounds × zoom) at the
+    pointer's offset from where it was grabbed, with a snapshot of the element
+    (`IView.CaptureAsync`, taken after the drag starts); the element itself is dimmed until
+    the drop. Dropped into an AbsoluteLayout it keeps that size, also when it comes out of
+    a stack or a Grid cell. A toolbox item's ghost has the size a new element gets (160×48, containers
+    280×180) and its name.
+  - **Drop feedback**, drawn in the same pass as the ghost, from the pan handler: the target
+    container's outline (`DropTarget`), a stack's insertion line, a Grid's cell, or in an
+    AbsoluteLayout the ghost itself where the element lands. Drop targets, their alignment
+    guides and Grid tracks are collected when the drag starts, so a pointer move allocates
+    no views and walks no view tree.
+  - **Smart alignment guides** (`Core/Geometry/AlignmentGuides`), as in Scene Builder and
+    Figma: moving an element in (or dropping a toolbox item into) an AbsoluteLayout, or
+    resizing one there, snaps its left, centre and right lines and its top, middle and
+    bottom lines to the parent's edges and centre lines, the page's centre lines (in a
+    nested parent) and the siblings' edges and centres, within 5 screen points at every
+    zoom. Each alignment is drawn as a 1-pixel red line (`AlignmentGuide`, #FF3B30) along
+    the aligned element and the dragged one, or along the whole parent. A guide wins over
+    the grid; an axis with none snaps to the grid. Holding ⌘ (Ctrl on Windows) turns all
+    snapping off. The guides disappear on drop or cancel.
+  - **Timings** (`DesignerPerformance`, pointer checks on an M-series Mac): a drag move
+    0.14 ms mean, 0.9 ms max (budget 2 ms; it was 1.5 ms plus an asynchronous chrome
+    update of 2.6 ms mean, 19 ms max, plus a relayout of the page for its drop preview); a
+    resize move 0.5 ms; the selection chrome 0.3 ms (it was 6.2 ms); measuring all bounds
+    0.2 ms.
 - **Toolbox (Mac).**
-  - Items use MAUI tap and pan recognizers (tap inserts; drag uses the original manual drop
-    preview).
+  - Items use MAUI tap and pan recognizers (tap inserts; dragging one shows a ghost and the
+    drop feedback described under *Canvas chrome*).
   - The canvas also accepts text drops from other apps. The payload is
     `MauiDesigner.ControlType:<full type name>` or a bare type name
     (`CanvasToolboxDropPayload.ParseText`). An IDE toolbox can use this because AWT cannot
@@ -532,9 +590,23 @@ relaunched designer is started by `open`, so it has neither environment variable
     again. A control without a registered handler (such as the fixture's bare
     `FixtureControl : View`, which used to end the process with `HandlerNotFoundException`)
     or whose handler throws becomes the same design-time placeholder as in a designer
-    without the project's packages, with the reason. XAML, hierarchy and properties are
-    kept. If attaching the canvas still throws, the canvas shows the error instead of
-    ending the process.
+    without the project's packages. XAML, hierarchy and properties are kept. If attaching
+    the canvas still throws, the status bar shows the error instead of ending the process.
+  - **Bundled libraries render live.** The controls of the libraries the designer is built
+    with, MAUI and CommunityToolkit.Maui (`UseMauiCommunityToolkit`), are rendered in every
+    host (`DesignerControlSafetyPolicy`'s allow-list, by assembly and type namespace); the
+    Toolkit's are checked by the handler probe first. Only other assemblies' controls need
+    the project's packages.
+  - **Placeholders** (`Rendering/ControlPlaceholder`) are the last resort, for a control
+    of an unknown type, one that needs packages the designer does not have, or one that
+    failed. A placeholder is a neutral hatched box with a dashed border, the type's name and
+    a corner glyph (◇ not rendered here, ! failed, ? unknown type), and no sentences. It
+    takes the control's place: its literal `WidthRequest`/`HeightRequest`, layout bounds,
+    `Margin` and layout options, else its slot (it fills a Grid cell or a stack's width),
+    else the height a new element of its kind gets. Why it is shown goes to the status bar,
+    once per render (*2 controls are shown as placeholders: Gauge, Chart (select one for
+    details)*), and the inspector shows it for a control that needs the project's packages (`ControlMaterializer.PlaceholderReason` has it for every placeholder). Only an XAML load error is shown over the canvas
+    (`LoadErrorPanel`), above the last design that loaded, dimmed.
   - **Native libraries.** The manifest lists the packages' native libraries for its RID
     (`nativeLibraries`, from `runtimes/<rid>/native/`). The package load context resolves
     P/Invokes against them (`LoadUnmanagedDll`; the name matching is

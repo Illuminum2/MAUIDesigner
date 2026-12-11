@@ -43,6 +43,7 @@
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\SegmentedPropertyEditor.cs" Link="App\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\InspectorProperties.cs" Link="App\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\PropertyInspectorDescriptorSource.cs" Link="App\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\MauiDesigner.App\PropertyEditing\InspectorLayoutKey.cs" Link="App\%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

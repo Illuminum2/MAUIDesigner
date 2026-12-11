@@ -376,6 +376,21 @@ def find_element(elements, automation_id):
     return None
 
 
+def find_shown(elements, automation_id):
+    """The element with the id that is shown: it and every ancestor visible. The inspector
+    keeps the hidden rows of other property lists, and creates Reset buttons only when needed."""
+    for element in elements or []:
+        # DevFlow reports the Window itself as not visible.
+        if element.get("isVisible") is False and element.get("type") != "Window":
+            continue
+        if element.get("automationId") == automation_id:
+            return element
+        found = find_shown(element.get("children"), automation_id)
+        if found:
+            return found
+    return None
+
+
 def texts(element):
     """The texts of the labels and buttons in an element, in tree order."""
     found = [element["text"]] if element.get("text") else []
@@ -792,11 +807,11 @@ def check_property_defaults(connection, text):
         tree = None
     if tree is not None:
         for name in ("IsVisible", "IsEnabled"):
-            switch = find_element(tree, f"property-{name}") or {}
+            switch = find_shown(tree, f"property-{name}") or {}
             check(switch.get("value") == "True" and switch.get("opacity", 1) < 1,
                   f"the inspector shows the unset {name} on, dimmed")
-        check((find_element(tree, "property-reset-Padding") or {}).get("isVisible") is True and
-              (find_element(tree, "property-reset-IsVisible") or {}).get("isVisible") is False,
+        check(find_shown(tree, "property-reset-Padding") is not None and
+              find_shown(tree, "property-reset-IsVisible") is None,
               "the inspector offers Reset for Padding only")
     if tree is not None and not devflow_tap("property-reset-Padding"):
         print("  info: another DevFlow session holds the mutation lease, skipping the Reset tap", flush=True)
@@ -869,10 +884,14 @@ def select_with_handles(connection, name):
     while time.monotonic() < deadline:
         state = devflow("canvas-state")
         handles = state["elements"].get(name, {})
-        if (handles.get("move") or {}).get("hitAtCentre") == f"move-{name}":
+        if (handles.get("move") or {}).get("hitAtCentre") == "move-selection":
             return state
         time.sleep(0.2)
     raise CheckFailed(f"the selection handles of {name} cannot be hit: {devflow('canvas-state')['elements'].get(name)}")
+
+
+def bounds_of(text, name):
+    return element_by_name(text, name)[0].get("AbsoluteLayout.LayoutBounds")
 
 
 def pointer_change(connection, description, predicate):
@@ -897,20 +916,33 @@ def check_pointer_input(connection, xaml):
 
         state = select_with_handles(connection, "MoveTarget")
         handles = state["elements"]["MoveTarget"]
-        check(handles["resize"]["rect"][2:] == [12, 12] and handles["resize"]["hitAtCentre"] == "resize-MoveTarget",
+        check(handles["resize"]["rect"][2:] == [12, 12] and handles["resize"]["hitAtCentre"] == "resize-selection-right-bottom",
               f"{prefix} the resize handle is 12 x 12 window points and can be hit")
+        # The drags below keep clear of the alignment guides (5 screen points: 10 design
+        # points at 50%), so that they snap to the grid, except where a check aims at a guide.
         x, y = centre(handles["move"]["rect"])
-        devflow("canvas-drag", x, y, x + 50 * zoom, y + 25 * zoom, 8, "none")
-        pointer_change(connection, f"{prefix} dragging the move handle by 50,25 moves and snaps the element",
-                       lambda text: element_by_name(text, "MoveTarget")[0].get("AbsoluteLayout.LayoutBounds")
-                       == "144,120,160,48")
+        devflow("canvas-drag", x, y, x + 42 * zoom, y + 59 * zoom, 8, "none")
+        pointer_change(connection, f"{prefix} dragging the move handle by 42,59 moves and snaps the element",
+                       lambda text: bounds_of(text, "MoveTarget") == "136,152,160,48")
+
+        # 157 would snap to the grid at 160; its centre (237) aligns with the Stack's (236).
+        state = select_with_handles(connection, "MoveTarget")
+        x, y = centre(state["elements"]["MoveTarget"]["move"]["rect"])
+        devflow("canvas-drag", x, y, x + 21 * zoom, y, 8, "none")
+        pointer_change(connection, f"{prefix} an alignment guide beats the grid: centred on the Stack",
+                       lambda text: bounds_of(text, "MoveTarget") == "156,152,160,48")
+
+        state = select_with_handles(connection, "MoveTarget")
+        x, y = centre(state["elements"]["MoveTarget"]["move"]["rect"])
+        devflow("canvas-drag", x, y, x + 3 * zoom, y + 5 * zoom, 8, "command")
+        pointer_change(connection, f"{prefix} Command+drag moves without snapping",
+                       lambda text: bounds_of(text, "MoveTarget") == "159,157,160,48")
 
         state = select_with_handles(connection, "ResizeTarget")
         x, y = centre(state["elements"]["ResizeTarget"]["resize"]["rect"])
-        devflow("canvas-drag", x, y, x + 51 * zoom, y + 21 * zoom, 8, "none")
-        pointer_change(connection, f"{prefix} dragging the resize handle by 51,21 resizes and snaps the element",
-                       lambda text: element_by_name(text, "ResizeTarget")[0].get("AbsoluteLayout.LayoutBounds")
-                       == "320,96,168,64")
+        devflow("canvas-drag", x, y, x + 49 * zoom, y + 33 * zoom, 8, "none")
+        pointer_change(connection, f"{prefix} dragging the resize handle by 49,33 resizes and snaps the element",
+                       lambda text: bounds_of(text, "ResizeTarget") == "320,96,168,72")
 
         state = devflow("canvas-state")
         first, second = state["elements"]["MoveTarget"]["chrome"], state["elements"]["ResizeTarget"]["chrome"]
@@ -923,10 +955,9 @@ def check_pointer_input(connection, xaml):
         check(selected, f"{prefix} the marquee selects the two elements it encloses")
 
         x, y = centre(second)
-        devflow("canvas-drag", x, y, x + 49 * zoom, y + 25 * zoom, 8, "none")
+        devflow("canvas-drag", x, y, x + 41 * zoom, y - 31 * zoom, 8, "none")
         pointer_change(connection, f"{prefix} dragging an element's body moves it by the pointer's movement",
-                       lambda text: element_by_name(text, "ResizeTarget")[0].get("AbsoluteLayout.LayoutBounds")
-                       == "368,120,168,64")
+                       lambda text: bounds_of(text, "ResizeTarget") == "360,64,168,72")
 
         if zoom == 1:
             select_with_handles(connection, "TopEdge")
@@ -960,15 +991,24 @@ def check_pointer_input(connection, xaml):
         pointer_change(connection, f"{prefix} dragging an element into a stack reparents it",
                        lambda text: local_tag(element_by_name(text, "MoveTarget")[1]) == "VerticalStackLayout")
 
+        # Selected, its handles are its own; it is grabbed between them.
+        state = select_with_handles(connection, "StackSecond")
+        label = state["elements"]["StackSecond"]["chrome"]
+        x, y = label[0] + label[2] / 4, label[1] + label[3] / 2
+        result = devflow("canvas-drag", x, y, *design_to_window(state, 700, 500), 8, "none")
+        check(result["target"] == "chrome-StackSecond", f"{prefix} the stack's second label can be dragged ({result})")
+        pointer_change(connection, f"{prefix} an element dragged out of a stack keeps the width it was rendered at",
+                       lambda text: (bounds_of(text, "StackSecond") or "").split(",")[2:3] == ["280"])
+
         # Button is near the top of the Library, so it is in view without scrolling.
         item = devflow("view-rect", "toolbox-Microsoft.Maui.Controls.Button")
         check(item is not None and item["hitAtCentre"] == "toolbox-Microsoft.Maui.Controls.Button",
               f"{prefix} the Button toolbox item can be hit")
         buttons = xaml.count("<Button")
         x, y = centre(item["rect"])
-        devflow("canvas-drag", x, y, *design_to_window(devflow("canvas-state"), 425, 177), 12, "none")
+        devflow("canvas-drag", x, y, *design_to_window(devflow("canvas-state"), 417, 177), 12, "none")
         pointer_change(connection, f"{prefix} dragging a toolbox item drops it at the pointer, snapped",
-                       lambda text: text.count("<Button") == buttons + 1 and 'LayoutBounds="424,176,160,48"' in text)
+                       lambda text: text.count("<Button") == buttons + 1 and 'LayoutBounds="416,176,160,48"' in text)
 
     connection.send({"type": "document.load", "xaml": xaml})
     acknowledge_changes(connection, connection.drain(2.0))

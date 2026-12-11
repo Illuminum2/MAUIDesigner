@@ -26,6 +26,7 @@ public partial class HierarchyPane : ContentView
     private readonly ElementContextMenu _contextMenu;
     private readonly DesignerBindings _bindings;
     private readonly HashSet<ElementId> _collapsed = [];
+    private List<HierarchyRow> _rows = [];
 
     public HierarchyPane(
         IControlCatalog catalog,
@@ -43,8 +44,33 @@ public partial class HierarchyPane : ContentView
         Tree.ItemTemplate = new DataTemplate(() =>
         {
             var host = new ContentView();
+            HierarchyRow? shown = null;
+            RowView? view = null;
+            void Draw()
+            {
+                view = shown is null ? null : CreateRow(shown);
+                host.Content = view?.Content;
+            }
+
+            void Redraw(object? sender, EventArgs e) => Draw();
+            void Restyle(object? sender, EventArgs e) => ShowSelected(view!, shown!);
             host.BindingContextChanged += (_, _) =>
-                host.Content = host.BindingContext is HierarchyItem item ? CreateRow(item) : null;
+            {
+                if (shown is not null)
+                {
+                    shown.Changed -= Redraw;
+                    shown.SelectionChanged -= Restyle;
+                }
+
+                shown = host.BindingContext as HierarchyRow;
+                if (shown is not null)
+                {
+                    shown.Changed += Redraw;
+                    shown.SelectionChanged += Restyle;
+                }
+
+                Draw();
+            };
             return host;
         });
     }
@@ -52,20 +78,64 @@ public partial class HierarchyPane : ContentView
     /// <summary>Raised when the user picks an element here, so the canvas can bring it into view.</summary>
     public event EventHandler<ElementId>? ElementActivated;
 
-    public void Refresh() =>
-        Tree.ItemsSource = HierarchyProjection.Build(_workspace.Session.Current.Root, _collapsed);
-
-    private View CreateRow(HierarchyItem item)
+    /// <summary>
+    /// Shows the document and the selection. While the same elements are listed in the same order,
+    /// only the rows that look different (selected, renamed, moved in depth) are drawn again.
+    /// </summary>
+    public void Refresh()
     {
+        IReadOnlyList<HierarchyItem> items = HierarchyProjection.Build(_workspace.Session.Current.Root, _collapsed);
+        if (!ListsSameElements(items))
+        {
+            Rebuild(items);
+            return;
+        }
+
+        for (int index = 0; index < items.Count; index++)
+        {
+            _rows[index].Show(items[index], _workspace.SelectedIds.Contains(items[index].Node.Id));
+        }
+    }
+
+    /// <summary>Draws every row again, for the binding problems, which the rows show besides the document.</summary>
+    public void Rebuild() => Rebuild(HierarchyProjection.Build(_workspace.Session.Current.Root, _collapsed));
+
+    private void Rebuild(IReadOnlyList<HierarchyItem> items)
+    {
+        _rows = [.. items.Select(item => new HierarchyRow(item, _workspace.SelectedIds.Contains(item.Node.Id)))];
+        Tree.ItemsSource = _rows;
+    }
+
+    private bool ListsSameElements(IReadOnlyList<HierarchyItem> items)
+    {
+        if (items.Count != _rows.Count)
+        {
+            return false;
+        }
+
+        for (int index = 0; index < items.Count; index++)
+        {
+            if (items[index].Node.Id != _rows[index].Item.Node.Id)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static Color RestingColor(bool selected) =>
+        selected ? (Color)Application.Current!.Resources["AccentSoft"] : Colors.Transparent;
+
+    private RowView CreateRow(HierarchyRow row)
+    {
+        HierarchyItem item = row.Item;
         DesignerNode node = item.Node;
-        bool selected = _workspace.SelectedIds.Contains(node.Id);
-        Color restingColor = selected ? (Color)Application.Current!.Resources["AccentSoft"] : Colors.Transparent;
         var content = new Grid
         {
             AutomationId = $"hierarchy-{node.Id.Value}",
             HeightRequest = RowHeight,
             Padding = new Thickness(6 + item.Depth * IndentWidth, 0, 8, 0),
-            BackgroundColor = restingColor,
             ColumnSpacing = 4,
             ColumnDefinitions =
             {
@@ -104,20 +174,19 @@ public partial class HierarchyPane : ContentView
 
         string displayName = DisplayName(node);
         content.Add(new ControlIconView(displayName) { WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Center }, 1);
-        // An item template's row is set apart: what is below it is template content, not page content.
-        content.Add(new Label
+        var title = new Label
         {
             Text = displayName,
             FontSize = 12,
-            FontAttributes = (selected ? FontAttributes.Bold : FontAttributes.None) | (node.IsTemplate ? FontAttributes.Italic : FontAttributes.None),
             VerticalTextAlignment = TextAlignment.Center,
             TextColor = (Color)Application.Current!.Resources[node.IsTemplate ? "TextSecondary" : "TextPrimary"]
-        }, 2);
-        if (node.Properties.TryGetValue(node.IsTemplate ? "x:DataType" : "x:Name", out DesignerValue? name))
+        };
+        content.Add(title, 2);
+        if (HierarchyProjection.Name(node) is string name)
         {
             content.Add(new Label
             {
-                Text = name.Text,
+                Text = name,
                 FontSize = 11,
                 LineBreakMode = LineBreakMode.TailTruncation,
                 VerticalTextAlignment = TextAlignment.Center,
@@ -145,9 +214,19 @@ public partial class HierarchyPane : ContentView
             ElementActivated?.Invoke(this, node.Id);
         };
         content.GestureRecognizers.Add(select);
-        AttachDragDrop(content, node, restingColor);
+        AttachDragDrop(content, node);
         _contextMenu.Attach(content, node.Id);
-        return content;
+        var view = new RowView(content, title);
+        ShowSelected(view, row);
+        return view;
+    }
+
+    private static void ShowSelected(RowView view, HierarchyRow row)
+    {
+        view.Content.BackgroundColor = RestingColor(row.IsSelected);
+        // An item template's row is set apart: what is below it is template content, not page content.
+        view.Title.FontAttributes = (row.IsSelected ? FontAttributes.Bold : FontAttributes.None) |
+            (row.Item.Node.IsTemplate ? FontAttributes.Italic : FontAttributes.None);
     }
 
     /// <summary>The worst binding problem of the element, and inside it while it is collapsed.</summary>
@@ -197,15 +276,16 @@ public partial class HierarchyPane : ContentView
             ? descriptor.DisplayName
             : node.ControlType.XamlName;
 
-    private void AttachDragDrop(View row, DesignerNode node, Color restingColor)
+    private void AttachDragDrop(View row, DesignerNode node)
     {
+        ElementId id = node.Id;
         if (node.Id != _workspace.Session.Current.Root.Id && !node.IsTemplate)
         {
             var drag = new DragGestureRecognizer();
             drag.DragStarting += (_, args) =>
             {
-                _workspace.Select(node.Id);
-                args.Data.Properties[DraggedElementKey] = node.Id.Value;
+                _workspace.Select(id);
+                args.Data.Properties[DraggedElementKey] = id.Value;
             };
             row.GestureRecognizers.Add(drag);
         }
@@ -215,11 +295,11 @@ public partial class HierarchyPane : ContentView
         var drop = new DropGestureRecognizer { AllowDrop = true };
         drop.DragOver += (_, args) =>
         {
-            if (TryGetDraggedElement(args.Data, out ElementId sourceId) && sourceId != node.Id)
+            if (TryGetDraggedElement(args.Data, out ElementId sourceId) && sourceId != id)
             {
                 args.AcceptedOperation = DataPackageOperation.Copy;
                 row.BackgroundColor = (Color)Application.Current!.Resources["AccentBorder"];
-                _workspace.SetDropTarget(node.Id);
+                _workspace.SetDropTarget(id);
             }
             else
             {
@@ -228,7 +308,7 @@ public partial class HierarchyPane : ContentView
         };
         drop.DragLeave += (_, _) =>
         {
-            row.BackgroundColor = restingColor;
+            row.BackgroundColor = RestingColor(_workspace.SelectedIds.Contains(id));
             _workspace.ClearDropTarget();
         };
         drop.Drop += (_, args) =>
@@ -236,9 +316,9 @@ public partial class HierarchyPane : ContentView
             args.Handled = true;
             try
             {
-                if (TryGetDraggedElement(args.Data, out ElementId sourceId) && sourceId != node.Id)
+                if (TryGetDraggedElement(args.Data, out ElementId sourceId) && sourceId != id)
                 {
-                    MoveOnto(sourceId, node);
+                    MoveOnto(sourceId, id);
                 }
             }
             catch (InvalidOperationException exception)
@@ -247,7 +327,7 @@ public partial class HierarchyPane : ContentView
             }
             finally
             {
-                row.BackgroundColor = restingColor;
+                row.BackgroundColor = RestingColor(_workspace.SelectedIds.Contains(id));
                 _workspace.ClearDropTarget();
             }
         };
@@ -255,8 +335,14 @@ public partial class HierarchyPane : ContentView
     }
 
     /// <summary>Moves an element into a container target, or before a non-container target.</summary>
-    private void MoveOnto(ElementId sourceId, DesignerNode target)
+    private void MoveOnto(ElementId sourceId, ElementId targetId)
     {
+        DesignerDocument document = _workspace.Session.Current;
+        if (document.Find(targetId) is not DesignerNode target)
+        {
+            return;
+        }
+
         if (_catalog.TryGet(target.ControlType, out ControlDescriptor? descriptor) &&
             descriptor?.AcceptsChildren == true)
         {
@@ -264,7 +350,6 @@ public partial class HierarchyPane : ContentView
             return;
         }
 
-        DesignerDocument document = _workspace.Session.Current;
         if (document.FindParent(target.Id) is not DesignerNode parent)
         {
             return;
@@ -312,4 +397,39 @@ public partial class HierarchyPane : ContentView
         elementId = valid ? new ElementId((string)raw!) : default;
         return valid;
     }
+
+    /// <summary>
+    /// A row of the list: the element it shows and whether it is selected. Its view is drawn again
+    /// (<see cref="Changed"/>) only when the element looks different, and restyled
+    /// (<see cref="SelectionChanged"/>) when only the selection changed.
+    /// </summary>
+    private sealed class HierarchyRow(HierarchyItem item, bool isSelected)
+    {
+        public event EventHandler? Changed;
+
+        public event EventHandler? SelectionChanged;
+
+        public HierarchyItem Item { get; private set; } = item;
+
+        public bool IsSelected { get; private set; } = isSelected;
+
+        public void Show(HierarchyItem item, bool isSelected)
+        {
+            bool looksSame = HierarchyProjection.ShowsSame(Item, item);
+            bool selectionChanged = isSelected != IsSelected;
+            Item = item;
+            IsSelected = isSelected;
+            if (!looksSame)
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+            else if (selectionChanged)
+            {
+                SelectionChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+    }
+
+    // The parts of a drawn row that show the selection.
+    private sealed record RowView(Grid Content, Label Title);
 }

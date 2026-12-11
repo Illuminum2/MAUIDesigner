@@ -31,18 +31,26 @@ internal static class EditorStyle
         return element;
     }
 
-    public static Entry Entry(string automationId, string? text, string? placeholder, Keyboard keyboard) =>
-        new Entry
-        {
-            AutomationId = automationId,
-            FontSize = FontSize,
-            HeightRequest = RowHeight,
-            MinimumHeightRequest = RowHeight,
-            Keyboard = keyboard,
-            Placeholder = placeholder,
-            Text = text,
-            VerticalTextAlignment = TextAlignment.Center
-        };
+    public static Entry Entry(string automationId, string? text, string? placeholder, Keyboard keyboard)
+    {
+        Entry entry = Compact(new Entry(), automationId, keyboard);
+        entry.Placeholder = placeholder;
+        entry.Text = text;
+        return entry;
+    }
+
+    /// <summary>Gives a text field the editors' compact look.</summary>
+    public static T Compact<T>(T entry, string automationId, Keyboard keyboard)
+        where T : Entry
+    {
+        entry.AutomationId = automationId;
+        entry.FontSize = FontSize;
+        entry.HeightRequest = RowHeight;
+        entry.MinimumHeightRequest = RowHeight;
+        entry.Keyboard = keyboard;
+        entry.VerticalTextAlignment = TextAlignment.Center;
+        return entry;
+    }
 
     /// <summary>A small borderless button, e.g. a segment or a panel toggle.</summary>
     public static Button FlatButton(string text, string automationId, string description)

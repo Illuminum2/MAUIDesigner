@@ -23,6 +23,22 @@ public sealed class HierarchyProjectionTests
         Assert.Equal(1, rows[1].Depth);
     }
 
+    [Fact]
+    public void A_row_looks_the_same_until_its_name_depth_or_expansion_changes()
+    {
+        DesignerNode node = Node("label");
+        var shown = new HierarchyItem(node, 1, IsExpanded: true);
+
+        DesignerNode restyled = node with { Properties = node.Properties.SetItem("TextColor", DesignerValue.Literal("Red")) };
+        Assert.True(HierarchyProjection.ShowsSame(shown, shown with { Node = restyled }));
+
+        DesignerNode renamed = node with { Properties = node.Properties.SetItem("x:Name", DesignerValue.Literal("Title")) };
+        Assert.False(HierarchyProjection.ShowsSame(shown, shown with { Node = renamed }));
+        Assert.False(HierarchyProjection.ShowsSame(shown, shown with { Depth = 2 }));
+        Assert.False(HierarchyProjection.ShowsSame(shown, shown with { IsExpanded = false }));
+        Assert.False(HierarchyProjection.ShowsSame(shown, shown with { Node = node with { Children = [Node("child")] } }));
+    }
+
     private static DesignerNode Node(string id, params DesignerNode[] children) =>
         new(
             new ElementId(id),

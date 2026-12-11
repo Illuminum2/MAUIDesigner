@@ -12,6 +12,7 @@ namespace MauiDesigner.App.Controls;
 // - two-finger scroll / mouse wheel: pan; with Command or Control: zoom
 // - trackpad pinch: zoom
 // - text drops (Toolbox items dragged from the IDE): insert the control
+// - pointer hover: the element under the pointer, for the hover outline
 public sealed partial class CanvasViewportView
 {
     private const double ScrollZoomSensitivity = 0.01;
@@ -48,7 +49,8 @@ public sealed partial class CanvasViewportView
             MaximumNumberOfTouches = 0
         };
         var pinch = new UIPinchGestureRecognizer(OnMacPinch);
-        _macRecognizers.AddRange([drag, click, scroll, pinch]);
+        var hover = new UIHoverGestureRecognizer(OnMacHover);
+        _macRecognizers.AddRange([drag, click, scroll, pinch, hover]);
         foreach (UIGestureRecognizer recognizer in _macRecognizers)
         {
             platformView.AddGestureRecognizer(recognizer);
@@ -242,6 +244,33 @@ public sealed partial class CanvasViewportView
         double factor = recognizer.Scale;
         recognizer.Scale = 1;
         RaiseMacZoom(factor, recognizer.LocationInView(_macView));
+    }
+
+    private void OnMacHover(UIHoverGestureRecognizer recognizer)
+    {
+        if (_macView is null)
+        {
+            return;
+        }
+
+        RaiseHover(recognizer.State is UIGestureRecognizerState.Began or UIGestureRecognizerState.Changed
+            ? ElementChromeIdAt(recognizer.LocationInView(_macView))
+            : null);
+    }
+
+    // The element chrome that a click at `location` would reach (input-transparent views,
+    // such as the overlay and most controls, are passed through).
+    private string? ElementChromeIdAt(CGPoint location)
+    {
+        for (UIView? current = _macView?.HitTest(location, null); current is not null && current != _macView; current = current.Superview)
+        {
+            if (IsElementChromeId(current.AccessibilityIdentifier))
+            {
+                return current.AccessibilityIdentifier;
+            }
+        }
+
+        return null;
     }
 
     private void RaiseMacZoom(double factor, CGPoint location) =>

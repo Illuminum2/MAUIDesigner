@@ -21,6 +21,16 @@ public interface IPropertyEditorPanel
 /// <summary>An editor the inspector places under the property's name, across its whole width.</summary>
 public interface IWidePropertyEditor;
 
+/// <summary>
+/// An editor that can show another value of its property in place, as if it had been created
+/// with that <see cref="PropertyEditorContext.Value"/>, without committing it. The inspector
+/// reuses such editors when the selection moves to another element of the same type.
+/// </summary>
+public interface IPropertyValueView
+{
+    void ShowValue(string? value);
+}
+
 /// <param name="Value">The property's XAML text, or null when the XAML does not set it.</param>
 /// <param name="DefaultValue">
 /// The value the property has when unset, as XAML text, or null if unknown. Editors show it,

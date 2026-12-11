@@ -207,7 +207,8 @@ public sealed class DesignerWorkspace
         {
             bounds = bounds.Value with { Width = existing.Width, Height = existing.Height };
         }
-        else if (bounds is not null &&
+        // A canvas drag places the element at the size it is rendered at (its drag ghost's).
+        else if (bounds is { Width: <= 0 } or { Height: <= 0 } &&
                  _catalog.TryGet(node.ControlType, out ControlDescriptor? descriptor))
         {
             bounds = bounds.Value with

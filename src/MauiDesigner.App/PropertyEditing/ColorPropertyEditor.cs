@@ -25,23 +25,26 @@ public sealed class ColorEditor : Grid, IPropertyEditorPanel
     private const int PaletteColumns = 10;
 
     private readonly PropertyEditorContext _context;
+    private readonly string _automationId;
     private readonly Border _swatch;
     private readonly Entry _text;
+    private readonly ContentView _panel = new() { IsVisible = false };
     private readonly Slider[] _sliders = new Slider[4];
     private readonly Label[] _sliderValues = new Label[4];
     private readonly LinearGradientBrush[] _tracks = new LinearGradientBrush[4];
     private string? _written;
+    private Color? _shown;
     private bool _updatingSliders;
 
     public ColorEditor(PropertyEditorContext context)
     {
         _context = context;
         _written = context.Value;
-        string automationId = EditorStyle.AutomationId(context);
+        _automationId = EditorStyle.AutomationId(context);
 
         _swatch = new Border
         {
-            AutomationId = $"{automationId}-swatch",
+            AutomationId = $"{_automationId}-swatch",
             WidthRequest = 18,
             HeightRequest = 18,
             VerticalOptions = LayoutOptions.Center,
@@ -50,10 +53,10 @@ public sealed class ColorEditor : Grid, IPropertyEditorPanel
         };
         SemanticProperties.SetDescription(_swatch, $"Pick {context.Property.Name}");
         var open = new TapGestureRecognizer();
-        open.Tapped += (_, _) => Panel!.IsVisible = !Panel.IsVisible;
+        open.Tapped += (_, _) => TogglePanel();
         _swatch.GestureRecognizers.Add(open);
 
-        _text = EditorStyle.Entry(automationId, context.Value ?? string.Empty, context.IsSet ? "#RRGGBB or name" : context.DefaultValue ?? "#RRGGBB or name", Keyboard.Default);
+        _text = EditorStyle.Entry(_automationId, context.Value ?? string.Empty, context.IsSet ? "#RRGGBB or name" : context.DefaultValue ?? "#RRGGBB or name", Keyboard.Default);
         _text.Completed += (_, _) => CommitText();
         _text.Unfocused += (_, _) => CommitText();
 
@@ -62,13 +65,13 @@ public sealed class ColorEditor : Grid, IPropertyEditorPanel
         this.Add(_swatch, 0);
         this.Add(_text, 1);
 
-        Panel = CreatePanel(automationId);
-        Panel.IsVisible = false;
         Opacity = EditorStyle.Opacity(context);
         Show(ColorText.TryParse(context.DisplayValue, out Color shown) ? shown : null);
     }
 
-    public View Panel { get; }
+    // Built when the swatch first opens it: the presets and sliders are most of the editor's
+    // views, and an inspector shows several colours per element.
+    public View Panel => _panel;
 
     public Entry Text => _text;
 
@@ -115,11 +118,23 @@ public sealed class ColorEditor : Grid, IPropertyEditorPanel
         Pick(normalized);
     }
 
+    private void TogglePanel()
+    {
+        if (_panel.Content is null)
+        {
+            _panel.Content = CreatePanel(_automationId);
+            Show(_shown);
+        }
+
+        _panel.IsVisible = !_panel.IsVisible;
+    }
+
     // The swatch, the slider positions and their track gradients for a colour (null: unknown).
     private void Show(Color? color)
     {
+        _shown = color;
         _swatch.Background = color is null ? Colors.Transparent : new SolidColorBrush(color);
-        if (color is null)
+        if (color is null || _panel.Content is null)
         {
             return;
         }

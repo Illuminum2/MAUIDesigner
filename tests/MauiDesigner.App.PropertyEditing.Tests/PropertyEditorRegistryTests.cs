@@ -81,6 +81,28 @@ public sealed class PropertyEditorRegistryTests
     }
 
     [Fact]
+    public void A_text_field_shows_another_value_in_place_without_writing_it()
+    {
+        var editor = Create<Entry>(typeof(double), value: "50", defaultValue: "-1");
+        var view = Assert.IsAssignableFrom<IPropertyValueView>(editor);
+
+        view.ShowValue(null);
+        Assert.Equal(string.Empty, editor.Text);
+        Assert.Equal("-1", editor.Placeholder);
+        editor.SendCompleted();
+        Assert.Empty(_commits);
+
+        view.ShowValue("75");
+        Assert.Equal("75", editor.Text);
+        editor.SendCompleted();
+        Assert.Empty(_commits);
+
+        editor.Text = "80";
+        editor.SendCompleted();
+        Assert.Equal(["80"], _commits);
+    }
+
+    [Fact]
     public void An_untouched_thickness_writes_nothing_and_an_edited_side_writes_the_shortest_form()
     {
         var editor = Create<BoxValueEditor>(typeof(Thickness), value: null, defaultValue: "0");
@@ -270,6 +292,6 @@ public sealed class PropertyEditorRegistryTests
             _errors.Add,
             defaultValue);
         Assert.True(_registry.TryCreate(context, out View? editor));
-        return Assert.IsType<T>(editor);
+        return Assert.IsAssignableFrom<T>(editor);
     }
 }
