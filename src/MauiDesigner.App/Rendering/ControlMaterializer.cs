@@ -217,7 +217,7 @@ public sealed partial class ControlMaterializer
                     view,
                     layoutAdapter,
                     descriptor.DisplayName,
-                    IsEmpty: node.Children.All(child => child.IsTemplate));
+                    IsEmpty: node.Children.All(child => child.IsTemplate) && ShowsNoContent(view));
             }
 
             if (view is ScrollView scrollView)
@@ -543,5 +543,16 @@ public sealed partial class ControlMaterializer
     }
 
     /// <summary>A layout container on the canvas: a drop target, outlined by the layout guides.</summary>
+    // A control that fills itself, such as AvatarView (a Border showing its own Label), is not
+    // an empty container although the document gives it no children.
+    private static bool ShowsNoContent(View view) => view switch
+    {
+        Layout layout => layout.Count == 0,
+        Border border => border.Content is null,
+        ContentView contentView => contentView.Content is null,
+        ScrollView scrollView => scrollView.Content is null,
+        _ => true
+    };
+
     private sealed record LayoutTarget(View View, ILayoutAdapter Adapter, string DisplayName, bool IsEmpty);
 }
