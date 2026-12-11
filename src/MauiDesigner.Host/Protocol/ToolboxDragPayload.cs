@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 
 namespace MauiDesigner.Host.Protocol
 {
@@ -80,6 +82,42 @@ namespace MauiDesigner.Host.Protocol
                     stream.Position = originalPosition;
                 }
             }
+        }
+
+        /// <summary>
+        /// The control type of a dropped item, from the first of <paramref name="readers"/>
+        /// that finds one. A reader reads one format the drop offers and returns <c>null</c>
+        /// when that format holds no toolbox item. A reader that throws, as one does for a
+        /// format a cross-process drag lists but cannot render, does not stop the next:
+        /// Windows reports that with whatever exception its HRESULT maps to, so any failure
+        /// counts except cancellation. When no reader finds a control type this throws
+        /// <see cref="InvalidDataException"/>, naming each failure (with its exception type and
+        /// HRESULT) and <paramref name="offeredFormats"/>.
+        /// </summary>
+        public static async Task<string> ReadFirstAsync(
+            IEnumerable<(string Format, Func<Task<string?>> ReadAsync)> readers,
+            IEnumerable<string> offeredFormats)
+        {
+            var failures = new List<string>();
+            foreach ((string format, Func<Task<string?>> readAsync) in readers)
+            {
+                try
+                {
+                    if (await readAsync() is string controlType)
+                    {
+                        return controlType;
+                    }
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    failures.Add($"{format}: {exception.Message.Trim()} ({exception.GetType().Name} 0x{exception.HResult:X8})");
+                }
+            }
+
+            string formats = string.Join(", ", offeredFormats);
+            throw new InvalidDataException(failures.Count > 0
+                ? $"The dropped item could not be read ({string.Join("; ", failures)}). Formats offered: {formats}."
+                : $"The dropped item is not a Toolbox control. Formats offered: {formats}.");
         }
 
         private static string RequireControlType(string controlType) =>

@@ -12,6 +12,8 @@ using MauiDesigner.Host.Protocol;
 
 using Microsoft.VisualStudio.Shell;
 
+using IComDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
+
 namespace MauiDesigner.VisualStudio
 {
     /// <summary>
@@ -282,26 +284,42 @@ namespace MauiDesigner.VisualStudio
 
         private void OnDragOver(object sender, DragEventArgs e)
         {
-            e.Effects = e.Data.GetDataPresent(DragFormat) && DropTarget(e) is not null
-                ? DragDropEffects.Move
+            e.Effects = DropTarget(e) is null ? DragDropEffects.None
+                : e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move
+                : ToolboxControlType(e) is not null ? DragDropEffects.Copy
                 : DragDropEffects.None;
             e.Handled = true;
         }
 
+        /// <summary>
+        /// Moves a dragged row onto the target row, or inserts a dragged toolbox item into it
+        /// (into the nearest container around it, as a double-click inserts into the selection).
+        /// </summary>
         private void OnDrop(object sender, DragEventArgs e)
         {
-            if (e.Data.GetData(DragFormat) is string sourceId &&
-                DropTarget(e) is DesignerHierarchyItem target &&
-                sourceId != target.ElementId)
+            if (DropTarget(e) is DesignerHierarchyItem target)
             {
-                _owner?.PostHierarchyCommand(
-                    "reparentElement",
-                    sourceId,
-                    target.ElementId);
+                if (e.Data.GetData(DragFormat) is string sourceId)
+                {
+                    if (sourceId != target.ElementId)
+                    {
+                        _owner?.PostHierarchyCommand("reparentElement", sourceId, target.ElementId);
+                    }
+                }
+                else if (ToolboxControlType(e) is string controlType)
+                {
+                    _owner?.PostHierarchyCommand("selectElement", target.ElementId);
+                    _owner?.PostInsertControl(controlType);
+                }
             }
 
             e.Handled = true;
         }
+
+        private static string? ToolboxControlType(DragEventArgs e) =>
+            e.Data is IComDataObject data && DesignerToolboxPayload.TryRead(data, out string? controlType)
+                ? controlType
+                : null;
 
         private static DesignerHierarchyItem? DropTarget(DragEventArgs e) =>
             RowAt(e.OriginalSource as DependencyObject);

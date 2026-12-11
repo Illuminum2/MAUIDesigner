@@ -382,6 +382,10 @@ namespace MauiDesigner.VisualStudio
         internal void PostWrapIn(string controlType) =>
             _control.PostMessage(DesignerProtocol.HostWrapIn(controlType));
 
+        /// <summary>Inserts a toolbox control into the selected container, or the nearest one around it.</summary>
+        internal void PostInsertControl(string controlType) =>
+            _control.PostMessage(DesignerProtocol.HostInsertControl(controlType));
+
         internal void PostHierarchyCommand(
             string command,
             string elementId,
@@ -442,7 +446,7 @@ namespace MauiDesigner.VisualStudio
                 return VSConstants.S_FALSE;
             }
 
-            _control.PostMessage(DesignerProtocol.HostInsertControl(controlType));
+            PostInsertControl(controlType);
             return VSConstants.S_OK;
         }
 

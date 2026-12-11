@@ -223,13 +223,8 @@ public sealed partial class CanvasViewportView : Grid
         Microsoft.UI.Xaml.DragOperationDeferral deferral = e.GetDeferral();
         try
         {
-            string? controlType =
+            string controlType =
                 await CanvasToolboxDropPayload.ReadControlTypeAsync(e.DataView);
-            if (controlType is null)
-            {
-                return;
-            }
-
             ToolboxDropRequested?.Invoke(
                 this,
                 new CanvasToolboxDropEventArgs(

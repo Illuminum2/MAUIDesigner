@@ -5,6 +5,7 @@ using MauiDesigner.Host.Protocol;
 
 using Microsoft.VisualStudio.Shell;
 
+using IComDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
 using IOleDataObject = Microsoft.VisualStudio.OLE.Interop.IDataObject;
 using WinFormsDataFormats = System.Windows.Forms.DataFormats;
 
@@ -35,9 +36,18 @@ namespace MauiDesigner.VisualStudio
         /// The control type of a toolbox item, from whichever of its formats can be read;
         /// <c>false</c> for items that are not the designer's.
         /// </summary>
-        public static bool TryRead(IOleDataObject dataObject, out string? controlType)
+        public static bool TryRead(IOleDataObject dataObject, out string? controlType) =>
+            TryRead(new OleDataObject(dataObject), out controlType);
+
+        /// <summary>
+        /// <see cref="TryRead(IOleDataObject, out string?)"/> for a WPF drag's data, which
+        /// implements the COM data object interface.
+        /// </summary>
+        public static bool TryRead(IComDataObject dataObject, out string? controlType) =>
+            TryRead(new OleDataObject(dataObject), out controlType);
+
+        private static bool TryRead(OleDataObject data, out string? controlType)
         {
-            var data = new OleDataObject(dataObject);
             controlType = Read(data, ToolboxDragPayload.DataFormat, requirePrefix: false) ??
                           Read(data, WinFormsDataFormats.UnicodeText, requirePrefix: true);
             return controlType is not null;

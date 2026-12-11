@@ -1,8 +1,6 @@
 using MauiDesigner.Host.Protocol;
 
 #if WINDOWS
-using System.Runtime.InteropServices;
-
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Streams;
 
@@ -26,51 +24,28 @@ public static class CanvasToolboxDropPayload
     /// prefixed Unicode text can. Whether the text is a toolbox item is known only on drop.
     /// </summary>
     public static bool CanRead(WindowsDataPackageView data) =>
-        Contains(data, DataFormat) || Contains(data, StandardDataFormats.Text);
+        Contains(data, StandardDataFormats.Text) || Contains(data, DataFormat);
 
     /// <summary>
-    /// The dropped control type: from the custom format if it can be read, else from the
-    /// prefixed text. Throws <see cref="InvalidDataException"/> naming the formats on offer
-    /// when neither holds a toolbox item.
+    /// The dropped control type: from the prefixed text, which crosses processes reliably,
+    /// else from the custom format. Throws <see cref="InvalidDataException"/> naming the
+    /// formats on offer when neither holds a toolbox item
+    /// (<see cref="ToolboxDragPayload.ReadFirstAsync"/>).
     /// </summary>
-    public static async Task<string?> ReadControlTypeAsync(
-        WindowsDataPackageView data)
+    public static Task<string> ReadControlTypeAsync(WindowsDataPackageView data)
     {
-        var failures = new List<string>();
-        if (Contains(data, DataFormat))
-        {
-            try
-            {
-                if (await ReadDataAsync(await data.GetDataAsync(DataFormat)) is string controlType)
-                {
-                    return controlType;
-                }
-            }
-            catch (COMException exception)
-            {
-                failures.Add($"{DataFormat}: {exception.Message.Trim()}");
-            }
-        }
-
+        var readers = new List<(string Format, Func<Task<string?>> ReadAsync)>();
         if (Contains(data, StandardDataFormats.Text))
         {
-            try
-            {
-                if (ParseText(await data.GetTextAsync(), requirePrefix: true) is string controlType)
-                {
-                    return controlType;
-                }
-            }
-            catch (COMException exception)
-            {
-                failures.Add($"{StandardDataFormats.Text}: {exception.Message.Trim()}");
-            }
+            readers.Add((StandardDataFormats.Text, async () => ParseText(await data.GetTextAsync(), requirePrefix: true)));
         }
 
-        string formats = string.Join(", ", AvailableFormats(data));
-        throw new InvalidDataException(failures.Count > 0
-            ? $"The dropped item could not be read ({string.Join("; ", failures)}). Formats offered: {formats}."
-            : $"The dropped item is not a Toolbox control. Formats offered: {formats}.");
+        if (Contains(data, DataFormat))
+        {
+            readers.Add((DataFormat, async () => await ReadDataAsync(await data.GetDataAsync(DataFormat))));
+        }
+
+        return ToolboxDragPayload.ReadFirstAsync(readers, AvailableFormats(data));
     }
 
     private static async Task<string?> ReadStreamAsync(IRandomAccessStream stream)
@@ -98,14 +73,15 @@ public static class CanvasToolboxDropPayload
             _ => null
         };
 
-    // Contains and AvailableFormats can fail for a source that went away mid-drag.
+    // Contains and AvailableFormats can fail for a source that went away mid-drag, with
+    // whatever exception the HRESULT maps to (see ToolboxDragPayload.ReadFirstAsync).
     private static bool Contains(WindowsDataPackageView data, string format)
     {
         try
         {
             return data.Contains(format);
         }
-        catch (COMException)
+        catch (Exception)
         {
             return false;
         }
@@ -117,7 +93,7 @@ public static class CanvasToolboxDropPayload
         {
             return data.AvailableFormats.ToList();
         }
-        catch (COMException)
+        catch (Exception)
         {
             return ["(unknown)"];
         }

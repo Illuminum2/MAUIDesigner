@@ -35,11 +35,12 @@ build). Projects: .NET MAUI projects targeting .NET 10, restored for Windows; .N
 open, but their third-party control packages cannot be loaded.
 
 In the designer tab: drag items from the **MAUI Designer – Layouts / Input / Display / …**
-toolbox groups onto the canvas, or double-click one to insert it into the selected container
-(Visual Studio's own .NET MAUI toolbox group does not work with the designer); Ctrl+Z, Ctrl+Y,
-Ctrl+X/C/V, Delete and Ctrl+A act on the designer; the **MAUI Designer Hierarchy** window
-(*View › Other Windows*) docks beside Solution Explorer; designer errors appear in the status
-bar and in *Output › General*.
+toolbox groups onto the canvas or onto a row of the **MAUI Designer Hierarchy** window (the
+row's container, or the nearest one around it, receives the control), or double-click one to
+insert it into the selected container (Visual Studio's own .NET MAUI toolbox group does not
+work with the designer); Ctrl+Z, Ctrl+Y, Ctrl+X/C/V, Delete and Ctrl+A act on the designer;
+the hierarchy window (*View › Other Windows*) docks beside Solution Explorer; designer errors
+appear in the status bar and in *Output › General*.
 
 ## Files
 
@@ -57,7 +58,7 @@ bar and in *Output › General*.
 | `Editor/SymbolNavigation.cs` | The designer's *Go to* on a binding (`designer.revealSymbol`), through the DTE code model: the ViewModel type in the document's project, else in the solution's other projects; in it the Toolkit source member (`_title`, `SaveAsync`) or the member, in any partial part, else the type. Not found: status bar. |
 | `Editor/BindingProblemList.cs` | With the option on, the designer's binding problems (`designer.diagnostics`) in the Error List; double-click selects the range in the XAML text. Shown only while the buffer has the text the designer last saw (line endings aside, `DesignerTextLines`); cleared on edits until the designer catches up, and when the tab closes. |
 | `Projects/ProjectManifestProvider.cs` | Finds the document's project; manifests come from `MauiDesigner.Host`. `ProjectInfo` reads the project's `TargetPath` for `project.info`, which the session sends after every `document.load` so the designer can read the ViewModels from the build (`docs/mvvm.md`). |
-| `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree, with each element's `x:Name`; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands, enabled for the right-clicked row (`DesignerStructureCommands`). Without a designer tab it says to open a XAML file with MAUI Designer. |
+| `Hierarchy/DesignerHierarchyToolWindow.cs` | The element tree, with each element's `x:Name`; its context menu has Move up/down, Delete, Wrap in, Unwrap and the Grid row and column commands, enabled for the right-clicked row (`DesignerStructureCommands`). Rows can be dragged onto other rows, and toolbox items onto rows (select the row, then `insertControl`). Without a designer tab it says to open a XAML file with MAUI Designer. |
 | `ExtensionGallery.pkgdef` | Registers the release feed `https://github.com/Illuminum2/MAUIDesigner/releases/latest/download/vs-gallery.atom` as a private extension gallery (`ExtensionManager\Repositories`), so *Extensions / Manage Extensions / Updates* offers new releases. Packed as a `VsPackage` asset. |
 
 Everything that is not Visual Studio specific (protocol, `project.assets.json`, manifest
@@ -110,8 +111,11 @@ README's Status). These changes since then compile and are tested on macOS, but 
 in Visual Studio:
 
 - the toolbox drop through Unicode text (whether WinUI's `DataPackageView` reads the text of
-  Visual Studio's toolbox drag) and double-click insertion (`IVsToolboxUser.ItemPicked`);
-  removing the toolbox groups while the designer tab is inactive;
+  Visual Studio's toolbox drag; in 0.2.0-beta.1 drops still failed, possibly because a read
+  failure other than `COMException` skipped the text), toolbox drops on the hierarchy window,
+  and double-click
+  insertion (`IVsToolboxUser.ItemPicked`); removing the toolbox groups while the designer tab
+  is inactive;
 - Edit.Undo and the other Edit commands reaching the pane's `IOleCommandTarget` (and nothing
   running twice through `NativeDesignerHost`'s shortcuts). If the designer process has the
   keyboard focus, keys go to it directly and its own accelerators apply;
