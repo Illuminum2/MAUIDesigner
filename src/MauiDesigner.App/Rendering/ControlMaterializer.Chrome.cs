@@ -38,6 +38,8 @@ public sealed partial class ControlMaterializer
     private RectD? _resizePreview;
     private bool _boundsStale = true;
     private bool _refreshPending;
+    // Set while the document change of a move or resize already applied to the live view runs.
+    private bool _changeAppliedInPlace;
 
     /// <summary>
     /// Connects the canvas views: <paramref name="designSurface"/> is the zoomed view the page
@@ -209,7 +211,8 @@ public sealed partial class ControlMaterializer
         if (drag.KeptBounds is RectD kept && placement.Bounds is RectD landing)
         {
             // Moved inside its AbsoluteLayout by the move handle: its size (maybe AutoSize) stays.
-            _workspace.SetBounds(elementId, landing with { Width = kept.Width, Height = kept.Height });
+            RectD moved = landing with { Width = kept.Width, Height = kept.Height };
+            ExecuteAppliedInPlace(TryApplyBounds(elementId, moved), () => _workspace.SetBounds(elementId, moved));
             return;
         }
 
@@ -637,15 +640,42 @@ public sealed partial class ControlMaterializer
         RectD resized = gesture.Resized ?? gesture.Start;
         if (gesture.Absolute)
         {
-            _workspace.SetBounds(gesture.Id, resized);
+            ExecuteAppliedInPlace(TryApplyBounds(gesture.Id, resized), () => _workspace.SetBounds(gesture.Id, resized));
             return;
         }
 
         RestoreRequestedSize(gesture);
-        _workspace.SetRequestedSize(
-            gesture.Id,
-            CanvasGeometry.ResizedRequest(gesture.Start.Width, resized.Width, _snapToGrid),
-            CanvasGeometry.ResizedRequest(gesture.Start.Height, resized.Height, _snapToGrid));
+        double? width = CanvasGeometry.ResizedRequest(gesture.Start.Width, resized.Width, _snapToGrid);
+        double? height = CanvasGeometry.ResizedRequest(gesture.Start.Height, resized.Height, _snapToGrid);
+        ExecuteAppliedInPlace(
+            TryApplyRequestedSize(gesture.Id, width, height),
+            () => _workspace.SetRequestedSize(gesture.Id, width, height));
+    }
+
+    /// <summary>
+    /// Whether the document change being handled is a canvas move or resize that already
+    /// updated the live view, so the canvas needs no rebuild. Reading it resets it.
+    /// </summary>
+    public bool ConsumeChangeAppliedInPlace()
+    {
+        bool appliedInPlace = _changeAppliedInPlace;
+        _changeAppliedInPlace = false;
+        return appliedInPlace;
+    }
+
+    // Runs the document change of an edit made to the live view; the flag does not outlive it,
+    // so an edit that changes nothing in the document cannot mark the next change.
+    private void ExecuteAppliedInPlace(bool appliedInPlace, Action change)
+    {
+        _changeAppliedInPlace = appliedInPlace;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _changeAppliedInPlace = false;
+        }
     }
 
     private void CancelResize(ResizeGesture gesture)

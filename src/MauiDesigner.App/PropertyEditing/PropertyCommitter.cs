@@ -30,12 +30,14 @@ public sealed class PropertyCommitter
     public event EventHandler? Rejected;
 
     /// <summary>
-    /// Whether the document change being handled came from a commit that already updated the
-    /// live control, so the canvas needs no rebuild. Reading it resets it.
+    /// Whether the document change being handled came from a commit, or a canvas move or
+    /// resize, that already updated the live control, so the canvas needs no rebuild. Reading
+    /// it resets it.
     /// </summary>
     public bool ConsumeIncrementalChange()
     {
-        bool incremental = _nextChangeIsIncremental;
+        // Both flags are read, so neither outlives the change it was set for.
+        bool incremental = _nextChangeIsIncremental | _materializer.ConsumeChangeAppliedInPlace();
         _nextChangeIsIncremental = false;
         return incremental;
     }
